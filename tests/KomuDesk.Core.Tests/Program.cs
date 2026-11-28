@@ -158,4 +158,24 @@ Equal(RosterImport.Preview(rosterSchool,rosterGrade,changed,rosterMap,rosterSave
 var duplicated=RosterImport.Parse("1\t1\t架空甲\t\t\n1\t1\t架空乙\t\t");
 Equal(RosterImport.Preview(rosterSchool,rosterGrade,duplicated,rosterMap,Array.Empty<RosterStudent>()).Count(r=>r.Status=="重複・要確認"),2,"roster input conflict");
 try{RosterImport.Preview(rosterSchool,rosterGrade,rosterParsed,new Dictionary<string,string>{{"1",rosterSchool.Classes[0].Id},{"2",rosterSchool.Classes[0].Id}},rosterSaved);throw new Exception("duplicate mapping accepted");}catch(InvalidDataException){Equal(true,true,"roster explicit one-to-one mapping");}
+var searchSchool=SchoolData.Empty(new DateTime(2026,11,29));
+var searchToday=new DateTime(2026,11,29);
+SchoolSetup.Register(searchSchool,"架空学年","カタカナ",new[]{"A"});
+searchSchool.Timetables[0].Slots.Add(new Slot{Day=1,Period=1,GroupId=searchSchool.Groups[0].Id});
+searchSchool.Events.Add(new LocalEvent{Date="2026-11-30",Title="架空会議 Ａ"});
+searchSchool.Tasks.Add(new Todo{Title="架空会議 A",Done=true});
+searchSchool.Tasks.Add(new Todo{Title="架空会議 B",Due="2026-11-30"});
+var searchRows=DeskSearch.Local(searchSchool,searchToday);
+SearchResults FindSearch(string q,string scope="all")=>DeskSearch.Find(searchRows,q,scope,searchToday,new DateTime(2026,4,1),new DateTime(2027,3,31));
+Equal(FindSearch("架空会議 a").Total,2,"search multiword width case");
+Equal(FindSearch("架空会議","events").Total,1,"search event scope");
+Equal(FindSearch("架空会議","task").Total,2,"search undated and done tasks");
+Equal(FindSearch("かたかな","lesson").Total>0,true,"search kana variants");
+Equal(FindSearch("1/10").Items[0].Date,new DateTime(2027,1,10),"search month day academic year");
+Equal(FindSearch("１２月１日").Items[0].Kind,"date","search fullwidth date");
+Equal(FindSearch("明日").Items[0].Date,searchToday.AddDays(1),"search tomorrow");
+Equal(FindSearch("不存在").Total,0,"search no results");
+Equal(FindSearch(" ").Total,0,"search empty");
+Equal(DeskSearch.Find(searchRows,"かたかな","lesson",searchToday,new DateTime(2026,4,1),new DateTime(2027,3,31),2).Items.Count,2,"search bounded results");
+Equal(DeskSearch.Find(new[]{new SearchEntry("google","架空連日",searchToday,Until:searchToday.AddDays(2))},"明日","events",searchToday,searchToday,searchToday.AddDays(10)).Items[0].Date,searchToday.AddDays(1),"search multiday Google");
 Console.WriteLine($"TOTAL {passed} PASS");

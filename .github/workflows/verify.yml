@@ -101,6 +101,12 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/calendar-picker.png","--picker-interaction") -PassThru
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Calendar picker timed out" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/calendar-picker.png")) { throw "Calendar picker failed" }
+      - name: Verify cross-source search and candidate selection
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/global-search.png","--search-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Search smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/global-search.png")) { throw "Search smoke failed" }
       - name: Display fictional smoke diagnostics
         if: failure()
         shell: pwsh
