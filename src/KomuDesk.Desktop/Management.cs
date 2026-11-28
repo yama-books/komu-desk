@@ -41,7 +41,11 @@ internal sealed partial class DeskWindow
         var nav=new StackPanel{Margin=new Thickness(7)};
         var panel=new Border{Background=Soft,Child=PageScroll(nav)};Grid.SetColumn(panel,0);root.Children.Add(panel);
         var main=new ContentControl{Margin=new Thickness(12,8,12,12),HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};
-        Grid.SetColumn(main,1);root.Children.Add(main);
+        var content=new DockPanel{Margin=new Thickness(8,4,8,4)};
+        var commandBar=new StackPanel{Margin=new Thickness(8,4,8,0)};
+        var quick=new WrapPanel();Add(quick,Tool("add","新しい予定",()=>{EditAgendaEvent(managementPage=="calendar"?agendaDate:DateTime.Today);refreshManagement?.Invoke();}),Tool("tasks","新しいタスク",()=>{EditAgendaTask(null,managementPage=="calendar"?agendaDate:null);refreshManagement?.Invoke();}));
+        var search=BuildGlobalSearch(false);Add(commandBar,search,quick);DockPanel.SetDock(commandBar,Dock.Top);content.Children.Add(commandBar);content.Children.Add(main);Grid.SetColumn(content,1);root.Children.Add(content);
+        root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){FocusSearch(search);e.Handled=true;}};
         bool compact=false,manualCompact=false;
         var items=new (string Id,string Icon,string Label)[]{("home","home","ホーム"),("calendar","calendar","カレンダー"),("timetable","timetable","時間割"),("counts","lesson-count","授業数"),("tasks","tasks","タスク"),("reports","printer","帳票"),("google","connection","Google連携"),("settings","settings","設定"),("updates","update","アップデート")};
         void Select(string id){managementPage=id;Refresh();}
@@ -182,8 +186,9 @@ internal sealed partial class DeskWindow
         pick.SelectedDateChanged+=(_,_)=>{if(pick.SelectedDate is DateTime d){agendaDate=d.Date;if(agendaMode=="一覧"){agendaFrom=d;agendaTo=d.AddDays(30);}refresh();}};toolbar.Children.Add(pick);
         foreach(var pair in new[]{("月","calendar-month"),("週","calendar-week"),("日","calendar-day"),("一覧","calendar-list")})
         {var b=Tool(pair.Item2,pair.Item1,()=>{agendaMode=pair.Item1;refresh();});if(agendaMode==pair.Item1){b.Background=Soft;b.BorderBrush=Ink;}toolbar.Children.Add(b);}
-        Add(toolbar,Tool("sync","同期",()=>modal(GoogleSettings)),Tool("spreadsheet","Excel予定",()=>modal(ImportMore)),Tool("spreadsheet","予定貼付",()=>modal(PasteEvents)),Tool("calendar","変更候補",()=>modal(ScheduleReview)),Tool("add","予定を追加",()=>modal(()=>EditAgendaEvent(agendaDate))),Tool("tasks","タスクを追加",()=>modal(()=>EditAgendaTask(null,agendaDate))));
         header.Children.Add(toolbar);
+        var imports=new WrapPanel();Add(imports,Tool("sync","Google同期",()=>modal(GoogleSettings)),Tool("spreadsheet","Excel予定",()=>modal(ImportMore)),Tool("spreadsheet","予定貼付",()=>modal(PasteEvents)),Tool("calendar","変更候補",()=>modal(ScheduleReview)));
+        header.Children.Add(new Expander{Header="予定の取り込み・時間割連動",Content=imports,Margin=new Thickness(3,1,3,2)});
         var filters=new WrapPanel{Margin=new Thickness(0,5,0,5)};filters.Children.Add(Glyph("filter",18));
         for(int i=0;i<SourceIds.Length;i++){int n=i;var cb=new CheckBox{Content=SourceNames[i],IsChecked=agendaSources[i],Margin=new Thickness(5),VerticalContentAlignment=VerticalAlignment.Center};cb.Click+=(_,_)=>{agendaSources[n]=cb.IsChecked==true;refresh();};filters.Children.Add(cb);}
         var completed=new CheckBox{Content="完了も表示",IsChecked=showCompleted,Margin=new Thickness(5)};completed.Click+=(_,_)=>{showCompleted=completed.IsChecked==true;refresh();};filters.Children.Add(completed);header.Children.Add(filters);header.Children.Add(ColorLegend());
@@ -342,14 +347,14 @@ internal sealed partial class DeskWindow
     }
     private FrameworkElement BuildTasksPage(Action<Action> modal)
     {
-        var p=new StackPanel();Add(p,Text("タスク",24,true),Tool("add","タスク追加",()=>modal(()=>EditAgendaTask(null))),Tool("edit","一括編集",()=>modal(Tasks)));
-        var search=new TextBox{Text=taskSearch,MinHeight=30,Margin=new Thickness(3)};var completed=new CheckBox{Content="完了済みも表示",IsChecked=taskCompleted,Margin=new Thickness(4)};Add(p,Text("検索",12,false,Muted),search,completed);
+        var p=new StackPanel();Add(p,Text("タスク",24,true));var actions=new WrapPanel();Add(actions,Tool("add","タスク追加",()=>modal(()=>EditAgendaTask(null))),Tool("edit","一括編集",()=>modal(Tasks)));p.Children.Add(actions);
+        var search=new TextBox{Text=taskSearch,MinHeight=30,Margin=new Thickness(3)};var completed=new CheckBox{Content="完了済みも表示",IsChecked=taskCompleted,Margin=new Thickness(4)};Add(p,Text("この一覧を絞り込む",12,false,Muted),search,completed);
         var items=new StackPanel();p.Children.Add(items);
         void Fill(){taskSearch=search.Text;taskCompleted=completed.IsChecked==true;items.Children.Clear();string now=SchoolData.Iso(DateTime.Today);
             string Group(Todo t)=>t.Done?"完了":t.Due==""?"期限なし":string.CompareOrdinal(t.Due,now)<0?"期限超過":t.Due==now?"今日":"近日";
             foreach(string group in new[]{"期限超過","今日","近日","期限なし","完了"})
             {
-                var rows=data.Tasks.Where(t=>Group(t)==group&&t.Title.Contains(search.Text,StringComparison.CurrentCultureIgnoreCase)).OrderBy(t=>t.Due).ToArray();
+                var rows=data.Tasks.Where(t=>Group(t)==group&&DeskSearch.Matches(t.Title+" "+t.Due+" "+Group(t),search.Text)).OrderBy(t=>t.Due).ToArray();
                 if(rows.Length==0||group=="完了"&&!taskCompleted)continue;items.Children.Add(Text(group+"  "+rows.Length+"件",14,true,group=="期限超過"?LateTone.Accent:Ink));
                 foreach(var t in rows){var row=new DockPanel();var cb=new CheckBox{IsChecked=t.Done,Margin=new Thickness(5),VerticalAlignment=VerticalAlignment.Center};cb.Click+=(_,_)=>{var d=data.Clone();d.Tasks.Single(x=>x.Id==t.Id).Done=cb.IsChecked==true;if(Commit(d))Fill();else cb.IsChecked=t.Done;};DockPanel.SetDock(cb,Dock.Left);row.Children.Add(cb);row.Children.Add(WidgetButton(t.Title+"  "+t.Due,"編集",()=>modal(()=>EditAgendaTask(t.Id)),false));items.Children.Add(ToneCard(row,t.Done?QuietTone:t.Due!=""&&string.CompareOrdinal(t.Due,now)<0?LateTone:TaskTone));}
             }
@@ -361,7 +366,8 @@ internal sealed partial class DeskWindow
     {
         var p=new StackPanel();Add(p,Text("設定",24,true),Text("授業設定・外観・データ管理",12,false,Muted));
         void Group(string name,params (string id,string label,string hint,Action a)[] entries){p.Children.Add(Text(name,14,true));var g=new UniformGrid{Columns=3};foreach(var e in entries)g.Children.Add(Tile(e.id,e.label,e.hint,()=>modal(e.a)));p.Children.Add(g);}
-        Group("授業設定",("classes","学年・色","バッジ",Grades),("classes","クラス・色","バッジ",Classes),("notebook","科目","登録",Subjects),("classes","担当授業","一括登録",RegisterGroups),("classes","担当授業詳細","個別編集",Groups),("classes","生徒名列","Excel貼付・ローカル暗号化",RosterSettings),("bell","特別時程","短縮・変則",SpecialProfiles),("calendar","予定連動ルール","完全一致・自動設定",RuleSettings),("calendar","変更候補","確認・適用",ScheduleReview),("bell","時程","開始・終了",Bells),("timetable","時間割の版","適用期間",Versions));
+        Group("授業設定",("classes","学年・色","バッジ",Grades),("classes","クラス・色","バッジ",Classes),("notebook","科目","登録",Subjects),("classes","担当授業","一括登録",RegisterGroups),("classes","担当授業詳細","個別編集",Groups),("classes","生徒名列","Excel貼付・ローカル暗号化",RosterSettings));
+        Group("時間割・時程",("timetable","簡単入力","授業を選んで配置",PaintWeekly),("spreadsheet","元Excel時間割","直接取り込み",ImportWeeklyFile),("bell","特別時程","短縮・変則",SpecialProfiles),("calendar","予定連動ルール","完全一致・自動設定",RuleSettings),("calendar","変更候補","確認・適用",ScheduleReview),("bell","時程","開始・終了",Bells),("timetable","時間割の版","適用期間",Versions));
         Group("外観・年度",("appearance","年度・表示","考査・空き",Year),("cat","アイコン","10種類",TraySettings));
         Group("データ管理",("spreadsheet","Excel初期移行","既定3シート",ImportExcel),("spreadsheet","Excel予定追加","列指定・プレビュー",ImportMore),("backup","バックアップ","ローカル",Backup),("restore","復元","読込",Restore));
         return PageScroll(p);

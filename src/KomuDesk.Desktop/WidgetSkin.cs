@@ -105,7 +105,7 @@ internal sealed partial class DeskWindow
         var header=new StackPanel();
         var brand=new DockPanel{Margin=new Thickness(0,0,0,6)};
         var buttons=Horizontal();DockPanel.SetDock(buttons,Dock.Right);
-        Add(buttons,Tool("settings","管理",Menu),Tool("pin","最前面切替",ToggleTop,false),Tool("compact","ミニ表示切替",ToggleMini,false));
+        Add(buttons,Tool("search","横断検索を開く",()=>ToggleWidgetSearch(),false),Tool("settings","管理",Menu),Tool("pin","最前面切替",ToggleTop,false),Tool("compact","ミニ表示切替",ToggleMini,false));
         brand.Children.Add(buttons);
         brand.Children.Add(Text("TODAY",11,true,Muted));header.Children.Add(brand);
         var timeRow=new DockPanel();
@@ -122,6 +122,8 @@ internal sealed partial class DeskWindow
         next.FontSize=11;next.Foreground=Muted;next.TextWrapping=TextWrapping.Wrap;next.Margin=new Thickness(0,3,0,0);
         Add(nextStack,nextCaption,nextRow,next);
         header.Children.Add(new Border{BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Background=White,Padding=new Thickness(11,8,11,8),Margin=new Thickness(0,8,0,4),Child=nextStack});
+        widgetSearch=BuildGlobalSearch(true);widgetSearch.Visibility=Visibility.Collapsed;header.Children.Add(widgetSearch);
+        root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){ToggleWidgetSearch(true);e.Handled=true;}};
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
         var footer=new DockPanel{Margin=new Thickness(0,8,0,0)};
         var links=Horizontal();DockPanel.SetDock(links,Dock.Right);Add(links,WidgetButton(IconText("lesson-count","集計",14),"授業数集計",Counts),WidgetButton(IconText("printer","帳票",14),"授業日一覧・帳票",Reports));footer.Children.Add(links);
@@ -156,7 +158,7 @@ internal sealed partial class DeskWindow
         footerStatus.Text=demo?"架空デモ · 保存なし":googleState==null?"ローカル保存":"ローカル保存 · Google";
         RefreshUpdateNotice();
         UpdateWidgetClock(DateTime.Now);
-        if(data.Display.Mini)return;
+        if(data.Display.Mini){if(widgetSearch!=null)widgetSearch.Visibility=Visibility.Collapsed;return;}
         var dateRow=new DockPanel{Margin=new Thickness(0,5,0,8)};
         var nav=Horizontal();DockPanel.SetDock(nav,Dock.Right);
         Add(nav,WidgetButton(Glyph("chevron-left",15),"前日",()=>{day=day.AddDays(-1);Render();}),WidgetButton(Glyph("chevron-right",15),"翌日",()=>{day=day.AddDays(1);Render();}),WidgetButton(GlyphText("calendar-today","今日",14),"今日に戻る",()=>{day=DateTime.Today;Render();}));

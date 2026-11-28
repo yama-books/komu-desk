@@ -70,7 +70,7 @@ internal sealed partial class DeskWindow
         var original=id==null?new LocalEvent{Date=SchoolData.Iso(day)}:data.Events.Single(x=>x.Id==id);
         var title=new TextBox{Text=original.Title,FontSize=16,MinHeight=40};var date=new DatePicker{SelectedDate=SchoolData.ParseDate(original.Date)};
         var time=new TextBox{Text=original.Time,MaxLength=5};var allDay=new CheckBox{Content="終日",IsChecked=original.Time==""};
-        time.IsEnabled=allDay.IsChecked!=true;allDay.Click+=(_,_)=>time.IsEnabled=allDay.IsChecked!=true;
+        time.IsEnabled=allDay.IsChecked!=true;allDay.Checked+=(_,_)=>time.IsEnabled=false;allDay.Unchecked+=(_,_)=>time.IsEnabled=true;
         var error=Text("",12,false,LateTone.Accent);var fields=new StackPanel();
         var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,LocalTone.Accent);fields.Children.Add(FormPreview("calendar-day",LocalTone,previewTitle,previewDetail));Field(fields,"予定名",title);Field(fields,"日付",date);fields.Children.Add(DateShortcuts(date));fields.Children.Add(allDay);Field(fields,"開始時刻",time,"24時間表記（例 15:30）。終了時刻は登録しません。");var timeButtons=new WrapPanel();foreach(var value in new[]{"08:30","12:00","15:30","17:00"})timeButtons.Children.Add(WidgetButton(value,value,()=>{allDay.IsChecked=false;time.IsEnabled=true;time.Text=value;}));fields.Children.Add(timeButtons);fields.Children.Add(error);
         string CurrentTime()=>allDay.IsChecked==true?"":time.Text.Trim();
@@ -79,7 +79,7 @@ internal sealed partial class DeskWindow
         title.Loaded+=(_,_)=>{if(!demo)title.Focus();};
         guard?.Invoke(()=>title.Text.Trim()!=original.Title||date.SelectedDate!=SchoolData.ParseDate(original.Date)||CurrentTime()!=original.Time);
         // DatePicker commits native typed date on focus loss; do not silently accept invalid text.
-        var actions=new WrapPanel();
+        var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
         void Save()
         {
             if(string.IsNullOrWhiteSpace(title.Text)){error.Text="予定名を入力してください。";title.Focus();return;}
@@ -98,9 +98,9 @@ internal sealed partial class DeskWindow
     private FrameworkElement TaskEditor(string? id,DateTime? due,Action close,Action<Func<bool>>? guard=null)
     {
         var original=id==null?new Todo{Due=due.HasValue?SchoolData.Iso(due.Value):""}:data.Tasks.Single(x=>x.Id==id);
-        var title=new TextBox{Text=original.Title};var date=new DatePicker{SelectedDate=original.Due==""?null:SchoolData.ParseDate(original.Due)};
+        var title=new TextBox{Text=original.Title,FontSize=16,MinHeight=40};var date=new DatePicker{SelectedDate=original.Due==""?null:SchoolData.ParseDate(original.Due)};
         var noDue=new CheckBox{Content="期限なし",IsChecked=original.Due==""};var done=new CheckBox{Content="完了",IsChecked=original.Done,Margin=new Thickness(0,9,0,0)};
-        date.IsEnabled=noDue.IsChecked!=true;noDue.Click+=(_,_)=>date.IsEnabled=noDue.IsChecked!=true;
+        date.IsEnabled=noDue.IsChecked!=true;noDue.Checked+=(_,_)=>date.IsEnabled=false;noDue.Unchecked+=(_,_)=>date.IsEnabled=true;
         var fields=new StackPanel();var error=Text("",12,false,LateTone.Accent);
         var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,TaskTone.Accent);fields.Children.Add(FormPreview("tasks",TaskTone,previewTitle,previewDetail));Field(fields,"タスク名",title);fields.Children.Add(noDue);Field(fields,"期限",date);fields.Children.Add(DateShortcuts(date,()=>{noDue.IsChecked=false;date.IsEnabled=true;}));Add(fields,done,error);
         string CurrentDue()=>noDue.IsChecked==true?"":date.SelectedDate.HasValue?SchoolData.Iso(date.SelectedDate.Value):"";

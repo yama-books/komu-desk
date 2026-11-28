@@ -9,6 +9,7 @@ internal sealed partial class DeskWindow
     // Original, conventional 24-unit geometric UI symbols. Not a redraw of the cat art.
     private static readonly Dictionary<string,string> GlyphPaths=new()
     {
+        ["search"]="M15,15 L21,21 M17,10 A7,7 0 1 1 3,10 A7,7 0 1 1 17,10",
         ["home"]="M3,11 L12,3 21,11 M5,10 V21 H10 V15 H14 V21 H19 V10",
         ["calendar-month"]="M3,5 H21 V21 H3 Z M7,3 V7 M17,3 V7 M3,10 H21 M9,10 V21 M15,10 V21 M3,15 H21",
         ["calendar-week"]="M3,5 H21 V21 H3 Z M7,3 V7 M17,3 V7 M3,10 H21 M8,10 V21 M12,10 V21 M16,10 V21",

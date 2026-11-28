@@ -24,7 +24,7 @@ internal sealed partial class DeskWindow
         var root=new DockPanel();
         var top=new WrapPanel();var query=new TextBox{Text=agendaSearch,Width=220,MinHeight=32,Margin=new Thickness(3)};
         System.Windows.Automation.AutomationProperties.SetName(query,"予定検索");
-        var count=Text("",12,false,Muted);Add(top,Glyph("filter"),query,Tool("close","検索クリア",()=>query.Clear(),false),count);
+        var count=Text("",12,false,Muted);Add(top,Text("一覧内の絞り込み",11,false,Muted),Glyph("search"),query,Tool("close","検索クリア",()=>query.Clear(),false),count);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Single;
         foreach(var (label,key,width) in new[]{("時刻","Time",75),("種類","Source",100),("内容","Title",0),("状態","State",105)})
@@ -36,7 +36,7 @@ internal sealed partial class DeskWindow
         void Fill()
         {
             agendaSearch=query.Text;
-            var rows=all.Where(r=>r.Title.Contains(agendaSearch,StringComparison.CurrentCultureIgnoreCase)).ToArray();
+            var rows=all.Where(r=>DeskSearch.Matches(r.Title+" "+r.Source+" "+r.State+" "+SchoolData.Iso(r.Date),agendaSearch)).ToArray();
             var view=new ListCollectionView(rows);view.GroupDescriptions.Add(new PropertyGroupDescription("Date"));grid.ItemsSource=view;count.Text=rows.Length==0?"表示する予定はありません。":rows.Length+"件";
         }
         void Detail(){if(grid.SelectedItem is ListEntry item)modal(()=>OpenAgendaRow(item.Row));}
