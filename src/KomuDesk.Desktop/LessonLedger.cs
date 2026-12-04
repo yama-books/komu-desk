@@ -106,5 +106,19 @@ internal sealed partial class DeskWindow
         var card=AgendaLine(new AgendaRow(DateTime.Today,"google","fictional","架空の予定名称を横書き表示","終日",0),_=>{});
         card.Measure(new Size(220,double.PositiveInfinity));card.Arrange(new Rect(0,0,220,card.DesiredSize.Height));card.UpdateLayout();
         if(card.DesiredSize.Height>130)throw new Exception("narrow agenda row too tall");
+        Exception? failure=null;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
+            var w=Application.Current.Windows.OfType<Window>().SingleOrDefault(x=>x.Title=="授業時数 · 実施授業一覧");
+            try
+            {
+                if(w==null)throw new Exception("ledger dialog missing");w.UpdateLayout();
+                IEnumerable<DependencyObject> Walk(DependencyObject node){yield return node;for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)foreach(var child in Walk(VisualTreeHelper.GetChild(node,i)))yield return child;}
+                var grid=Walk(w).OfType<DataGrid>().Single();
+                if(grid.Items.Count!=rows.Length||grid.FrozenColumnCount!=2||grid.Columns.Count<6)throw new Exception("ledger grid contents");
+            }
+            catch(Exception ex){failure=ex;}
+            finally{w?.Close();}
+        }));
+        LessonLedger();if(failure!=null)throw failure;
     }
 }
