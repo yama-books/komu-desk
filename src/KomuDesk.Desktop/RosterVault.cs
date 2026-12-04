@@ -31,7 +31,7 @@ internal static class RosterVault
     internal static void Save(string path,List<RosterStudent> rows)
     {
         RosterImport.Validate(rows);if(File.Exists(path))Load(path);
-        var plain=rows.Any(s=>s.EnrolledFrom!=null||s.EnrolledTo!=null)
+        var plain=rows.Any(s=>s.EnrolledFrom!=null||s.EnrolledTo!=null||s.PersonId!=null||s.IdentityHistory!=null)
             ?JsonSerializer.SerializeToUtf8Bytes(new RosterDocument(2,rows)):JsonSerializer.SerializeToUtf8Bytes(rows);
         try
         {

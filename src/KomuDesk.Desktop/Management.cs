@@ -128,6 +128,8 @@ internal sealed partial class DeskWindow
         Add(content,meta,title,Text(r.Source=="google"?"詳細・Googleで開く":r.Source=="lesson"?"授業詳細":"編集・削除",10,false,tone.Accent));
         var button=WidgetButton(content,r.Title+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)),false);
         button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Padding=new Thickness(3);button.MinWidth=0;
+        if(r.Lesson is Lesson lesson&&lesson.State is "confirmed" or "estimated" or "remaining")
+        {meta.Children.Add(Text(" · "+AttendanceStatus(lesson),10,false,Muted));button.ContextMenu=AttendanceMenu(lesson,modal);var shortcut=Tool("spreadsheet","出欠簿",()=>modal(()=>OpenAttendance(lesson)),false);DockPanel.SetDock(shortcut,Dock.Right);line.Children.Add(shortcut);}
         line.Children.Add(button);return ToneCard(line,tone);
     }
     private void OpenAgendaRow(AgendaRow r)
@@ -305,7 +307,9 @@ internal sealed partial class DeskWindow
                 if(l==null){var empty=Text(days[j].Configured?"—":"未設定",11,false,Muted);empty.TextAlignment=TextAlignment.Center;Put(new Border{Margin=new Thickness(2),MinHeight=64,Background=White,CornerRadius=new CornerRadius(6),Child=empty},i+1,j+1);continue;}
                 var labels=new WrapPanel();AddGroupLabels(labels,l.GroupId);
                 var cell=new StackPanel();Add(cell,labels,Text(l.Start+"–"+l.End,10,false,Muted),Text(StateText(new AgendaRow(d,"lesson","",data.GroupName(l.GroupId),l.Start,2,l.State,l)),10,false,Muted));
-                var button=WidgetButton(cell,"授業詳細 "+DayText(d)+" "+n+"限",()=>modal(()=>LessonDetail(l)));button.Margin=new Thickness(2);button.MinHeight=64;button.HorizontalContentAlignment=HorizontalAlignment.Left;Put(button,i+1,j+1);
+                var button=WidgetButton(cell,"授業詳細 "+DayText(d)+" "+n+"限",()=>modal(()=>LessonDetail(l)));button.Margin=new Thickness(2);button.MinHeight=64;button.HorizontalContentAlignment=HorizontalAlignment.Left;
+                if(l.State is "confirmed" or "estimated" or "remaining"){cell.Children.Add(Text(AttendanceStatus(l),10,false,Muted));button.ContextMenu=AttendanceMenu(l,modal);}
+                Put(button,i+1,j+1);
             }
         }
         var nav=new WrapPanel();Add(nav,Tool("chevron-left","前週",()=>{agendaDate=agendaDate.AddDays(-7);refreshManagement?.Invoke();}),Text(DayText(start)+" ～ "+DayText(start.AddDays(6))),Tool("chevron-right","翌週",()=>{agendaDate=agendaDate.AddDays(7);refreshManagement?.Invoke();}));Add(p,nav,new ScrollViewer{Content=grid,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled});return PageScroll(p);

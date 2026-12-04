@@ -19,7 +19,7 @@ public sealed class LocalStore
     public void Save(SchoolData data)
     {
         if(data.BellProfiles.Count>0||data.ScheduleRules.Count>0||data.Days.Any(d=>d.MaxPeriod.HasValue||d.ProfileId!=""))data.Schema=Math.Max(data.Schema,2);
-        if(data.WeekdayProfiles.Count>0||data.BellProfiles.Any(p=>p.ExamOnly||p.Bells.Any(b=>!b.Countable))||data.Bells.Any(b=>!b.Countable)||data.Days.Any(d=>d.UseNormalBells)||data.Actuals.Any(a=>!a.Countable))data.Schema=3;
+        if(data.Terms.Count>0||data.WeekdayProfiles.Count>0||data.BellProfiles.Any(p=>p.ExamOnly||p.Bells.Any(b=>!b.Countable))||data.Bells.Any(b=>!b.Countable)||data.Days.Any(d=>d.UseNormalBells)||data.Actuals.Any(a=>!a.Countable))data.Schema=3;
         data.Validate();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

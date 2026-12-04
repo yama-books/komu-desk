@@ -272,4 +272,17 @@ Reject(()=>AttendanceReports.ParsePaste("1\t2\n3",2,2),"attendance paste ragged 
 var attendanceTable=AttendanceReports.Table(pupils,cols,entries);
 Equal(attendanceTable.Headers.Length,11,"attendance report columns and totals");
 Equal(attendanceTable.Rows[0][2],(object?)3,"attendance report preserves numeric code");
+var terms=SchoolData.Empty(monday);terms.Terms.Add(new SchoolTerm{Name="架空1",From=terms.YearFrom,To="2026-08-31"});terms.Terms.Add(new SchoolTerm{Name="架空2",From="2026-09-01",To=terms.YearTo});terms.Validate();
+Equal(terms.Clone().Terms.Count,2,"attendance configurable terms roundtrip");
+terms.Terms[1].From="2026-08-31";Reject(terms.Validate,"attendance overlapping terms rejected");
+var original=Fictional(21);var changedIdentity=RosterImport.ReviseIdentity(original,22,"架空 改名","カクウ","カイメイ",instant);
+Equal(changedIdentity.Id,original.Id,"roster revision preserves ID");
+Equal(changedIdentity.IdentityHistory!.Single().Number,21,"roster prior number preserved");
+Equal(changedIdentity.IdentityHistory!.Single().Name,original.Name,"roster prior name preserved");
+var transferred=RosterImport.Transfer(new[]{original},original.Id,"fictional-destination",1,SchoolData.Iso(monday.AddDays(2)),Array.Empty<AttendanceSession>());
+Equal(transferred[0].Id,original.Id,"roster transfer old membership stable");
+Equal(transferred[1].StablePersonId,original.Id,"roster transfer person stable");
+Equal(transferred[0].EnrolledTo,SchoolData.Iso(monday.AddDays(1)),"roster transfer old end");
+Equal(transferred[1].ActiveOn(SchoolData.Iso(monday)),false,"roster transfer new membership not retroactive");
+Reject(()=>RosterImport.Transfer(new[]{pupils[0]},pupils[0].Id,"fictional-destination",1,SchoolData.Iso(monday),entries),"roster transfer conflicts with attendance");
 Console.WriteLine($"TOTAL {passed} PASS");

@@ -8,3 +8,6 @@ Base verified v0.1.15 71141943a376bcafa887396489c8f706ba80eab9, stacked Draft PR
 - Added fictional core and Windows vault/render checks. Latest CI must be checked for exact HEAD; hosted tests are not physical device acceptance. No actual data or publication.
 
 - Added hosted synthetic routed keyboard-event checks for unique and ambiguous search, staging vs Enter save, arrow selection, numpad direct input and previous/next lesson cell tracking. These are not physical Windows IME tests.
+
+## Completion refinements
+- Configurable academic terms (no school dates guessed); year/term/custom switching. Existing arbitrary range preserved. Added cached confirmation flags and direct widget/calendar actions, timetable context menu. No names in status cache. Fixed widget weekday clock for unassigned periods. Explicit same-person class transfer preserves former membership IDs; identity revision history records previous name/number/kana with update timestamp. Historical ledger row labels use current membership identity; prior names/numbers accessible in roster edit history. Class transfers are explicitly selected, never matched by name. No public release.

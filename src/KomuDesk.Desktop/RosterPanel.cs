@@ -40,6 +40,7 @@ internal sealed partial class DeskWindow
                 var number=new TextBox{Text=pupil.Number.ToString()};var name=new TextBox{Text=pupil.Name};var surname=new TextBox{Text=pupil.SurnameKana};var given=new TextBox{Text=pupil.GivenKana};
                 var end=new DatePicker{SelectedDate=pupil.EnrolledTo==null?null:SchoolData.ParseDate(pupil.EnrolledTo)};
                 Field(form,"出席番号",number);Field(form,"氏名",name);Field(form,"姓カナ",surname);Field(form,"名カナ",given);Field(form,"在籍終了日（最終在籍日、空欄＝在籍中）",end);
+                if(pupil.IdentityHistory is {Length:>0} history)form.Children.Add(new Expander{Header="氏名・出席番号の変更履歴",Content=Text(string.Join("\n",history.Reverse().Select(h=>h.ChangedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+"  "+h.Number+"番 "+h.Name)),12,false,Muted)});
                 form.Children.Add(Btn("保存",()=>{
                     try
                     {
@@ -47,11 +48,25 @@ internal sealed partial class DeskWindow
                         var until=end.SelectedDate is DateTime z?SchoolData.Iso(z):null;
                         if(until!=null&&string.CompareOrdinal(until,data.YearTo)>0)throw new InvalidDataException();
                         if(until!=null&&ReadAttendance().Any(s=>string.CompareOrdinal(s.Key.Date,until)>0&&Attendance.ReferencesStudent(new[]{s},pupil.Id)))throw new InvalidDataException();
-                        var updated=pupil with{Number=n,Name=name.Text.Trim(),SurnameKana=surname.Text.Trim(),GivenKana=given.Text.Trim(),EnrolledTo=until};
+                        var updated=RosterImport.ReviseIdentity(pupil,n,name.Text.Trim(),surname.Text.Trim(),given.Text.Trim(),DateTimeOffset.Now) with{EnrolledTo=until};
                         var next=existing.Select(s=>s.Id==pupil.Id?updated:s).ToList();SaveRoster(next);existing=next;Refresh();editor.Close();
                     }
                     catch{MessageBox.Show(editor,"名列・在籍期間または既存出欠記録と競合しています。元データは変更していません。");}
                 }));editor.Content=PageScroll(form);editor.Owner=w;editor.ShowDialog();
+            }),Tool("classes","転籍",()=>{
+                if(grid.SelectedItems.Count!=1||grid.SelectedItem is not RosterDisplay selected)return;
+                var pupil=existing.Single(s=>s.Id==selected.Id);var editor=Dialog("転籍・クラス変更",470,390);editor.Owner=w;var form=new StackPanel{Margin=new Thickness(12)};
+                var cls=new ComboBox{ItemsSource=data.Classes.Where(c=>c.Id!=pupil.ClassId).Select(c=>new Choice(c.Id,(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name)).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id"};
+                var number=new TextBox{Text=pupil.Number.ToString()};var start=new DatePicker{SelectedDate=DateTime.Today};
+                Field(form,"転籍先",cls);Field(form,"新しい出席番号",number);Field(form,"新しい在籍開始日",start);
+                form.Children.Add(Text("旧クラスの出欠記録はそのまま保持し、同一生徒として新しい所属を登録します。",12,false,Muted));
+                form.Children.Add(Btn("転籍を保存",()=>{
+                    try{if(cls.SelectedValue is not string target||!int.TryParse(number.Text,out var n)||start.SelectedDate is not DateTime d||d>SchoolData.ParseDate(data.YearTo))throw new InvalidDataException();
+                        var next=RosterImport.Transfer(existing,pupil.Id,target,n,SchoolData.Iso(d),ReadAttendance());
+                        if(MessageBox.Show(editor,"旧所属を前日で終了し、新所属を登録しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                        SaveRoster(next);existing=next;Refresh();editor.Close();}
+                    catch{MessageBox.Show(editor,"転籍先・番号・日付または既存出欠との競合を確認してください。変更していません。");}
+                }));editor.Content=PageScroll(form);editor.ShowDialog();
             }),Tool("spreadsheet","貼り付けへ",()=>tabs.SelectedItem=paste),Tool("close","閉じる",w.Close));
             DockPanel.SetDock(bar,Dock.Bottom);list.Children.Add(bar);list.Children.Add(grid);roster.Content=list;
             paste.Content=RosterPasteView(w,()=>existing,rows=>{SaveRoster(rows);existing=rows;Refresh();tabs.SelectedItem=roster;});

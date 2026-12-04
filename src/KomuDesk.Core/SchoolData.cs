@@ -17,11 +17,13 @@ public class DayChange { public string Date { get; set; } = DateTime.Today.ToStr
 public class LessonChange { public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public int Period { get; set; } = 1; public string Action { get; set; } = "cancel"; public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Reason { get; set; } = ""; }
 public class ActualLesson { public string Date { get; set; } = ""; public int Period { get; set; } public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Start { get; set; } = ""; public string End { get; set; } = ""; public bool Held { get; set; } public bool Countable { get; set; } = true; public string Note { get; set; } = ""; }
 public class Preferences { public int UpdateKeepPrevious { get; set; } = 1; public int TrayIcon { get; set; } = 2; public bool Topmost { get; set; } public bool Mini { get; set; } public bool ShowFree { get; set; } = true; public double Left { get; set; } = -1; public double Top { get; set; } = -1; public double Width { get; set; } = 370; public double Height { get; set; } = 740; }
+public class SchoolTerm { public string Name { get; set; } = ""; public string From { get; set; } = ""; public string To { get; set; } = ""; }
 public class SchoolData
 {
     public int Schema { get; set; } = 1;
     public string YearFrom { get; set; } = "";
     public string YearTo { get; set; } = "";
+    public List<SchoolTerm> Terms { get; set; } = new();
     public List<Grade> Grades { get; set; } = new();
     public List<SchoolClass> Classes { get; set; } = new();
     public List<Subject> Subjects { get; set; } = new();
@@ -69,6 +71,13 @@ public class SchoolData
         var from = ParseDate(YearFrom); var to = ParseDate(YearTo);
         Require(Schema is 1 or 2 or 3, "対応していない保存形式です。");
         Require(from <= to && (to - from).TotalDays <= 730, "年度の期間を確認してください。");
+        Unique(Terms.Select(t=>t.Name.Trim()),"学期名");
+        DateTime? termEnd=null;
+        foreach(var t in Terms.OrderBy(t=>ParseDate(t.From)))
+        {
+            var a=ParseDate(t.From);var z=ParseDate(t.To);
+            Require(Name(t.Name)&&a>=from&&z<=to&&a<=z&&(termEnd==null||a>termEnd),"学期の期間・重複を確認してください。");termEnd=z;
+        }
         Unique(Grades.Select(x => x.Id), "学年ID"); Unique(Classes.Select(x => x.Id), "クラスID");
         Unique(Subjects.Select(x => x.Id), "科目ID"); Unique(Groups.Select(x => x.Id), "授業ID");
         Unique(Timetables.Select(x => x.Id), "時間割ID"); Unique(Tasks.Select(x => x.Id), "タスクID"); Unique(Events.Select(x => x.Id), "予定ID");

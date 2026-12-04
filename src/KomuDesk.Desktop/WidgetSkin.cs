@@ -196,7 +196,7 @@ internal sealed partial class DeskWindow
         var highlight=day.Date==now.Date?result.Lessons.FirstOrDefault(l=>l.State=="remaining"):null;
         foreach(var n in data.Bells.Select(x=>x.Number).Concat(result.Lessons.Select(x=>x.Period)).Distinct().Order())
         {
-            var l=result.Lessons.FirstOrDefault(x=>x.Period==n);var change=data.Days.Find(x=>x.Date==SchoolData.Iso(day));var b=SchoolSetup.BellsFor(data,change).FirstOrDefault(x=>x.Number==n);
+            var l=result.Lessons.FirstOrDefault(x=>x.Period==n);var change=data.Days.Find(x=>x.Date==SchoolData.Iso(day));var b=SchoolSetup.BellsFor(data,change,day).FirstOrDefault(x=>x.Number==n);
             if(l==null&&!data.Display.ShowFree)continue;
             var row=new DockPanel{LastChildFill=true,MinHeight=30};
             var prefix=Small($"{n}限  {l?.Start??b?.Start??""}");prefix.Width=76;DockPanel.SetDock(prefix,Dock.Left);row.Children.Add(prefix);
@@ -207,7 +207,10 @@ internal sealed partial class DeskWindow
                 var status=Small(state);DockPanel.SetDock(status,Dock.Right);row.Children.Add(status);
                 var labels=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};AddGroupLabels(labels,l.GroupId);
                 if(l.Kind=="exam")labels.Children.Add(Small("考査"));
+                var attendance=AttendanceStatus(l);if(attendance!="")labels.Children.Add(Small(attendance));
                 var button=WidgetButton(labels,"授業詳細",()=>LessonDetail(l),false);button.Padding=new Thickness(0,2,0,2);button.HorizontalContentAlignment=HorizontalAlignment.Left;
+                if(l.State is "confirmed" or "estimated" or "remaining")
+                {button.ContextMenu=AttendanceMenu(l,action=>action());var shortcut=WidgetButton(Glyph("spreadsheet",14),"この授業の出欠簿",()=>OpenAttendance(l),false);DockPanel.SetDock(shortcut,Dock.Right);row.Children.Add(shortcut);}
                 row.Children.Add(button);
             }
             body.Children.Add(new Border{Background=ReferenceEquals(l,highlight)&&l!=null?Soft:Brushes.Transparent,CornerRadius=new CornerRadius(5),Padding=new Thickness(5,1,5,1),Child=row});
