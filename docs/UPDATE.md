@@ -9,3 +9,6 @@
 
 ## v0.1.3 先行事例に基づく補強
 [UPDATE_REVIEW.md](UPDATE_REVIEW.md) を参照。自動確認の最短間隔は成功12h、失敗1h。手動確認は制限なし。通知はフッターの「更新あり」のみ、前回成功/試行時刻を表示。キャッシュは通知用であり、更新実行は新たな成功確認の情報を使用。GitHub asset digestを必須とし、新版の不足/不正は確認失敗扱い。APIレスポンス4MB上限、進捗通知を抑制。既存の配布方式、通信先、評価版チャンネル、適用確認、旧版保全は変更しない。署名・immutable release・差分配布は別工程。
+
+## v0.1.17 inline settings update
+Updates opens the existing management window's update page; settings includes an update tile. No secondary dialog for checking, downloading, or restart approval. State persists across navigation and management window close/reopen; downloading is separate from explicit restart, and progress distinguishes bytes, verification and extraction. Cancelling active download leaves current version intact; quitting while a manual operation runs cancels it before allowing exit. Existing verification, opt-in and retention retained. Fictional hosted checks exercise navigation and state; actual installed-version update remains acceptance.

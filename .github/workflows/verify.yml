@@ -119,6 +119,12 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/ledger-widget.png","--ledger-interaction") -PassThru
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Ledger smoke timed out" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/ledger-widget.png")) { throw "Ledger smoke failed" }
+      - name: Verify inline update page and navigation without network
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/update-inline.png","--page=updates","--update-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Inline update smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/update-inline.png")) { throw "Inline update smoke failed" }
       - name: Display fictional smoke diagnostics
         if: failure()
         shell: pwsh
