@@ -14,7 +14,7 @@ internal sealed partial class DeskWindow
     private static void InstallSoftControlTemplates(Application app)
     {
         if(SystemParameters.HighContrast)return;
-        var checkbox=(Style)app.Resources[typeof(CheckBox)];
+        var checkbox=new Style(typeof(CheckBox),(Style)app.Resources[typeof(CheckBox)]);
         checkbox.Setters.Add(new Setter(Control.TemplateProperty,ParseControl("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="CheckBox">
           <Grid Background="Transparent" SnapsToDevicePixels="True">
@@ -35,7 +35,8 @@ internal sealed partial class DeskWindow
           </ControlTemplate.Triggers>
         </ControlTemplate>
         """)));
-        var combo=(Style)app.Resources[typeof(ComboBox)];
+        app.Resources[typeof(CheckBox)]=checkbox;
+        var combo=new Style(typeof(ComboBox),(Style)app.Resources[typeof(ComboBox)]);
         // Editable ComboBoxes keep their native template and text/IME parts.
         var nonEditable=new Trigger{Property=ComboBox.IsEditableProperty,Value=false};
         nonEditable.Setters.Add(new Setter(Control.TemplateProperty,ParseControl("""
@@ -68,6 +69,7 @@ internal sealed partial class DeskWindow
         </ControlTemplate>
         """)));
         combo.Triggers.Add(nonEditable);
+        app.Resources[typeof(ComboBox)]=combo;
         var item=new Style(typeof(ComboBoxItem));
         item.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(8,6,8,6)));
         item.Setters.Add(new Setter(Control.ForegroundProperty,Ink));
