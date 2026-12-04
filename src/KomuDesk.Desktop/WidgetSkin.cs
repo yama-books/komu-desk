@@ -17,7 +17,7 @@ internal sealed partial class DeskWindow
     private readonly TextBlock footerStatus = new();
     private readonly TextBlock nextTime = new();
     private DatePicker? widgetDatePicker;
-    private readonly ContentControl miniLessonHost=new();
+    private readonly ContentControl miniLessonHost=new(){HorizontalContentAlignment=HorizontalAlignment.Stretch};
     private Border? nextLessonCard;
     private string widgetLessonSignature="";
     private string WidgetLessonSignature(DateTime now)=>string.Join("|",LessonEngine.Day(data,day,now).Lessons.Select(l=>l.Period+":"+l.State));
@@ -128,7 +128,7 @@ internal sealed partial class DeskWindow
         root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){ToggleWidgetSearch(true);e.Handled=true;}};
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
         var footer=new DockPanel{Margin=new Thickness(0,8,0,0)};
-        var links=Horizontal();DockPanel.SetDock(links,Dock.Right);Add(links,WidgetButton(IconText("lesson-count","集計",14),"授業数集計",Counts),WidgetButton(IconText("printer","帳票",14),"授業日一覧・帳票",Reports));footer.Children.Add(links);
+        var links=Horizontal();DockPanel.SetDock(links,Dock.Right);Add(links,WidgetButton(IconText("lesson-count","集計",14),"授業数集計",()=>OpenManagement("counts")),WidgetButton(IconText("printer","帳票",14),"授業日一覧・帳票",Reports));footer.Children.Add(links);
         updateBadge=WidgetButton(IconText("update","更新あり",14),"アプリのアップデート",Updates);updateBadge.Visibility=Visibility.Collapsed;footer.Children.Add(updateBadge);
         DockPanel.SetDock(updateBadge,Dock.Left);
         footerStatus.FontSize=10;footerStatus.Foreground=Muted;footerStatus.VerticalAlignment=VerticalAlignment.Center;footerStatus.TextWrapping=TextWrapping.Wrap;footer.Children.Add(footerStatus);
