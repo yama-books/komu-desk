@@ -10,7 +10,8 @@ internal sealed partial class DeskWindow
     private void SaveRoster(List<RosterStudent> rows){if(demo)demoRoster=rows;else RosterVault.Save(RosterVault.PathName,rows);}
     private sealed record RosterDisplay(string Id,string Class,int Number,string Name,string SurnameKana,string GivenKana);
     private sealed record RosterDisplayPreview(int Row,string ClassCode,string Class,int Number,string Name,string Status);
-    private void RosterSettings()
+    private void RosterSettings()=>RosterSettings(false);
+    private void RosterSettings(bool wizard)
     {
         if(data.Classes.Count==0){MessageBox.Show(management??this,"先に学年とクラスを登録してください。");return;}
         try
@@ -36,16 +37,17 @@ internal sealed partial class DeskWindow
             }),Tool("spreadsheet","貼り付けへ",()=>tabs.SelectedItem=paste),Tool("close","閉じる",w.Close));
             DockPanel.SetDock(bar,Dock.Bottom);list.Children.Add(bar);list.Children.Add(grid);roster.Content=list;
             paste.Content=RosterPasteView(w,()=>existing,rows=>{SaveRoster(rows);existing=rows;Refresh();tabs.SelectedItem=roster;});
-            Refresh();w.Content=tabs;w.ShowDialog();
+            Refresh();if(wizard)tabs.SelectedItem=paste;w.Content=tabs;w.ShowDialog();
         }
         catch{MessageBox.Show(management??this,"名列を読み込めませんでした。既存ファイルは上書きしていません。");}
     }
     private FrameworkElement RosterPasteView(Window owner,Func<List<RosterStudent>> current,Action<List<RosterStudent>> saved)
     {
         var root=new DockPanel();var top=new StackPanel();
-        Add(top,Text("元Excel「名列貼り付け」",20,true),Text("A:F（コード・組・番・氏名・姓カナ・名カナ）またはB:Fをコピー。空欄氏名は除外。",12,false,Muted));
-        var grade=new ComboBox{ItemsSource=data.Grades.Select(g=>new Choice(g.Id,g.Name)).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=data.Grades.Count==1?0:-1};Field(top,"対象学年",grade);
-        var input=new TextBox{AcceptsReturn=true,AcceptsTab=true,Height=85,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto};Field(top,"貼り付け欄",input);
+        var stepLabel=Text("",12,true,Muted);Add(top,Text("生徒登録ウィザード",20,true),stepLabel);
+        var gradePage=new StackPanel();var pastePage=new StackPanel();var mappingPage=new StackPanel();
+        var grade=new ComboBox{ItemsSource=data.Grades.Select(g=>new Choice(g.Id,g.Name)).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=data.Grades.Count==1?0:-1};Field(gradePage,"対象学年",grade);
+        var input=new TextBox{AcceptsReturn=true,AcceptsTab=true,Height=85,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto};Add(pastePage,Text("元Excel「名列貼り付け」のA:FまたはB:Fをコピーしてください。空欄氏名は除外します。",12,false,Muted));Field(pastePage,"貼り付け欄",input);
         var mapping=new WrapPanel();var mappings=new Dictionary<string,ComboBox>();var status=Text("対象学年を選び、Excelの範囲を貼り付けてください。",12,false,Muted);
         var grid=Table();grid.IsReadOnly=true;foreach(var (label,key) in new[]{("元行","Row"),("元の組","ClassCode"),("登録先","Class"),("番","Number"),("氏名","Name"),("判定","Status")})grid.Columns.Add(Col(label,key));
         RosterParse? parsed=null;IReadOnlyList<RosterPreview>? plan=null;Button? apply=null;
@@ -84,15 +86,38 @@ internal sealed partial class DeskWindow
             catch{status.Text="元の組と登録先クラスを一対一で指定してください。";}
         }
         grade.SelectionChanged+=(_,_)=>Reset();input.TextChanged+=(_,_)=>Reset();
-        var tools=new WrapPanel();Add(tools,Tool("spreadsheet","クリップボードから貼付",()=>{try{input.Text=System.Windows.Clipboard.GetText();Parse();}catch{status.Text="クリップボードを読み込めませんでした。";}}),Tool("classes","組を確認",Parse),Tool("check","プレビュー",Preview));
-        Add(top,tools,new ScrollViewer{Content=mapping,MaxHeight=125,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},status);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
+        pastePage.Children.Add(Tool("spreadsheet","クリップボードから貼付",()=>{try{input.Text=System.Windows.Clipboard.GetText();}catch{status.Text="クリップボードを読み込めませんでした。";}}));
+        Add(mappingPage,Text("元の組コードを登録先クラスに対応付けます。",12,false,Muted),new ScrollViewer{Content=mapping,MaxHeight=240,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        Add(top,gradePage,pastePage,mappingPage,status);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
+        int step=0;
+        var back=Tool("chevron-left","戻る",()=>{});
+        var nextButton=Primary("chevron-right","次へ",()=>{});
+        void ShowStep()
+        {
+            stepLabel.Text=(step+1)+"/4   学年  ›  Excel貼付  ›  組対応  ›  確認";
+            gradePage.Visibility=step==0?Visibility.Visible:Visibility.Collapsed;
+            pastePage.Visibility=step==1?Visibility.Visible:Visibility.Collapsed;
+            mappingPage.Visibility=step==2?Visibility.Visible:Visibility.Collapsed;
+            grid.Visibility=step==3?Visibility.Visible:Visibility.Collapsed;
+            back.IsEnabled=step>0;nextButton.Visibility=step<3?Visibility.Visible:Visibility.Collapsed;
+            if(apply!=null)apply.Visibility=step==3?Visibility.Visible:Visibility.Collapsed;
+            if(step==0)status.Text="対象の学年を選択してください。";
+            if(step==1)status.Text="Excelの名列範囲を貼り付けてください。";
+        }
+        back.Click+=(_,_)=>{if(step>0){step--;ShowStep();}};
+        nextButton.Click+=(_,_)=>{
+            if(step==0){if(grade.SelectedValue==null){status.Text="学年を指定してください。";return;}step=1;}
+            else if(step==1){Parse();if(parsed==null||parsed.Rows.Count==0||mappings.Count==0){status.Text="有効な名列と登録済みクラスを確認してください。";return;}step=2;}
+            else if(step==2){Preview();if(plan==null)return;step=3;}
+            ShowStep();
+        };
         var footer=new StackPanel();var actions=new WrapPanel();
         apply=Primary("save","追加する",()=>{
             if(plan==null)return;
             if(MessageBox.Show(owner,"追加対象だけを登録します。既存の氏名を変更・削除しません。","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            try{var next=RosterImport.Add(data.YearFrom,current(),plan);saved(next);input.Clear();Reset();}catch{status.Text="保存に失敗しました。元の名列は変更していません。";}
-        });apply.IsEnabled=false;Add(actions,apply,Tool("close","貼り付けを消去",()=>input.Clear()));
-        Add(footer,Text("名列はWindowsユーザーに紐づく暗号化ファイルに保存。通常のバックアップ・Google連携・帳票には含めません。",11,false,Muted),actions);DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);root.Children.Add(grid);return root;
+            try{var next=RosterImport.Add(data.YearFrom,current(),plan);saved(next);input.Clear();Reset();step=0;ShowStep();}catch{status.Text="保存に失敗しました。元の名列は変更していません。";}
+        });apply.IsEnabled=false;Add(actions,back,nextButton,apply,Tool("close","最初から",()=>{input.Clear();Reset();step=0;ShowStep();}));
+        Add(footer,Text("名列はWindowsユーザーに紐づく暗号化ファイルに保存。通常のバックアップ・Google連携・帳票には含めません。",11,false,Muted),actions);DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);root.Children.Add(grid);ShowStep();return root;
     }
     internal void CheckRosterVault()
     {
