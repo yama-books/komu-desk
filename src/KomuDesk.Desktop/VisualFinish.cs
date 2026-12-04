@@ -56,6 +56,7 @@ internal sealed partial class DeskWindow
               </ToggleButton.Template>
             </ToggleButton>
             <ContentPresenter IsHitTestVisible="False" Margin="9,3,31,3" VerticalAlignment="Center" HorizontalAlignment="Left" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
+            <Border x:Name="focusRing" CornerRadius="8" BorderBrush="#343431" BorderThickness="2" Opacity="0" IsHitTestVisible="False"/>
             <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="None">
               <Border MinWidth="{Binding ActualWidth, ElementName=outer}" MaxHeight="{TemplateBinding MaxDropDownHeight}" Background="White" BorderBrush="#D4D4D0" BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,3,0,0">
                 <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
@@ -63,11 +64,11 @@ internal sealed partial class DeskWindow
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="outer" Property="Opacity" Value="0.96"/></Trigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="focusRing" Property="Opacity" Value="1"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="outer" Property="Opacity" Value="0.48"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
-        """)));
+        """.Replace("PopupAnimation=\"None\"","PopupAnimation=\""+(MotionAllowed?"Fade":"None")+"\""))));
         combo.Triggers.Add(nonEditable);
         app.Resources[typeof(ComboBox)]=combo;
         var item=new Style(typeof(ComboBoxItem));
@@ -93,6 +94,7 @@ internal sealed partial class DeskWindow
     private void ChangeTaskDone(string id,CheckBox box,Border card,bool widget,Action refresh)
     {
         var old=data.Tasks.FirstOrDefault(t=>t.Id==id);if(old==null)return;
+        if(!card.IsHitTestVisible){box.IsChecked=old.Done;return;}
         bool done=box.IsChecked==true;
         if(old.Done==done)return;
         var draft=data.Clone();draft.Tasks.Single(t=>t.Id==id).Done=done;

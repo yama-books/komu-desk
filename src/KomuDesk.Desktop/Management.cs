@@ -93,7 +93,7 @@ internal sealed partial class DeskWindow
     private string GoogleSummary(DateTime date)
     {
         var s=googleState?.Snapshot;
-        if(googleState==null)return demo?"Google：架空デモ・外部通信なし":"Google：未連携 / "+googleStatus;
+        if(googleState==null)return demo?"Google：デモ（通信なし）":"Google：未連携 / "+googleStatus;
         if(s==null)return "Google：未取得 / "+googleStatus;
         return "Google：最終取得 "+s.LastSuccessUtc.ToLocalTime().ToString("M/d HH:mm")+" / "+(string.CompareOrdinal(SchoolData.Iso(date),s.From)<0||string.CompareOrdinal(SchoolData.Iso(date),s.To)>0?"同期範囲外":googleStatus);
     }

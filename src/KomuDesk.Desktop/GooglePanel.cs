@@ -42,7 +42,7 @@ internal sealed partial class DeskWindow
     private FrameworkElement BuildGoogleOverview(Action<Action> modal)
     {
         var p=new StackPanel();Add(p,Text("Google連携",24,true),Text("予定の読み取り専用 · 手動同期",12,false,Muted));
-        var state=new StackPanel();Add(state,Text(googleState==null?"未連携":"認証済み",20,true),Text(demo?"架空デモ · 通信しません":googleStatus,13,false,Muted),Text("同期対象期間  "+data.YearFrom+" ～ "+data.YearTo,12));
+        var state=new StackPanel();Add(state,Text(googleState==null?"未連携":"認証済み",20,true),Text(demo?"デモ · 通信なし":googleStatus,13,false,Muted),Text("同期対象期間  "+data.YearFrom+" ～ "+data.YearTo,12));
         var snapshot=googleState?.Snapshot;state.Children.Add(Text(snapshot==null?"保存済み予定：未取得":"保存済み予定："+snapshot.Events.Count+"件 / 最終取得 "+snapshot.LastSuccessUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm"),12,false,Muted));p.Children.Add(CardBox(state));
         var steps=new StackPanel();Add(steps,Text("連携の手順",16,true),Text("1  OAuth設定（管理者が初回のみ）"),Text("2  Googleアカウントで認証"),Text("3  対象カレンダーを選んで同期"),Primary("connection","連携・同期設定を開く",()=>modal(GoogleSettings)));p.Children.Add(CardBox(steps));
         var privacy=new StackPanel();Add(privacy,Text("データの取り扱い",16,true),Text("認証情報と取得済み予定はこのPCに保存します。Googleへの予定書き込み・Google Tasks連携は行いません。",13,false,Muted));p.Children.Add(CardBox(privacy));return PageScroll(p);
@@ -78,7 +78,7 @@ internal sealed partial class DeskWindow
             choices.IsEnabled=false;status.Text="処理中…";
             try{await task(cts.Token);status.Text=googleStatus;Build();}
             catch(OperationCanceledException){googleStatus="処理を中止しました。保存済み予定を維持します。";status.Text=googleStatus;}
-            catch(Exception e){googleStatus="連携処理に失敗しました。保存済み予定を維持します。 ("+e.GetType().Name+")";status.Text=googleStatus;}
+            catch(Exception){googleStatus="連携処理に失敗しました。保存済みの予定は維持しています。";status.Text=googleStatus;}
             finally{operation=null;ButtonStates();choices.IsEnabled=true;Render();}
         }
         Button ActionButton(string title,Func<Task> work)

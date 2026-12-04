@@ -176,7 +176,7 @@ internal sealed partial class DeskWindow
         var snapshot=googleState?.Snapshot;
         foreach(var e in events)body.Children.Add(AgendaLine(e,action=>{action();if(!closing&&PendingUpdate==null)refreshManagement?.Invoke();}));
         if(events.Length==0)body.Children.Add(Small("予定なし"));
-        if(googleState!=null&&snapshot==null)body.Children.Add(Small("Google予定は未取得"));
+        if(googleState!=null){var sync=Small(snapshot==null?"Google予定は未取得":"Google · "+snapshot.LastSuccessUtc.ToLocalTime().ToString("M/d HH:mm")+" 同期");sync.ToolTip=googleStatus;body.Children.Add(sync);if(googleStatus.Contains("失敗")||googleStatus.Contains("中止")||googleStatus.Contains("再認証"))body.Children.Add(Small(googleStatus));}
         body.Children.Add(Hairline());
         var doneCount=data.Tasks.Count(t=>t.Done);
         var taskTools=new List<Button>();if(doneCount>0)taskTools.Add(WidgetButton(GlyphText("check",widgetShowDone?"完了を隠す":"完了 "+doneCount,13),"完了済みタスクの表示切替",()=>{widgetShowDone=!widgetShowDone;Render();}));taskTools.Add(WidgetButton(Glyph("add",16),"タスク追加",()=>EditAgendaTask(null,day)));
