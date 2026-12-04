@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Automation;
 using System.Windows.Media;
 using System.Windows.Documents;
 using Microsoft.Win32;
@@ -73,6 +74,7 @@ internal sealed partial class DeskWindow
         var grid=Table();grid.IsReadOnly=true;grid.CanUserAddRows=false;grid.CanUserDeleteRows=false;grid.SelectionUnit=DataGridSelectionUnit.Cell;
         grid.SelectionMode=DataGridSelectionMode.Single;grid.CanUserReorderColumns=false;grid.CanUserSortColumns=false;grid.EnableRowVirtualization=true;grid.EnableColumnVirtualization=true;
         grid.ClipboardCopyMode=DataGridClipboardCopyMode.None;grid.RowHeight=48;
+        AutomationProperties.SetName(search,"出欠生徒検索");AutomationProperties.SetName(candidates,"出欠検索候補");AutomationProperties.SetName(grid,"出欠簿表");
         AttendanceColumn[] cols=Array.Empty<AttendanceColumn>();
         RosterStudent[] pupils=Array.Empty<RosterStudent>();
         AttendanceRow[] rows=Array.Empty<AttendanceRow>();
@@ -116,7 +118,13 @@ internal sealed partial class DeskWindow
         {
             if(index<0||index>=cols.Length)return;
             active=index;UpdateHeader();FindCandidates();
-            if(scroll&&rows.Length>0)grid.ScrollIntoView(rows[0],grid.Columns[index+2]);
+            if(scroll&&rows.Length>0)
+            {
+                var row=grid.CurrentCell.Item as AttendanceRow??rows[0];
+                bool wasRefreshing=refreshing;refreshing=true;
+                try{grid.CurrentCell=new DataGridCellInfo(row,grid.Columns[index+2]);grid.SelectedCells.Clear();grid.SelectedCells.Add(grid.CurrentCell);grid.ScrollIntoView(row,grid.Columns[index+2]);}
+                finally{refreshing=wasRefreshing;}
+            }
         }
         void RefreshRows(string? focusId=null,int? focusColumn=null)
         {
@@ -348,7 +356,9 @@ internal sealed partial class DeskWindow
             Reload();
         };
         owner.Closing+=(_,e)=>{if(pendingKey!=null&&MessageBox.Show(owner,"未確定の入力を破棄して閉じますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)e.Cancel=true;};
-        Add(bar,group,from,Text("～"),to,Btn("期間を適用",()=>Reload(Current()?.Key)),Btn("前の授業",()=>Move(-1)),Btn("次の授業",()=>Move(1)));
+        var previousButton=Btn("前の授業",()=>Move(-1));var nextButton=Btn("次の授業",()=>Move(1));
+        AutomationProperties.SetName(previousButton,"出欠前の授業");AutomationProperties.SetName(nextButton,"出欠次の授業");
+        Add(bar,group,from,Text("～"),to,Btn("期間を適用",()=>Reload(Current()?.Key)),previousButton,nextButton);
         Add(top,Text("出欠簿",23,true),bar,dateLabel,Text("生徒検索 · 漢字・かな・出席番号",12,false,Muted),search,candidates);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var footer=new StackPanel();var buttons=new WrapPanel();Add(buttons,Btn("出欠確認完了",ConfirmAll),Btn("直前の取消",Undo),Btn("Excel出力",Export),Btn("印刷",PrintAttendance),Btn("閉じる",owner.Close));
@@ -369,6 +379,39 @@ internal sealed partial class DeskWindow
         demoAttendance=Attendance.Confirm(data,demoRoster,demoAttendance,cols[0].Key,DateTimeOffset.Now);
         var first=cols[0].Key;var lesson=LessonEngine.Day(data,SchoolData.ParseDate(first.Date),DateTime.Now).Lessons.Single(l=>l.Period==first.Period&&l.GroupId==first.GroupId);
         return BuildAttendanceContent(this,demoRoster,demoAttendance,lesson,g.Id);
+    }
+    internal void CheckAttendanceInteractions()
+    {
+        if(!demo)throw new InvalidOperationException("demo only");
+        IEnumerable<DependencyObject> Walk(DependencyObject node){yield return node;for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)foreach(var child in Walk(VisualTreeHelper.GetChild(node,i)))yield return child;}
+        T Find<T>(string name) where T:FrameworkElement=>Walk(this).OfType<T>().First(x=>AutomationProperties.GetName(x)==name);
+        var search=Find<TextBox>("出欠生徒検索");var candidates=Find<ListBox>("出欠検索候補");var grid=Find<DataGrid>("出欠簿表");
+        var key=demoAttendance.Single().Key;var p3=demoRoster[2].Id;var p1=demoRoster[0].Id;
+        int Code(string id)=>demoAttendance.Single(s=>s.Key==key).Entries.Single(e=>e.StudentId==id).Code;
+        void Press(UIElement target,Key k)
+        {
+            var source=PresentationSource.FromVisual(target)??throw new Exception("attendance presentation source");
+            target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,source,Environment.TickCount,k){RoutedEvent=Keyboard.PreviewKeyDownEvent});
+            UpdateLayout();
+        }
+        search.Text="架空生徒3";UpdateLayout();
+        if(candidates.Items.Count!=1)throw new Exception("attendance unique search");
+        Press(search,Key.D1);if(Code(p3)!=0)throw new Exception("attendance staged input saved early");
+        Press(search,Key.Enter);if(Code(p3)!=1||search.Text!="")throw new Exception("attendance search commit");
+        search.Text="架空生徒1";UpdateLayout();
+        if(candidates.Items.Count!=4)throw new Exception("attendance ambiguous search");
+        Press(search,Key.Enter);if(Code(p1)!=1)throw new Exception("attendance ambiguous selected implicitly");
+        Press(search,Key.Down);Press(search,Key.D3);Press(search,Key.Enter);
+        if(Code(p1)!=3)throw new Exception("attendance arrow selection");
+        var row=grid.Items.Cast<AttendanceRow>().Single(x=>x.Student.Id==p3);
+        grid.CurrentCell=new DataGridCellInfo(row,grid.Columns[2]);UpdateLayout();
+        Press(grid,Key.NumPad4);Press(grid,Key.Enter);
+        if(Code(p3)!=4)throw new Exception("attendance direct cell entry");
+        int before=grid.CurrentCell.Column.DisplayIndex;
+        Find<Button>("出欠次の授業").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+        if(grid.CurrentCell.Column.DisplayIndex<=before)throw new Exception("attendance next lesson follows selected cell");
+        Find<Button>("出欠前の授業").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+        if(grid.CurrentCell.Column.DisplayIndex!=before)throw new Exception("attendance previous lesson follows selected cell");
     }
     internal void CheckAttendanceVault()
     {
