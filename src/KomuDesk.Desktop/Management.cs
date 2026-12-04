@@ -47,7 +47,7 @@ internal sealed partial class DeskWindow
         var search=BuildGlobalSearch(false);Add(commandBar,search,quick);DockPanel.SetDock(commandBar,Dock.Top);content.Children.Add(commandBar);content.Children.Add(main);Grid.SetColumn(content,1);root.Children.Add(content);
         root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){FocusSearch(search);e.Handled=true;}};
         bool compact=false,manualCompact=false;
-        var items=new (string Id,string Icon,string Label)[]{("home","home","ホーム"),("calendar","calendar","カレンダー"),("timetable","timetable","時間割"),("counts","lesson-count","授業数"),("tasks","tasks","タスク"),("reports","printer","帳票"),("google","connection","Google連携"),("settings","settings","設定"),("updates","update","アップデート")};
+        var items=new (string Id,string Icon,string Label)[]{("home","home","ホーム"),("calendar","calendar","カレンダー"),("timetable","timetable","時間割"),("counts","lesson-count","授業数"),("attendance","spreadsheet","出欠簿"),("tasks","tasks","タスク"),("reports","printer","帳票"),("google","connection","Google連携"),("settings","settings","設定"),("updates","update","アップデート")};
         void Select(string id){managementPage=id;Refresh();}
         void Nav()
         {
@@ -71,6 +71,7 @@ internal sealed partial class DeskWindow
                 "calendar"=>BuildAgenda(()=>Refresh(),Modal),
                 "timetable"=>BuildTimetablePage(Modal),
                 "counts"=>BuildCountsPage(Modal),
+                "attendance"=>SimplePage("出欠簿","担当授業を選び、授業日・生徒別に出欠を記録します。",("spreadsheet","出欠簿を開く",()=>Modal(()=>OpenAttendance()))),
                 "tasks"=>BuildTasksPage(Modal),
                 "reports"=>BuildReportsContent(management??this),
                 "google"=>BuildGoogleOverview(Modal),

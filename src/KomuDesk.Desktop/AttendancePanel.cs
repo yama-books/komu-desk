@@ -1,0 +1,300 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using KomuDesk.Core;
+namespace KomuDesk.Desktop;
+internal sealed partial class DeskWindow
+{
+    private List<AttendanceSession> demoAttendance=new();
+    private sealed record AttendanceCell(string Label,string Digit,Brush Fill);
+    private sealed record AttendanceRow(RosterStudent Student,int Number,string Name,AttendanceCell[] Cells,int Absent,int Special,int Late,int Early,int Present,int Unentered);
+    private sealed record AttendanceCandidate(RosterStudent Student,string Label);
+    private static readonly string[] AttendanceNames={"出席","欠席","特殊欠席","遅刻","早退"};
+    private static readonly string[] AttendanceColors={"#FFFFFF","#F8DADA","#EADFF5","#FFF0C6","#DDEAF8"};
+    private List<AttendanceSession> ReadAttendance()=>demo?demoAttendance.ToList():AttendanceVault.Load(AttendanceVault.PathName);
+    private void SaveAttendance(List<AttendanceSession> rows)
+    {
+        if(demo)demoAttendance=rows;else AttendanceVault.Save(AttendanceVault.PathName,rows);
+    }
+    private void OpenAttendance(Lesson? initial=null,string? groupId=null)
+    {
+        try
+        {
+            var w=Dialog("出欠簿",1180,760);
+            w.Content=BuildAttendanceContent(w,ReadRoster(),ReadAttendance(),initial,groupId);
+            w.ShowDialog();
+        }
+        catch{MessageBox.Show(management??this,"出欠簿を読み込めません。既存データは上書きしていません。");}
+    }
+    private FrameworkElement BuildAttendanceContent(Window owner,List<RosterStudent> roster,List<AttendanceSession> saved,Lesson? initial,string? initialGroup)
+    {
+        var root=new DockPanel{Margin=new Thickness(12)};
+        var top=new StackPanel();var bar=new WrapPanel();
+        var group=new ComboBox{ItemsSource=GroupChoices(),DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=180};
+        group.SelectedValue=initial?.GroupId??initialGroup??data.Groups.FirstOrDefault()?.Id;
+        var from=new DatePicker{SelectedDate=SchoolData.ParseDate(data.YearFrom)};
+        var to=new DatePicker{SelectedDate=SchoolData.ParseDate(data.YearTo)};
+        var dateLabel=Text("授業を選択",15,true);
+        var status=Text("未入力は出席ではありません。",12,false,Muted);
+        var lessonSummary=Text("",12,false,Muted);
+        var search=new TextBox{MinHeight=32,MaxWidth=520,HorizontalAlignment=HorizontalAlignment.Left,MinWidth=260};
+        var candidates=new ListBox{DisplayMemberPath="Label",MaxHeight=110,MaxWidth=520,MinWidth=260,HorizontalAlignment=HorizontalAlignment.Left,Visibility=Visibility.Collapsed};
+        var grid=Table();grid.IsReadOnly=true;grid.CanUserAddRows=false;grid.CanUserDeleteRows=false;grid.SelectionUnit=DataGridSelectionUnit.Cell;
+        grid.SelectionMode=DataGridSelectionMode.Single;grid.CanUserReorderColumns=false;grid.CanUserSortColumns=false;grid.EnableRowVirtualization=true;grid.EnableColumnVirtualization=true;
+        grid.ClipboardCopyMode=DataGridClipboardCopyMode.None;grid.RowHeight=48;
+        AttendanceColumn[] cols=Array.Empty<AttendanceColumn>();
+        RosterStudent[] pupils=Array.Empty<RosterStudent>();
+        AttendanceRow[] rows=Array.Empty<AttendanceRow>();
+        AttendanceCandidate[] matches=Array.Empty<AttendanceCandidate>();
+        int active=-1;bool composing=false,refreshing=false;
+        RosterStudent? selected=null;
+        AttendanceKey? pendingKey=null;string? pendingId=null;int? pendingCode=null;bool searchOrigin=false;
+        List<AttendanceSession>? undo=null;
+        AttendanceColumn? Current()=>active>=0&&active<cols.Length?cols[active]:null;
+        string GroupId()=>group.SelectedValue as string??"";
+        AttendanceSession? Session(AttendanceKey key)=>saved.SingleOrDefault(s=>s.Key==key);
+        void ClearPending(){pendingKey=null;pendingId=null;pendingCode=null;search.IsReadOnly=false;}
+        bool NoPending()
+        {
+            if(pendingKey==null)return true;
+            status.Text="未確定の入力があります。Enterで保存、Escで取消してください。";return false;
+        }
+        void FindCandidates()
+        {
+            var cls=data.Groups.Find(g=>g.Id==GroupId())?.ClassId??"";
+            matches=Attendance.Search(pupils,data.YearFrom,cls,search.Text).Select(s=>new AttendanceCandidate(s,$"{s.Number}  {s.Name}  {s.SurnameKana} {s.GivenKana}")).ToArray();
+            selected=null;candidates.ItemsSource=matches;candidates.SelectedIndex=-1;candidates.Visibility=matches.Length==0?Visibility.Collapsed:Visibility.Visible;
+        }
+        void UpdateHeader()
+        {
+            for(int i=0;i<cols.Length;i++)
+            {
+                var k=cols[i].Key;var d=SchoolData.ParseDate(k.Date);
+                var label=new TextBlock{Text=d.ToString("M/d")+" "+new[]{"日","月","火","水","木","金","土"}[(int)d.DayOfWeek]+"\n"+k.Period+"限"+(!cols[i].Available?" 要確認":""),TextAlignment=TextAlignment.Center,Padding=new Thickness(4),Background=i==active?BrushOf("#D5D5D5"):Brushes.Transparent,Foreground=Ink};
+                grid.Columns[i+2].Header=label;
+            }
+            var current=Current();
+            if(current==null){dateLabel.Text="授業日なし";lessonSummary.Text="";return;}
+            var s=Session(current.Key);
+            dateLabel.Text=current.Key.Date+"  "+current.Key.Period+"限"+(!current.Available?" · 変更後の履歴":"");
+            int N(int code)=>s?.Entries.Count(e=>e.Code==code)??0;
+            lessonSummary.Text=(s?.Complete==true?"出欠確認済み":"出欠未確認")+$"   出席 {N(0)} / 欠席 {N(1)} / 特殊 {N(2)} / 遅刻 {N(3)} / 早退 {N(4)}";
+        }
+        void SelectDate(int index,bool scroll=true)
+        {
+            if(index<0||index>=cols.Length)return;
+            active=index;UpdateHeader();
+            if(scroll&&rows.Length>0)grid.ScrollIntoView(rows[0],grid.Columns[index+2]);
+        }
+        void RefreshRows(string? focusId=null,int? focusColumn=null)
+        {
+            refreshing=true;
+            try
+            {
+                rows=pupils.Select(s=>{
+                    var cells=cols.Select(c=>{
+                        var session=Session(c.Key);
+                        if(session?.ConfirmedStudentIds is {} ids&&!ids.Contains(s.Id))return new AttendanceCell("対象外","",BrushOf("#F1F1F1"));
+                        var e=session?.Entries.SingleOrDefault(e=>e.StudentId==s.Id);
+                        if(e==null)return new AttendanceCell("未入力","",BrushOf("#F5F5F5"));
+                        return new AttendanceCell(e.Code==0?"":AttendanceNames[e.Code],e.Code==0?"":e.Code.ToString(),BrushOf(AttendanceColors[e.Code]));
+                    }).ToArray();
+                    var t=Attendance.Totals(cols,saved,s.Id);
+                    return new AttendanceRow(s,s.Number,s.Name,cells,t.Absent,t.Special,t.Late,t.Early,t.Present,t.Unentered);
+                }).ToArray();
+                grid.ItemsSource=rows;
+                if(focusId!=null&&focusColumn is int c&&c>=0&&c<grid.Columns.Count)
+                {
+                    var row=rows.FirstOrDefault(r=>r.Student.Id==focusId);
+                    if(row!=null){grid.CurrentCell=new DataGridCellInfo(row,grid.Columns[c]);grid.SelectedCells.Clear();grid.SelectedCells.Add(grid.CurrentCell);grid.ScrollIntoView(row,grid.Columns[c]);}
+                }
+                UpdateHeader();
+            }
+            finally{refreshing=false;}
+        }
+        void Reload(AttendanceKey? preferred=null)
+        {
+            if(!NoPending())return;
+            try
+            {
+                if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime b)return;
+                var gid=GroupId();var g=data.Groups.Find(x=>x.Id==gid);
+                var next=g==null?Array.Empty<AttendanceColumn>():Attendance.Columns(data,gid,a,b,DateTime.Now,saved);
+                pupils=g==null?Array.Empty<RosterStudent>():roster.Where(s=>s.Year==data.YearFrom&&s.ClassId==g.ClassId).OrderBy(s=>s.Number).ToArray();
+                cols=next;active=-1;refreshing=true;
+                grid.ItemsSource=null;grid.FrozenColumnCount=0;grid.Columns.Clear();
+                DataGridTextColumn Fixed(string label,string binding,double width){var c=Col(label,binding);c.Width=new DataGridLength(width);return c;}
+                grid.Columns.Add(Fixed("番","Number",48));grid.Columns.Add(Fixed("氏名","Name",145));
+                for(int i=0;i<cols.Length;i++)
+                {
+                    var cellPath="Cells["+i+"]";
+                    var stack=new FrameworkElementFactory(typeof(StackPanel));stack.SetValue(StackPanel.HorizontalAlignmentProperty,HorizontalAlignment.Center);stack.SetValue(StackPanel.VerticalAlignmentProperty,VerticalAlignment.Center);
+                    var label=new FrameworkElementFactory(typeof(TextBlock));label.SetBinding(TextBlock.TextProperty,new Binding(cellPath+".Label"));label.SetValue(TextBlock.FontSizeProperty,10.0);label.SetValue(TextBlock.ForegroundProperty,Ink);label.SetValue(TextBlock.TextAlignmentProperty,TextAlignment.Center);
+                    var digit=new FrameworkElementFactory(typeof(TextBlock));digit.SetBinding(TextBlock.TextProperty,new Binding(cellPath+".Digit"));digit.SetValue(TextBlock.FontSizeProperty,19.0);digit.SetValue(TextBlock.FontWeightProperty,FontWeights.SemiBold);digit.SetValue(TextBlock.ForegroundProperty,Ink);digit.SetValue(TextBlock.TextAlignmentProperty,TextAlignment.Center);
+                    stack.AppendChild(label);stack.AppendChild(digit);
+                    var c=new DataGridTemplateColumn{Width=new DataGridLength(68),CellTemplate=new DataTemplate{VisualTree=stack}};
+                    var style=new Style(typeof(DataGridCell));style.Setters.Add(new Setter(Control.BackgroundProperty,new Binding(cellPath+".Fill")));c.CellStyle=style;grid.Columns.Add(c);
+                }
+                foreach(var (label,property) in new[]{("欠席","Absent"),("特殊","Special"),("遅刻","Late"),("早退","Early"),("出席","Present"),("未入力","Unentered")})grid.Columns.Add(Fixed(label,property,60));
+                grid.FrozenColumnCount=2;
+                int index=preferred!=null?Array.FindIndex(cols,c=>c.Key==preferred):-1;
+                if(index<0)index=Array.FindIndex(cols,c=>c.Available&&string.CompareOrdinal(c.Key.Date,SchoolData.Iso(DateTime.Today))>=0);
+                if(index<0&&cols.Length>0)index=cols.Length-1;
+                active=index;search.Clear();FindCandidates();RefreshRows();
+                if(active>=0)SelectDate(active);
+                status.Text=pupils.Length==0?"対象クラスに名列がありません。設定から名列を登録してください。":"保存済みデータを表示しています。";
+            }
+            catch{status.Text="年度・期間または出欠データを確認してください。";}
+            finally{refreshing=false;}
+        }
+        void Stage(RosterStudent pupil,int? code,bool origin)
+        {
+            var current=Current();
+            if(current==null||!current.Available){status.Text="入力可能な授業を選択してください。";return;}
+            pendingKey=current.Key;pendingId=pupil.Id;pendingCode=code;searchOrigin=origin;search.IsReadOnly=true;
+            status.Text=$"{pupil.Number}番 · "+(code.HasValue?AttendanceNames[code.Value]:"未入力へ戻す")+" · Enterで保存 / Escで取消";
+        }
+        bool Persist(List<AttendanceSession> next)
+        {
+            try{SaveAttendance(next);undo=saved;saved=next;return true;}
+            catch{status.Text="保存に失敗しました。表示中の確定データは変更していません。";return false;}
+        }
+        void CommitEntry()
+        {
+            if(pendingKey==null||pendingId==null)return;
+            try
+            {
+                var key=pendingKey;var id=pendingId;var origin=searchOrigin;
+                var next=Attendance.Set(data,roster,saved,key,id,pendingCode,DateTimeOffset.Now);
+                if(!Persist(next))return;
+                ClearPending();
+                var nextRow=Array.FindIndex(pupils,p=>p.Id==id)+1;
+                RefreshRows(origin?null:nextRow<pupils.Length?pupils[nextRow].Id:id,active+2);
+                status.Text="保存しました。";
+                if(origin){search.Clear();search.Focus();}else grid.Focus();
+            }
+            catch{status.Text="対象の生徒・授業または出欠状態を確認してください。Escで取消できます。";}
+        }
+        void ConfirmAll()
+        {
+            if(!NoPending()||Current() is not AttendanceColumn c||!c.Available)return;
+            if(MessageBox.Show(owner,"この授業の未入力生徒を出席として確定しますか？","出欠確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            try{if(Persist(Attendance.Confirm(data,roster,saved,c.Key,DateTimeOffset.Now))){RefreshRows();status.Text="出欠確認を保存しました。";}}
+            catch{status.Text="確認できません。対象の名列・授業を確認してください。";}
+        }
+        void Undo()
+        {
+            if(!NoPending()||undo==null)return;
+            try{SaveAttendance(undo);saved=undo;undo=null;RefreshRows();status.Text="直前の変更を取り消しました。";}
+            catch{status.Text="取消の保存に失敗しました。";}
+        }
+        void Move(int delta)
+        {
+            if(!NoPending())return;
+            int n=active+delta;while(n>=0&&n<cols.Length&&!cols[n].Available)n+=delta;
+            if(n>=0&&n<cols.Length)SelectDate(n);
+        }
+        int? Digit(Key k)=>k>=Key.D0&&k<=Key.D4?(int)k-(int)Key.D0:k>=Key.NumPad0&&k<=Key.NumPad4?(int)k-(int)Key.NumPad0:null;
+        void Cancel(){ClearPending();status.Text="未確定の入力を取り消しました。";}
+        TextCompositionManager.AddPreviewTextInputStartHandler(search,(_,_)=>composing=true);
+        TextCompositionManager.AddPreviewTextInputUpdateHandler(search,(_,_)=>composing=true);
+        TextCompositionManager.AddPreviewTextInputHandler(search,(_,_)=>composing=false);
+        search.LostKeyboardFocus+=(_,_)=>composing=false;
+        search.TextChanged+=(_,_)=>{if(pendingKey==null)FindCandidates();};
+        candidates.SelectionChanged+=(_,_)=>selected=(candidates.SelectedItem as AttendanceCandidate)?.Student;
+        candidates.PreviewMouseLeftButtonUp+=(_,_)=>search.Focus();
+        search.PreviewKeyDown+=(_,e)=>{
+            if(composing||e.Key==Key.ImeProcessed||e.Key==Key.DeadCharProcessed||e.Key==Key.System)return;
+            if(Keyboard.Modifiers!=ModifierKeys.None)return;
+            if(e.Key==Key.Escape){Cancel();search.Clear();e.Handled=true;return;}
+            if(pendingKey!=null){if(e.Key==Key.Enter){CommitEntry();e.Handled=true;}else if(e.Key is Key.Up or Key.Down or Key.Tab)e.Handled=true;return;}
+            if(e.Key is Key.Up or Key.Down&&matches.Length>0)
+            {
+                candidates.SelectedIndex=Math.Clamp(candidates.SelectedIndex+(e.Key==Key.Down?1:-1),0,matches.Length-1);
+                candidates.ScrollIntoView(candidates.SelectedItem);e.Handled=true;return;
+            }
+            if(e.Key==Key.Enter)
+            {
+                if(selected==null&&matches.Length==1){selected=matches[0].Student;candidates.SelectedIndex=0;}
+                status.Text=selected==null?"生徒を一意に選択してください。":"生徒を選択しました。0〜4を入力してください。";e.Handled=true;return;
+            }
+            if(Digit(e.Key) is int code)
+            {
+                bool numeric=search.Text.Normalize(System.Text.NormalizationForm.FormKC).Trim().All(char.IsDigit);
+                var pupil=selected??(!numeric&&matches.Length==1?matches[0].Student:null);
+                if(pupil!=null){Stage(pupil,code,true);e.Handled=true;}
+            }
+        };
+        grid.CurrentCellChanged+=(_,_)=>{
+            if(refreshing||pendingKey!=null)return;
+            int n=(grid.CurrentCell.Column?.DisplayIndex??-1)-2;
+            if(n>=0&&n<cols.Length)SelectDate(n,false);
+        };
+        grid.PreviewMouseDown+=(_,e)=>{if(!NoPending())e.Handled=true;};
+        grid.PreviewKeyDown+=(_,e)=>{
+            if(Keyboard.Modifiers!=ModifierKeys.None)return;
+            if(e.Key==Key.Escape){Cancel();e.Handled=true;return;}
+            if(e.Key==Key.Enter&&pendingKey!=null){CommitEntry();e.Handled=true;return;}
+            if(pendingKey!=null){e.Handled=true;return;}
+            if(grid.CurrentCell.Item is not AttendanceRow row)return;
+            int n=(grid.CurrentCell.Column?.DisplayIndex??-1)-2;
+            if(n<0||n>=cols.Length)return;
+            if(Digit(e.Key) is int code){SelectDate(n,false);Stage(row.Student,code,false);e.Handled=true;}
+            else if(e.Key==Key.Delete){SelectDate(n,false);Stage(row.Student,null,false);CommitEntry();e.Handled=true;}
+        };
+        root.PreviewKeyDown+=(_,e)=>{
+            if(composing||e.Key==Key.ImeProcessed||Keyboard.Modifiers!=ModifierKeys.Control)return;
+            if(e.Key==Key.F){if(NoPending())search.Focus();e.Handled=true;}
+            if(e.Key==Key.Z){Undo();e.Handled=true;}
+            if(e.Key==Key.Left||e.Key==Key.Right){Move(e.Key==Key.Left?-1:1);e.Handled=true;}
+        };
+        group.SelectionChanged+=(_,_)=>{
+            if(refreshing)return;
+            if(!NoPending()){refreshing=true;group.SelectedValue=pendingKey?.GroupId;refreshing=false;return;}
+            Reload();
+        };
+        owner.Closing+=(_,e)=>{if(pendingKey!=null&&MessageBox.Show(owner,"未確定の入力を破棄して閉じますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)e.Cancel=true;};
+        Add(bar,group,from,Text("～"),to,Btn("期間を適用",()=>Reload(Current()?.Key)),Btn("前の授業",()=>Move(-1)),Btn("次の授業",()=>Move(1)));
+        Add(top,Text("出欠簿",23,true),bar,dateLabel,Text("生徒検索 · 漢字・かな・出席番号",12,false,Muted),search,candidates);
+        DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
+        var footer=new StackPanel();var buttons=new WrapPanel();Add(buttons,Btn("出欠確認完了",ConfirmAll),Btn("直前の取消",Undo),Btn("閉じる",owner.Close));
+        Add(footer,Text("0 出席   1 欠席   2 特殊欠席   3 遅刻   4 早退  /  灰色：未入力・対象外",12,false,Muted),lessonSummary,status,buttons);
+        DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);root.Children.Add(grid);
+        var preferred=initial==null?null:new AttendanceKey(data.YearFrom,initial.Date,initial.Period,initial.GroupId);
+        Reload(preferred);
+        return root;
+    }
+    internal FrameworkElement AttendancePreview()
+    {
+        if(!demo)throw new InvalidOperationException("demo only");
+        var g=data.Groups.First();
+        demoRoster=Enumerable.Range(1,12).Select(i=>new RosterStudent(Guid.NewGuid().ToString("N"),data.YearFrom,g.ClassId,i,"架空 生徒"+i,"カクウ","セイト","")).ToList();
+        var cols=Attendance.Columns(data,g.Id,SchoolData.ParseDate(data.YearFrom),SchoolData.ParseDate(data.YearTo),DateTime.Now,demoAttendance);
+        demoAttendance=Attendance.Set(data,demoRoster,demoAttendance,cols[0].Key,demoRoster[0].Id,1,DateTimeOffset.Now);
+        demoAttendance=Attendance.Set(data,demoRoster,demoAttendance,cols[0].Key,demoRoster[1].Id,2,DateTimeOffset.Now);
+        demoAttendance=Attendance.Confirm(data,demoRoster,demoAttendance,cols[0].Key,DateTimeOffset.Now);
+        return BuildAttendanceContent(this,demoRoster,demoAttendance,null,g.Id);
+    }
+    internal void CheckAttendanceVault()
+    {
+        if(!demo)throw new InvalidOperationException("demo only");
+        var dir=Path.Combine(Path.GetTempPath(),"komu-attendance-test-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path=Path.Combine(dir,"attendance.bin");
+            var id=Guid.NewGuid().ToString("N");var key=new AttendanceKey("2026-04-01","2026-04-06",1,"fictional");
+            var fixture=new List<AttendanceSession>{new(key,new[]{new AttendanceEntry(id,1,DateTimeOffset.UtcNow)},new[]{id})};
+            AttendanceVault.Save(path,fixture);
+            if(AttendanceVault.Load(path).Single().Entries.Single().Code!=1)throw new Exception("attendance vault roundtrip");
+            if(System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains(id,StringComparison.Ordinal))throw new Exception("attendance vault plaintext");
+            var corrupt=new byte[]{1,2,3};File.WriteAllBytes(path,corrupt);
+            bool failed=false;try{AttendanceVault.Save(path,fixture);}catch{failed=true;}
+            if(!failed||!File.ReadAllBytes(path).SequenceEqual(corrupt))throw new Exception("attendance vault corrupt data overwritten");
+        }
+        finally{Directory.Delete(dir,true);}
+    }
+}

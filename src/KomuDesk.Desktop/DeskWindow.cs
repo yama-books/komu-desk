@@ -210,6 +210,7 @@ internal sealed partial class DeskWindow : Window
             Add(p,Btn("実施済みとして確定",()=>Confirm(true)),Btn("実施しなかったとして確定",()=>Confirm(false)));
         }
         else p.Children.Add(Text("終了時刻を過ぎた授業を確定できます。",12,false,Muted));
+        if(l.State is "confirmed" or "estimated" or "remaining")p.Children.Add(Btn("出欠簿を開く",()=>{w.Close();OpenAttendance(l);}));
         w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
     }
     private void Counts()
