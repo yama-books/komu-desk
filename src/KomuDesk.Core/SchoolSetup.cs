@@ -30,6 +30,21 @@ public static class SchoolSetup
 {
     private static string Normalize(string value)=>value.Normalize(NormalizationForm.FormKC).Trim();
     private static readonly string[] Colors={"#DDE5EF","#EAD9D9","#D9E8D8","#E9DFCF","#E4DDED","#E5E5E5"};
+    public static IReadOnlyList<string> RegisterClasses(SchoolData d,string grade,IEnumerable<string> classes)
+    {
+        grade=grade.Trim();var names=classes.Select(c=>c.Trim()).Where(c=>c!="").Distinct(StringComparer.Ordinal).ToArray();
+        if(grade==""||names.Length==0||names.Length>100)throw new InvalidDataException("学年とクラス名を確認してください。");
+        var g=d.Grades.SingleOrDefault(g=>g.Name==grade);
+        if(g==null){g=new Grade{Name=grade};d.Grades.Add(g);}
+        var ids=new List<string>();
+        foreach(var name in names)
+        {
+            var c=d.Classes.SingleOrDefault(c=>c.GradeId==g.Id&&c.Name==name);
+            if(c==null){c=new SchoolClass{Name=name,GradeId=g.Id,Color=Colors[d.Classes.Count%Colors.Length]};d.Classes.Add(c);}
+            ids.Add(c.Id);
+        }
+        return ids;
+    }
     public static int Register(SchoolData d,string grade,string subject,IEnumerable<string> classes)
     {
         grade=grade.Trim();subject=subject.Trim();var names=classes.Select(c=>c.Trim()).Where(c=>c!="").Distinct(StringComparer.Ordinal).ToArray();
