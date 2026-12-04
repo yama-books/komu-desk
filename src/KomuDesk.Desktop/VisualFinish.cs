@@ -121,13 +121,14 @@ internal sealed partial class DeskWindow
         if(!SystemParameters.HighContrast&&box.Template.FindName("tick",box)==null)throw new InvalidOperationException("rounded check template");
         box.IsChecked=true;box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
         if(!data.Tasks.Single(t=>t.Id==task.Id).Done)throw new InvalidOperationException("task completion did not save");
-        var frame=new DispatcherFrame();var wait=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(650)};wait.Tick+=(_,_)=>{wait.Stop();frame.Continue=false;};wait.Start();Dispatcher.PushFrame(frame);UpdateLayout();
+        void Pump(int ms){var frame=new DispatcherFrame();var wait=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(ms)};wait.Tick+=(_,_)=>{wait.Stop();frame.Continue=false;};wait.Start();Dispatcher.PushFrame(frame);UpdateLayout();}
+        Pump(650);
         if(Walk(this).OfType<CheckBox>().Any(x=>System.Windows.Automation.AutomationProperties.GetName(x)==task.Title+" 完了切替"))throw new InvalidOperationException("completed row did not clear");
         Find<Button>("完了済みタスクの表示切替").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
         if(Find<CheckBox>(task.Title+" 完了切替").IsChecked!=true)throw new InvalidOperationException("completed task was lost");
-        var original=Content;var combo=new ComboBox{ItemsSource=new[]{"A","B"},SelectedIndex=0};Content=combo;UpdateLayout();combo.ApplyTemplate();
-        if(combo.Template.FindName("PART_Popup",combo) is not Popup)throw new InvalidOperationException("combo popup");
-        combo.IsDropDownOpen=true;UpdateLayout();if(!combo.IsDropDownOpen)throw new InvalidOperationException("combo open");combo.SelectedIndex=1;combo.IsDropDownOpen=false;if(!Equals(combo.SelectedItem,"B"))throw new InvalidOperationException("combo selection");
+        var original=Content;var combo=new ComboBox{ItemsSource=new[]{"A","B"},SelectedIndex=0,Width=160,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top};Content=combo;UpdateLayout();Pump(120);combo.ApplyTemplate();if(!combo.IsLoaded)throw new InvalidOperationException("combo not loaded");
+        if(combo.Template.FindName("PART_Popup",combo) is not Popup popup)throw new InvalidOperationException("combo popup");
+        combo.Focus();combo.IsDropDownOpen=true;Pump(150);if(!combo.IsDropDownOpen||!popup.IsOpen)throw new InvalidOperationException("combo open");combo.SelectedIndex=1;combo.IsDropDownOpen=false;Pump(100);if(!Equals(combo.SelectedItem,"B")||popup.IsOpen)throw new InvalidOperationException("combo selection");
         Content=BuildManagementContent("calendar");UpdateLayout();
         if(Walk(this).OfType<Button>().Count(b=>b.MinHeight>=112&&b.Content is StackPanel)<42)throw new InvalidOperationException("month cell size");
         Content=original;UpdateLayout();
