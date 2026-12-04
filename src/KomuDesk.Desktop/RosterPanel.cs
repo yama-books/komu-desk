@@ -33,7 +33,7 @@ internal sealed partial class DeskWindow
             var bar=new WrapPanel();Add(bar,Tool("trash","選択した名列を削除",()=>{
                 var ids=grid.SelectedItems.Cast<RosterDisplay>().Select(r=>r.Id).ToHashSet();if(ids.Count==0)return;
                 if(MessageBox.Show(w,ids.Count+"件の名列を削除しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-                try{var next=existing.Where(r=>!ids.Contains(r.Id)).ToList();SaveRoster(next);existing=next;Refresh();}catch{MessageBox.Show(w,"名列の保存に失敗しました。既存データを確認してください。");}
+                try{if(!demo&&AttendanceVault.Load(AttendanceVault.PathName).Any(s=>ids.Any(id=>Attendance.ReferencesStudent(new[]{s},id)))){MessageBox.Show(w,"出欠履歴のある生徒は削除できません。在籍終了機能の実装後に変更してください。");return;}var next=existing.Where(r=>!ids.Contains(r.Id)).ToList();SaveRoster(next);existing=next;Refresh();}catch{MessageBox.Show(w,"名列の保存に失敗しました。既存データを確認してください。");}
             }),Tool("spreadsheet","貼り付けへ",()=>tabs.SelectedItem=paste),Tool("close","閉じる",w.Close));
             DockPanel.SetDock(bar,Dock.Bottom);list.Children.Add(bar);list.Children.Add(grid);roster.Content=list;
             paste.Content=RosterPasteView(w,()=>existing,rows=>{SaveRoster(rows);existing=rows;Refresh();tabs.SelectedItem=roster;});

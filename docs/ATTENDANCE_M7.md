@@ -1,0 +1,7 @@
+# M7 attendance foundation (development only)
+Based on verified v0.1.15 candidate 71141943a376bcafa887396489c8f706ba80eab9, stacked on PR #19. No release or main merge.
+- Separate attendance keys: year/date/period/teaching group; student GUID; codes 0–4, absent entry means unentered. Confirm snapshots current class IDs, fills missing entries with 0, and never extends the historical snapshot on reconfirm. Clearing an entry in the snapshot reopens confirmation. No change to LessonEngine actuals.
+- Columns derive from LessonEngine, union historical keys; cancelled/unresolved historical columns flagged unavailable, excluded from normal totals, preserved for reconciliation. No edits to unavailable columns in this initial foundation.
+- Roster search is scoped, width/kana/space normalized, no inferred reading. Deletion guard blocks hard deletion if referenced; enrollment-end and date-effective membership remain required before UI rollout. Existing roster file format unchanged.
+- Separate Windows CurrentUser DPAPI attendance.bin with purpose entropy, validated read before replace, ciphertext-only temp file and atomic move. No Google, global search, ordinary backup or network additions. No actual pupil data.
+- Added synthetic core tests; Windows vault integration tests, save failure tests, membership history, correction/undo, actual UI/IME, timetable presets, reporting and physical device acceptance remain pending. Initial commit does not expose attendance in UI and does not change version. CI must be checked for this exact commit.
