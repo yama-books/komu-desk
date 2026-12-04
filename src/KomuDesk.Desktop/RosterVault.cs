@@ -5,18 +5,34 @@ using KomuDesk.Core;
 namespace KomuDesk.Desktop;
 internal static class RosterVault
 {
+    private sealed record RosterDocument(int Schema,List<RosterStudent> Students);
     internal static string PathName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK","roster.bin");
     internal static List<RosterStudent> Load(string path)
     {
         if(!File.Exists(path))return new();
         if(new FileInfo(path).Length>16_000_000)throw new InvalidDataException("名列ファイルが大きすぎます。");
         var plain=ProtectedData.Unprotect(File.ReadAllBytes(path),null,DataProtectionScope.CurrentUser);
-        try{var rows=JsonSerializer.Deserialize<List<RosterStudent>>(plain)??throw new InvalidDataException("名列の読み込みに失敗しました。");RosterImport.Validate(rows);return rows;}
+        try
+        {
+            using var json=JsonDocument.Parse(plain);
+            List<RosterStudent>? rows;
+            if(json.RootElement.ValueKind==JsonValueKind.Array)rows=JsonSerializer.Deserialize<List<RosterStudent>>(plain);
+            else
+            {
+                var doc=JsonSerializer.Deserialize<RosterDocument>(plain);
+                if(doc?.Schema!=2)throw new InvalidDataException("対応していない名列形式です。");
+                rows=doc.Students;
+            }
+            if(rows==null)throw new InvalidDataException("名列の読み込みに失敗しました。");
+            RosterImport.Validate(rows);return rows;
+        }
         finally{CryptographicOperations.ZeroMemory(plain);}
     }
     internal static void Save(string path,List<RosterStudent> rows)
     {
-        RosterImport.Validate(rows);var plain=JsonSerializer.SerializeToUtf8Bytes(rows);
+        RosterImport.Validate(rows);if(File.Exists(path))Load(path);
+        var plain=rows.Any(s=>s.EnrolledFrom!=null||s.EnrolledTo!=null)
+            ?JsonSerializer.SerializeToUtf8Bytes(new RosterDocument(2,rows)):JsonSerializer.SerializeToUtf8Bytes(rows);
         try
         {
             var encrypted=ProtectedData.Protect(plain,null,DataProtectionScope.CurrentUser);if(encrypted.Length>16_000_000)throw new InvalidDataException("名列ファイルが大きすぎます。");

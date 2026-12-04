@@ -65,7 +65,8 @@ internal sealed partial class DeskWindow
         void FindCandidates()
         {
             var cls=data.Groups.Find(g=>g.Id==GroupId())?.ClassId??"";
-            matches=Attendance.Search(pupils,data.YearFrom,cls,search.Text).Select(s=>new AttendanceCandidate(s,$"{s.Number}  {s.Name}  {s.SurnameKana} {s.GivenKana}")).ToArray();
+            var current=Current();var eligible=current==null?pupils:pupils.Where(s=>s.ActiveOn(current.Key.Date)||Session(current.Key)?.Entries.Any(e=>e.StudentId==s.Id)==true||Session(current.Key)?.ConfirmedStudentIds?.Contains(s.Id)==true).ToArray();
+            matches=Attendance.Search(eligible,data.YearFrom,cls,search.Text).Select(s=>new AttendanceCandidate(s,$"{s.Number}  {s.Name}  {s.SurnameKana} {s.GivenKana}")).ToArray();
             selected=null;candidates.ItemsSource=matches;candidates.SelectedIndex=-1;candidates.Visibility=matches.Length==0?Visibility.Collapsed:Visibility.Visible;
         }
         void UpdateHeader()
@@ -86,7 +87,7 @@ internal sealed partial class DeskWindow
         void SelectDate(int index,bool scroll=true)
         {
             if(index<0||index>=cols.Length)return;
-            active=index;UpdateHeader();
+            active=index;UpdateHeader();FindCandidates();
             if(scroll&&rows.Length>0)grid.ScrollIntoView(rows[0],grid.Columns[index+2]);
         }
         void RefreshRows(string? focusId=null,int? focusColumn=null)
@@ -99,10 +100,11 @@ internal sealed partial class DeskWindow
                         var session=Session(c.Key);
                         if(session?.ConfirmedStudentIds is {} ids&&!ids.Contains(s.Id))return new AttendanceCell("対象外","",BrushOf("#F1F1F1"));
                         var e=session?.Entries.SingleOrDefault(e=>e.StudentId==s.Id);
+                        if(e==null&&!s.ActiveOn(c.Key.Date))return new AttendanceCell("対象外","",BrushOf("#F1F1F1"));
                         if(e==null)return new AttendanceCell("未入力","",BrushOf("#F5F5F5"));
                         return new AttendanceCell(e.Code==0?"":AttendanceNames[e.Code],e.Code==0?"":e.Code.ToString(),BrushOf(AttendanceColors[e.Code]));
                     }).ToArray();
-                    var t=Attendance.Totals(cols,saved,s.Id);
+                    var t=Attendance.Totals(cols,saved,s.Id,s);
                     return new AttendanceRow(s,s.Number,s.Name,cells,t.Absent,t.Special,t.Late,t.Early,t.Present,t.Unentered);
                 }).ToArray();
                 grid.ItemsSource=rows;
@@ -123,7 +125,7 @@ internal sealed partial class DeskWindow
                 if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime b)return;
                 var gid=GroupId();var g=data.Groups.Find(x=>x.Id==gid);
                 var next=g==null?Array.Empty<AttendanceColumn>():Attendance.Columns(data,gid,a,b,DateTime.Now,saved);
-                pupils=g==null?Array.Empty<RosterStudent>():roster.Where(s=>s.Year==data.YearFrom&&s.ClassId==g.ClassId).OrderBy(s=>s.Number).ToArray();
+                pupils=g==null?Array.Empty<RosterStudent>():roster.Where(s=>s.Year==data.YearFrom&&s.ClassId==g.ClassId).OrderBy(s=>s.Number).ThenBy(s=>s.EnrolledFrom??s.Year).ToArray();
                 cols=next;active=-1;refreshing=true;
                 grid.ItemsSource=null;grid.FrozenColumnCount=0;grid.Columns.Clear();
                 DataGridTextColumn Fixed(string label,string binding,double width){var c=Col(label,binding);c.Width=new DataGridLength(width);return c;}
@@ -276,7 +278,8 @@ internal sealed partial class DeskWindow
         demoAttendance=Attendance.Set(data,demoRoster,demoAttendance,cols[0].Key,demoRoster[0].Id,1,DateTimeOffset.Now);
         demoAttendance=Attendance.Set(data,demoRoster,demoAttendance,cols[0].Key,demoRoster[1].Id,2,DateTimeOffset.Now);
         demoAttendance=Attendance.Confirm(data,demoRoster,demoAttendance,cols[0].Key,DateTimeOffset.Now);
-        return BuildAttendanceContent(this,demoRoster,demoAttendance,null,g.Id);
+        var first=cols[0].Key;var lesson=LessonEngine.Day(data,SchoolData.ParseDate(first.Date),DateTime.Now).Lessons.Single(l=>l.Period==first.Period&&l.GroupId==first.GroupId);
+        return BuildAttendanceContent(this,demoRoster,demoAttendance,lesson,g.Id);
     }
     internal void CheckAttendanceVault()
     {

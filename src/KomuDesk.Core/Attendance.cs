@@ -68,7 +68,7 @@ public static class Attendance
     {
         var group=data.Groups.SingleOrDefault(g=>g.Id==key.GroupId)??throw new InvalidOperationException("担当授業がありません。");
         if(key.Year!=data.YearFrom)throw new InvalidOperationException("年度を確認してください。");
-        return roster.Where(s=>s.Year==key.Year&&s.ClassId==group.ClassId).Select(s=>s.Id).ToHashSet();
+        return roster.Where(s=>s.Year==key.Year&&s.ClassId==group.ClassId&&s.ActiveOn(key.Date)).Select(s=>s.Id).ToHashSet();
     }
     private static bool Available(SchoolData data,AttendanceKey key,DateTime now)
     {
@@ -99,7 +99,7 @@ public static class Attendance
         foreach(var id in ids)if(existing.Add(id))entries.Add(new(id,0,now.ToUniversalTime()));
         return Replace(saved,s with{Entries=entries.ToArray(),ConfirmedStudentIds=ids});
     }
-    public static AttendanceTotals Totals(IEnumerable<AttendanceColumn> columns,IReadOnlyList<AttendanceSession> saved,string studentId)
+    public static AttendanceTotals Totals(IEnumerable<AttendanceColumn> columns,IReadOnlyList<AttendanceSession> saved,string studentId,RosterStudent? pupil=null)
     {
         var map=saved.ToDictionary(s=>s.Key);int[] n=new int[5];int missing=0;
         foreach(var col in columns.Where(c=>c.Available).DistinctBy(c=>c.Key))
@@ -108,6 +108,7 @@ public static class Attendance
             // A later roster addition is not part of an already confirmed historical snapshot.
             if(s?.ConfirmedStudentIds is {} ids&&!ids.Contains(studentId))continue;
             var e=s?.Entries.SingleOrDefault(e=>e.StudentId==studentId);
+            if(e==null&&pupil!=null&&!pupil.ActiveOn(col.Key.Date))continue;
             if(e==null)missing++;else n[e.Code]++;
         }
         return new(n[0],n[1],n[2],n[3],n[4],missing);

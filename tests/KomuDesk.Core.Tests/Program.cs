@@ -247,4 +247,18 @@ var excludedLesson=LessonEngine.Day(presetData,thu,now).Lessons.Single(x=>x.Peri
 LessonEngine.Confirm(presetData,excludedLesson,true,"");
 Equal(presetData.Actuals.Single().Countable,false,"schedule actual countability preserved");
 Equal(presetData.Schema,3,"schedule schema 3");
+var beforeJoin=Fictional(5) with{EnrolledFrom=SchoolData.Iso(monday.AddDays(2))};
+var afterExit=Fictional(6) with{EnrolledTo=SchoolData.Iso(monday.AddDays(1))};
+Equal(beforeJoin.ActiveOn(SchoolData.Iso(monday)),false,"roster future entry not active");
+Equal(afterExit.ActiveOn(SchoolData.Iso(monday.AddDays(3))),false,"roster former student not active");
+var reuseOld=Fictional(7) with{EnrolledTo=SchoolData.Iso(monday)};
+var reuseNew=Fictional(7) with{EnrolledFrom=SchoolData.Iso(monday.AddDays(1))};
+RosterImport.Validate(new[]{reuseOld,reuseNew});
+Equal(reuseOld.Id!=reuseNew.Id,true,"roster reused number distinct identities");
+Reject(()=>RosterImport.Validate(new[]{reuseOld,reuseNew with{EnrolledFrom=SchoolData.Iso(monday)}}),"roster overlapping reused number rejected");
+var freshRoster=new List<RosterStudent>{beforeJoin,afterExit};
+var key2=cols[1].Key;
+var dated=Attendance.Confirm(attendanceData,freshRoster,new List<AttendanceSession>(),key2,instant);
+Equal(dated.Single().ConfirmedStudentIds!.Single(),afterExit.Id,"attendance date-effective roster snapshot");
+Equal(Attendance.Totals(cols,dated,beforeJoin.Id,beforeJoin).Unentered,1,"attendance excludes before enrollment");
 Console.WriteLine($"TOTAL {passed} PASS");
