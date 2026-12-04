@@ -19,10 +19,10 @@ internal sealed partial class DeskWindow
                 var l=dayResult.Lessons.FirstOrDefault(x=>x.Period==periods[j]);
                 if(l==null){cells[j]=dayResult.Configured?"":"未設定";fills[j]=White;continue;}
                 var state=l.State switch{"confirmed"=>"確定","estimated"=>"推定","remaining"=>"予定","cancelled"=>"休講",_=>"要確認"};
-                cells[j]=data.GroupName(l.GroupId)+"\n"+state+(l.Kind=="exam"?(data.CountExams?" · 考査":" · 考査（除外）"):"");
+                cells[j]=data.GroupName(l.GroupId)+"\n"+state+(l.Kind=="exam"?(data.CountExams&&l.Countable?" · 考査":" · 考査（除外）"):!l.Countable?" · 計上外":"");
                 fills[j]=ToneFor(new AgendaRow(date,"lesson","",data.GroupName(l.GroupId),l.Start,2,l.State,l)).Fill;
             }
-            var relevant=dayResult.Lessons.Where(l=>l.Kind!="exam"||data.CountExams).ToArray();
+            var relevant=dayResult.Lessons.Where(l=>l.Countable&&(l.Kind!="exam"||data.CountExams)).ToArray();
             var change=DayScheduleLabel(date);var events=string.Join(" / ",Rows(date,false).Where(r=>r.Source is "local" or "google").Select(r=>r.Title));
             return new LedgerRow(date,SchoolData.Iso(date),new[]{"日","月","火","水","木","金","土"}[(int)date.DayOfWeek],string.Join(" / ",new[]{change,events}.Where(x=>x!="")),cells,fills,relevant.Count(l=>l.State=="confirmed"),relevant.Count(l=>l.State=="estimated"),relevant.Count(l=>l.State=="remaining"));
         }).ToArray();
@@ -70,7 +70,7 @@ internal sealed partial class DeskWindow
             var l=LessonEngine.Day(data,row.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==period);
             if(l!=null)LessonDetail(l);else EditLedgerSlot(row.Date,period);Refresh();
         }
-        var bar=new WrapPanel();Add(bar,from,Text("～"),to,Tool("lesson-count","再集計",Refresh),Tool("edit","日別変更",()=>{var(r,_)=Selected();if(r!=null){EditDay(r.Date);Refresh();}}),Tool("edit","選択時限を変更",()=>{var(r,n)=Selected();if(r!=null&&n>0){EditLedgerSlot(r.Date,n);Refresh();}}),Tool("check","授業詳細・実績確認",Detail));
+        var bar=new WrapPanel();Add(bar,from,Text("～"),to,Tool("lesson-count","再集計",Refresh),Tool("edit","日別変更",()=>{var(r,_)=Selected();if(r!=null){EditDay(r.Date);Refresh();}}),Tool("edit","選択時限を変更",()=>{var(r,n)=Selected();if(r!=null&&n>0){EditLedgerSlot(r.Date,n);Refresh();}}),Tool("check","授業詳細・実績確認",Detail),Tool("spreadsheet","出欠簿",()=>{var(row,n)=Selected();if(row==null||n<=0)return;var l=LessonEngine.Day(data,row.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);if(l!=null)OpenAttendance(l);}));
         Add(top,bar,summary);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);root.Children.Add(grid);grid.MouseDoubleClick+=(_,_)=>Detail();
         w.Content=root;Refresh();w.ShowDialog();
     }

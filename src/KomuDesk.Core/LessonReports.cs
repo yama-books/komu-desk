@@ -18,7 +18,7 @@ public static class LessonReports
         {
             if(groupId!=null&&l.GroupId!=groupId)continue;
             int? n=null;
-            if((l.Kind!="exam"||data.CountExams)&&l.State is "confirmed" or "estimated" or "remaining")
+            if(l.Countable&&(l.Kind!="exam"||data.CountExams)&&l.State is "confirmed" or "estimated" or "remaining")
             {n=counts.GetValueOrDefault(l.GroupId)+1;counts[l.GroupId]=n.Value;}
             rows.Add(new(l.Date,l.Period,data.GroupName(l.GroupId),l.Kind=="exam"?"考査":"通常",l.State switch{"confirmed"=>"確定","estimated"=>"推定","remaining"=>"予定","cancelled"=>"休講・不実施",_=>"要確認"},l.Start,l.End,l.Note,n));
         }
@@ -32,6 +32,11 @@ public static class LessonReports
             new ReportTable("授業数",new[]{"担当授業","確定","推定","残予定","見込み","休講","要確認"},summary),
             new ReportTable("授業日・進度",new[]{"日付","時限","担当授業","種別","状態","開始","終了","期間内回次","記録・理由"},lines.Select(x=>new object?[]{x.Date,x.Period,x.Group,x.Kind,x.State,x.Start,x.End,x.Number,x.Note}).ToList())
         };
+    }
+    public static string ExcelColumn(int number)
+    {
+        if(number is <1 or >16384)throw new ArgumentOutOfRangeException(nameof(number));
+        string label="";while(number>0){number--;label=(char)('A'+number%26)+label;number/=26;}return label;
     }
     public static void WriteXlsx(string path,IReadOnlyList<ReportTable> tables)
     {
@@ -84,7 +89,7 @@ public static class LessonReports
                             foreach(var value in values)
                             {
                                 c++;if(value==null)continue;
-                                string address=((char)('A'+c-1)).ToString()+n.ToString(CultureInfo.InvariantCulture);
+                                string address=ExcelColumn(c)+n.ToString(CultureInfo.InvariantCulture);
                                 w.WriteStartElement("c",m);w.WriteAttributeString("r",address);
                                 if(value is int num){w.WriteElementString("v",m,num.ToString(CultureInfo.InvariantCulture));}
                                 else{w.WriteAttributeString("t","inlineStr");w.WriteStartElement("is",m);w.WriteStartElement("t",m);w.WriteAttributeString("xml","space","http://www.w3.org/XML/1998/namespace","preserve");w.WriteString(value.ToString()??"");w.WriteEndElement();w.WriteEndElement();}

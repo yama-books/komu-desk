@@ -27,12 +27,12 @@ internal sealed partial class DeskWindow
         var count=Text("",12,false,Muted);Add(top,Text("一覧内の絞り込み",11,false,Muted),Glyph("search"),query,Tool("close","検索クリア",()=>query.Clear(),false),count);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Single;
-        foreach(var (label,key,width) in new[]{("時刻","Time",75),("種類","Source",100),("内容","Title",0),("状態","State",105)})
+        foreach(var (label,key,width) in new[]{("時刻","Time",75),("種類","Source",100),("内容","Title",0),("状態","State",155)})
         {var col=Col(label,key);col.Width=width==0?new DataGridLength(1,DataGridLengthUnitType.Star):new DataGridLength(width);if(key=="Source"){var style=new Style(typeof(DataGridCell));style.Setters.Add(new Setter(Control.BackgroundProperty,new Binding("Fill")));style.Setters.Add(new Setter(Control.ForegroundProperty,new Binding("Accent")));col.CellStyle=style;}grid.Columns.Add(col);}
         VirtualizingPanel.SetIsVirtualizingWhenGrouping(grid,true);VirtualizingPanel.SetVirtualizationMode(grid,VirtualizationMode.Recycling);
         var header=new FrameworkElementFactory(typeof(TextBlock));header.SetBinding(TextBlock.TextProperty,new Binding("Name"){StringFormat="{0:yyyy年M月d日 (ddd)}",ConverterCulture=System.Globalization.CultureInfo.GetCultureInfo("ja-JP")});header.SetValue(TextBlock.FontWeightProperty,FontWeights.SemiBold);header.SetValue(TextBlock.PaddingProperty,new Thickness(9,9,9,5));header.SetValue(TextBlock.BackgroundProperty,Soft);
         var template=new DataTemplate();template.VisualTree=header;grid.GroupStyle.Add(new GroupStyle{HeaderTemplate=template});
-        var all=Agenda.Range(agendaFrom,agendaTo).SelectMany(d=>Rows(d)).Select(r=>new ListEntry(r,r.Day,r.Time,SourceNames[Array.IndexOf(SourceIds,r.Source)],r.Title,StateText(r),ToneFor(r).Fill,ToneFor(r).Accent)).ToArray();
+        var all=Agenda.Range(agendaFrom,agendaTo).SelectMany(d=>Rows(d)).Select(r=>new ListEntry(r,r.Day,r.Time,SourceNames[Array.IndexOf(SourceIds,r.Source)],r.Title,StateText(r)+(r.Lesson is Lesson lesson?" "+AttendanceStatus(lesson):""),ToneFor(r).Fill,ToneFor(r).Accent)).ToArray();
         void Fill()
         {
             agendaSearch=query.Text;
@@ -40,7 +40,7 @@ internal sealed partial class DeskWindow
             var view=new ListCollectionView(rows);view.GroupDescriptions.Add(new PropertyGroupDescription("Date"));grid.ItemsSource=view;count.Text=rows.Length==0?"表示する予定はありません。":rows.Length+"件";
         }
         void Detail(){if(grid.SelectedItem is ListEntry item)modal(()=>OpenAgendaRow(item.Row));}
-        var footer=new WrapPanel();Add(footer,Tool("edit","詳細を開く",Detail),Text("日付ごとに表示 · Google予定は読み取り専用",12,false,Muted));DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
+        var footer=new WrapPanel();Add(footer,Tool("edit","詳細を開く",Detail),Tool("spreadsheet","選択授業の出欠簿",()=>{if(grid.SelectedItem is ListEntry item&&item.Row.Lesson is Lesson lesson)modal(()=>OpenAttendance(lesson));}),Text("日付ごとに表示 · Google予定は読み取り専用",12,false,Muted));DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         grid.MouseDoubleClick+=(_,_)=>Detail();grid.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;Detail();}};
         query.TextChanged+=(_,_)=>Fill();Fill();root.Children.Add(grid);return root;
     }
@@ -74,6 +74,7 @@ internal sealed partial class DeskWindow
                 var r=item.Row;double width=(dayWidth-4)/item.Lanes;
                 var p=new StackPanel();var time=r.Time+(r.EndMinute.HasValue?"":" 開始");var t=Text(time,10,true);t.TextWrapping=TextWrapping.NoWrap;Add(p,t,Text(r.Title,11));
                 var b=WidgetButton(p,r.Title+" "+r.Time+(r.EndMinute.HasValue?" ～ "+TimeSpan.FromMinutes(r.EndMinute.Value).ToString(@"hh\:mm"):"（終了時刻なし）")+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)));
+                if(r.Lesson is Lesson lesson&&lesson.State is "confirmed" or "estimated" or "remaining"){p.Children.Add(Text(AttendanceStatus(lesson),9,false,Muted));b.ContextMenu=AttendanceMenu(lesson,modal);}
                 PaintAgenda(b,ToneFor(r));b.Margin=new Thickness(0);b.Padding=new Thickness(3,1,3,1);b.MinWidth=0;b.MinHeight=0;b.Width=Math.Max(1,width-2);b.Height=Math.Max(1,(item.End-item.Start)*hour/60-2);b.HorizontalContentAlignment=HorizontalAlignment.Left;b.ClipToBounds=true;
                 Canvas.SetLeft(b,2+item.Lane*width);Canvas.SetTop(b,(item.Start-lo*60)*hour/60);canvas.Children.Add(b);
             }

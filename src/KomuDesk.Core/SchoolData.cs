@@ -8,26 +8,29 @@ public class Grade { public string Id { get; set; } = Guid.NewGuid().ToString("N
 public class SchoolClass { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string GradeId { get; set; } = ""; public string Name { get; set; } = ""; public string Color { get; set; } = "#DDE5EF"; }
 public class Subject { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Name { get; set; } = ""; }
 public class TeachingGroup { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string ClassId { get; set; } = ""; public string SubjectId { get; set; } = ""; public string Name { get; set; } = ""; }
-public class Bell { public int Number { get; set; } = 1; public string Start { get; set; } = "08:40"; public string End { get; set; } = "09:30"; }
+public class Bell { public int Number { get; set; } = 1; public string Start { get; set; } = "08:40"; public string End { get; set; } = "09:30"; public bool Countable { get; set; } = true; }
 public class Slot { public int Day { get; set; } = 1; public int Period { get; set; } = 1; public string GroupId { get; set; } = ""; }
 public class Timetable { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Name { get; set; } = "通常"; public string From { get; set; } = ""; public string To { get; set; } = ""; public List<Slot> Slots { get; set; } = new(); }
 public class LocalEvent { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public string Time { get; set; } = ""; public string Title { get; set; } = ""; }
 public class Todo { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Title { get; set; } = ""; public string Due { get; set; } = ""; public bool Done { get; set; } }
-public class DayChange { public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public bool Closed { get; set; } public string ProfileId { get; set; } = ""; public int? MaxPeriod { get; set; } public int? Weekday { get; set; } public string Reason { get; set; } = ""; }
+public class DayChange { public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public bool Closed { get; set; } public bool UseNormalBells { get; set; } public string ProfileId { get; set; } = ""; public int? MaxPeriod { get; set; } public int? Weekday { get; set; } public string Reason { get; set; } = ""; }
 public class LessonChange { public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public int Period { get; set; } = 1; public string Action { get; set; } = "cancel"; public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Reason { get; set; } = ""; }
-public class ActualLesson { public string Date { get; set; } = ""; public int Period { get; set; } public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Start { get; set; } = ""; public string End { get; set; } = ""; public bool Held { get; set; } public string Note { get; set; } = ""; }
+public class ActualLesson { public string Date { get; set; } = ""; public int Period { get; set; } public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Start { get; set; } = ""; public string End { get; set; } = ""; public bool Held { get; set; } public bool Countable { get; set; } = true; public string Note { get; set; } = ""; }
 public class Preferences { public int UpdateKeepPrevious { get; set; } = 1; public int TrayIcon { get; set; } = 2; public bool Topmost { get; set; } public bool Mini { get; set; } public bool ShowFree { get; set; } = true; public double Left { get; set; } = -1; public double Top { get; set; } = -1; public double Width { get; set; } = 370; public double Height { get; set; } = 740; }
+public class SchoolTerm { public string Name { get; set; } = ""; public string From { get; set; } = ""; public string To { get; set; } = ""; }
 public class SchoolData
 {
     public int Schema { get; set; } = 1;
     public string YearFrom { get; set; } = "";
     public string YearTo { get; set; } = "";
+    public List<SchoolTerm> Terms { get; set; } = new();
     public List<Grade> Grades { get; set; } = new();
     public List<SchoolClass> Classes { get; set; } = new();
     public List<Subject> Subjects { get; set; } = new();
     public List<TeachingGroup> Groups { get; set; } = new();
     public List<Bell> Bells { get; set; } = new();
     public List<BellProfile> BellProfiles { get; set; } = new();
+    public Dictionary<int,string> WeekdayProfiles { get; set; } = new();
     public List<ScheduleRule> ScheduleRules { get; set; } = new();
     public List<Timetable> Timetables { get; set; } = new();
     public List<LocalEvent> Events { get; set; } = new();
@@ -66,8 +69,15 @@ public class SchoolData
         bool Color(string s) => Regex.IsMatch(s ?? "", "^#[0-9a-fA-F]{6}$");
         bool Name(string s) => !string.IsNullOrWhiteSpace(s);
         var from = ParseDate(YearFrom); var to = ParseDate(YearTo);
-        Require(Schema is 1 or 2, "対応していない保存形式です。");
+        Require(Schema is 1 or 2 or 3, "対応していない保存形式です。");
         Require(from <= to && (to - from).TotalDays <= 730, "年度の期間を確認してください。");
+        Unique(Terms.Select(t=>t.Name.Trim()),"学期名");
+        DateTime? termEnd=null;
+        foreach(var t in Terms.OrderBy(t=>ParseDate(t.From)))
+        {
+            var a=ParseDate(t.From);var z=ParseDate(t.To);
+            Require(Name(t.Name)&&t.Name.Trim() is not ("年度全体" or "任意期間")&&a>=from&&z<=to&&a<=z&&(termEnd==null||a>termEnd),"学期の期間・重複を確認してください。");termEnd=z;
+        }
         Unique(Grades.Select(x => x.Id), "学年ID"); Unique(Classes.Select(x => x.Id), "クラスID");
         Unique(Subjects.Select(x => x.Id), "科目ID"); Unique(Groups.Select(x => x.Id), "授業ID");
         Unique(Timetables.Select(x => x.Id), "時間割ID"); Unique(Tasks.Select(x => x.Id), "タスクID"); Unique(Events.Select(x => x.Id), "予定ID");
@@ -95,6 +105,7 @@ public class SchoolData
                 Require(Bells.Any(x=>x.Number==b.Number)&&a>=endBefore&&z>a&&z.TotalHours<24,"特別時程の時刻・時限が不正です。");endBefore=z;
             }
         }
+        Require(WeekdayProfiles.All(p=>p.Key is >=0 and <=6&&BellProfiles.Any(b=>b.Id==p.Value&&!b.ExamOnly)), "曜日別時程が不正です。");
         Unique(ScheduleRules.Select(r=>r.Id),"連動ルールID");
         Unique(ScheduleRules.Select(r=>(r.Source,r.Title.Normalize(System.Text.NormalizationForm.FormKC).Trim())),"連動ルール");
         foreach(var r in ScheduleRules)
@@ -111,7 +122,7 @@ public class SchoolData
         foreach (var e in Events) { ParseDate(e.Date); if (e.Time != "") ParseTime(e.Time); Require(Name(e.Title), "予定名が必要です。"); }
         foreach (var t in Tasks) { if (t.Due != "") ParseDate(t.Due); Require(Name(t.Title), "タスク名が必要です。"); }
         Unique(Days.Select(x => x.Date), "日別変更");
-        foreach (var x in Days) { var d = ParseDate(x.Date); Require(d >= from && d <= to && (x.Weekday == null || x.Weekday is >= 0 and <= 6) && (x.MaxPeriod==null||x.MaxPeriod is >=1 and <=20) && (x.ProfileId==""||BellProfiles.Any(p=>p.Id==x.ProfileId)), "日別変更の日付・曜日を確認してください。"); }
+        foreach (var x in Days) { var d = ParseDate(x.Date); Require(d >= from && d <= to && (x.Weekday == null || x.Weekday is >= 0 and <= 6) && (x.MaxPeriod==null||x.MaxPeriod is >=1 and <=20) && (x.ProfileId==""||BellProfiles.Any(p=>p.Id==x.ProfileId))&&(!x.UseNormalBells||x.ProfileId==""), "日別変更の日付・曜日を確認してください。"); }
         Unique(Changes.Select(x => (x.Date, x.Period)), "個別変更");
         foreach (var x in Changes)
         {

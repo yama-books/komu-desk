@@ -29,69 +29,126 @@ internal sealed partial class DeskWindow
     private async Task CheckUpdates()
     {
         if(demo||updateBusy||!AutoUpdate)return;
-        updateBusy=true;
+        updateBusy=true;updateStatus="更新を確認しています…";NotifyUpdatePage();
         availableUpdate=null;
         var now=DateTimeOffset.UtcNow;
         try
         {
             using var client=new UpdateClient();using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(30));
             availableUpdate=await client.Check(UpdateInstall.Current,ct.Token);
-            updateState=updateState.Succeeded(now,availableUpdate?.Tag??"");
+            updateState=updateState.Succeeded(now,availableUpdate?.Tag??"");updateStatus=availableUpdate==null?"現在の評価版が最新です。":"新しい版があります";
         }
-        catch{updateState=updateState.Failed(now);}
-        finally{SaveHistory();updateBusy=false;RefreshUpdateNotice();}
+        catch{updateState=updateState.Failed(now);updateStatus="更新確認に失敗しました。再確認できます。";}
+        finally{SaveHistory();updateBusy=false;RefreshUpdateNotice();NotifyUpdatePage();}
     }
-    private void Updates()
+    private CancellationTokenSource? updateOperation;
+    private string? stagedUpdate;
+    private string updateStatus="",updatePhase="";
+    private double updatePercent;
+    private bool updateIndeterminate,updateShowProgress;
+    private Action? updatePageChanged;
+    private void NotifyUpdatePage()=>updatePageChanged?.Invoke();
+    private void Updates()=>OpenManagement("updates");
+    private async Task RunInlineUpdate(Func<CancellationToken,Task> operation)
     {
-        if(demo){MessageBox.Show(this,"デモでは通信しません。");return;}
-        if(updateBusy){MessageBox.Show(this,"更新確認中です。終了後にもう一度開いてください。");return;}
-        var w=Dialog("アプリのアップデート",520,620);
-        var panel=new StackPanel{Margin=new Thickness(16)};
-        var status=Text($"現在：{UpdateInstall.Current} preview",14,true);
-        var detail=Text("GitHub Releasesの公開評価版を確認します。校務データやGoogle認証情報は送信しません。",13,false,Muted);
-        var history=Text(HistoryLabel(),12,false,Muted);
-        var phaseLabel=Text("",12,false,Muted);
-        var progress=new ProgressBar{Height=7,Minimum=0,Maximum=100,Visibility=Visibility.Collapsed,Margin=new Thickness(0,6,0,6)};
-        var opt=new CheckBox{Content="起動時に新しい版を自動確認する（最大12時間に1回、失敗時は1時間後から）",IsChecked=AutoUpdate,Margin=new Thickness(0,12,0,12)};
-        opt.Click+=(_,_)=>{try{if(opt.IsChecked==true){Directory.CreateDirectory(Path.GetDirectoryName(UpdateOptIn)!);File.WriteAllText(UpdateOptIn,"enabled");}else if(File.Exists(UpdateOptIn))File.Delete(UpdateOptIn);}catch{opt.IsChecked=AutoUpdate;status.Text="設定を保存できませんでした。";}};
-        var retention=new ComboBox{Margin=new Thickness(2),MinHeight=32};
+        if(demo||updateBusy)return;
+        using var ct=new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        updateOperation=ct;updateBusy=true;updateStatus="";NotifyUpdatePage();
+        try{await operation(ct.Token);}
+        catch(OperationCanceledException){updateStatus="更新を中止しました。現在の版は維持されています。";updatePhase="";}
+        catch(Exception e){updateStatus="更新できませんでした。現在の版を維持しています。 ("+e.GetType().Name+")";updatePhase=e is TimeoutException?"試験起動が時間内に完了しませんでした。":"再試行できます。";}
+        finally{updateOperation=null;updateBusy=false;updateIndeterminate=false;updateShowProgress=stagedUpdate!=null;NotifyUpdatePage();RefreshUpdateNotice();}
+    }
+    private void ApplyStagedUpdate()
+    {
+        if(demo||updateBusy||stagedUpdate==null||!UpdateInstall.IsManaged(stagedUpdate,out var version)||version<=UpdateInstall.Current)return;
+        PendingUpdate=stagedUpdate;
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
+            // Keep management visible if saving fails. Owner closing closes owned windows only on success.
+            Close();
+            if(!closing){PendingUpdate=null;updateStatus="保存できなかったため再起動しませんでした。再試行できます。";NotifyUpdatePage();}
+        }));
+    }
+    private FrameworkElement BuildUpdateContent(bool heading=true)
+    {
+        var panel=new StackPanel();
+        if(heading)Add(panel,Text("アップデート",24,true),Text("現在の版と更新状況を管理します。",12,false,Muted));
+        var card=new StackPanel();
+        var versionLabel=Text(UpdatePackage.Tag(UpdateInstall.Current),23,true);
+        var status=Text("",14,true);status.TextWrapping=TextWrapping.Wrap;
+        var detail=Text("",12,false,Muted);detail.TextWrapping=TextWrapping.Wrap;
+        var phase=Text("",12,false,Muted);phase.TextWrapping=TextWrapping.Wrap;
+        var progress=new ProgressBar{Height=8,Minimum=0,Maximum=100,Foreground=Ink,Margin=new Thickness(0,8,0,5)};
+        var history=Text("",11,false,Muted);
+        var actions=new WrapPanel();
+        var check=Tool("sync","今すぐ確認",()=>{});
+        var download=Primary("update","ダウンロード",()=>{});
+        var restart=Primary("update","再起動して適用",ApplyStagedUpdate);
+        var cancel=Tool("close","中止",()=>updateOperation?.Cancel());
+        var opt=new CheckBox{Content="起動時に新しい版を自動確認",IsChecked=AutoUpdate,Margin=new Thickness(0,8,0,8)};
+        var retention=new ComboBox{Margin=new Thickness(0,4,0,4),MinHeight=32,MaxWidth=320,HorizontalAlignment=HorizontalAlignment.Left};
         foreach(var label in new[]{"旧版を残さない","1つ前を保持（推奨）","2つ前まで保持","すべて保持・自動整理OFF"})retention.Items.Add(label);
         retention.SelectedIndex=data.Display.UpdateKeepPrevious is >=0 and <=2?data.Display.UpdateKeepPrevious:3;
-        retention.SelectionChanged+=(_,_)=>{
-            var d=data.Clone();d.Display.UpdateKeepPrevious=retention.SelectedIndex==3?-1:retention.SelectedIndex;
-            if(!Commit(d))status.Text="保存容量の設定を保存できませんでした。";
-        };
-        var retentionHint=Text("新版の正常終了後、更新管理下の古い版だけを整理します。手動展開版や授業データは対象外です。",12,false,Muted);
-        CancellationTokenSource? operation=null;
-        var check=Tool("sync","今すぐ確認",()=>{});
-        var apply=Tool("update","ダウンロードして更新",()=>{});
-        var cancel=Btn("中止",()=>operation?.Cancel());cancel.IsEnabled=false;
-        void Display(){apply.IsEnabled=availableUpdate!=null&&operation==null;history.Text=HistoryLabel();status.Text=availableUpdate==null?(HasUpdateNotice?$"前回確認した新版：{updateState.LatestTag}（再確認してください）":$"現在：{UpdateInstall.Current} preview"):$"新しい版：{availableUpdate.Tag}（約 {availableUpdate.Size/1_000_000} MB）";}
-        async Task Run(Func<CancellationToken,Task> task)
+        System.Windows.Automation.AutomationProperties.SetName(check,"更新確認");
+        System.Windows.Automation.AutomationProperties.SetName(download,"更新ダウンロード");
+        System.Windows.Automation.AutomationProperties.SetName(restart,"更新再起動");
+        System.Windows.Automation.AutomationProperties.SetName(progress,"更新進捗");
+        System.Windows.Automation.AutomationProperties.SetName(status,"更新状態");
+        void Display()
         {
-            if(operation!=null||updateBusy)return;
-            using var ct=new CancellationTokenSource(TimeSpan.FromMinutes(10));operation=ct;updateBusy=true;
-            check.IsEnabled=false;apply.IsEnabled=false;cancel.IsEnabled=true;opt.IsEnabled=false;
-            try{await task(ct.Token);}
-            catch(OperationCanceledException){status.Text="更新を中止しました。旧版は維持されています。";}
-            catch(Exception e){status.Text="更新できませんでした。旧版を維持しています。 ("+e.GetType().Name+")";phaseLabel.Text=e is TimeoutException?"新版の試験起動が時間内に完了しませんでした。": "停止工程："+phaseLabel.Text+"。再試行または手動配布を利用してください。";}
-            finally{operation=null;updateBusy=false;check.IsEnabled=true;apply.IsEnabled=availableUpdate!=null;cancel.IsEnabled=false;opt.IsEnabled=true;progress.IsIndeterminate=false;progress.Visibility=Visibility.Collapsed;}
+            bool staged=stagedUpdate!=null;
+            status.Text=updateStatus!=""?updateStatus:staged?"更新の準備ができました":availableUpdate!=null?"新しい版があります":HasUpdateNotice?"新版あり・再確認してください":"更新を確認できます";
+            detail.Text=availableUpdate!=null?$"{availableUpdate.Tag}  ·  約 {availableUpdate.Size/1_000_000.0:0.0} MB":"公開評価版チャンネル";
+            phase.Text=updatePhase;history.Text=HistoryLabel();
+            progress.Value=Math.Clamp(updatePercent,0,100);progress.IsIndeterminate=updateIndeterminate;progress.Visibility=updateShowProgress?Visibility.Visible:Visibility.Collapsed;
+            check.IsEnabled=!demo&&!updateBusy&&!staged;
+            download.IsEnabled=!demo&&!updateBusy&&!staged&&availableUpdate!=null;
+            download.Visibility=availableUpdate!=null&&!staged?Visibility.Visible:Visibility.Collapsed;
+            restart.Visibility=staged?Visibility.Visible:Visibility.Collapsed;restart.IsEnabled=!demo&&!updateBusy&&staged;
+            cancel.Visibility=updateBusy&&updateOperation!=null?Visibility.Visible:Visibility.Collapsed;
+            opt.IsEnabled=!demo&&!updateBusy;retention.IsEnabled=!demo&&!updateBusy;
         }
-        check.Click+=async (_,_)=>await Run(async ct=>{
-            status.Text="確認中…";availableUpdate=null;var now=DateTimeOffset.UtcNow;
-            try{using var client=new UpdateClient();availableUpdate=await client.Check(UpdateInstall.Current,ct);updateState=updateState.Succeeded(now,availableUpdate?.Tag??"");Display();if(availableUpdate==null)status.Text="現在の評価版が最新です。";}
+        opt.Click+=(_,_)=>{try{if(opt.IsChecked==true){Directory.CreateDirectory(Path.GetDirectoryName(UpdateOptIn)!);File.WriteAllText(UpdateOptIn,"enabled");}else if(File.Exists(UpdateOptIn))File.Delete(UpdateOptIn);}catch{opt.IsChecked=AutoUpdate;updateStatus="自動確認の設定を保存できませんでした。";NotifyUpdatePage();}};
+        retention.SelectionChanged+=(_,_)=>{if(demo)return;var d=data.Clone();d.Display.UpdateKeepPrevious=retention.SelectedIndex==3?-1:retention.SelectedIndex;if(!Commit(d)){updateStatus="旧版保持設定を保存できませんでした。";NotifyUpdatePage();}};
+        check.Click+=async (_,_)=>await RunInlineUpdate(async ct=>{
+            updateStatus="更新を確認しています…";updatePhase="";availableUpdate=null;updateShowProgress=true;updateIndeterminate=true;NotifyUpdatePage();
+            var now=DateTimeOffset.UtcNow;
+            try{using var client=new UpdateClient();availableUpdate=await client.Check(UpdateInstall.Current,ct);updateState=updateState.Succeeded(now,availableUpdate?.Tag??"");updateStatus=availableUpdate==null?"現在の評価版が最新です。":"新しい版があります";}
             catch{updateState=updateState.Failed(now);throw;}
-            finally{SaveHistory();history.Text=HistoryLabel();RefreshUpdateNotice();}
+            finally{SaveHistory();}
         });
-        apply.Click+=async (_,_)=>{
-            var offer=availableUpdate;if(offer==null)return;
-            if(MessageBox.Show(w,"GitHubから評価版を取得し、検証後に再起動します。未署名の評価版です。学校の許可がある環境で実行してください。直前版は既定で復旧用に残ります。","更新の確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
-            string? staged=null;
-            await Run(async ct=>{progress.Value=0;progress.Visibility=Visibility.Visible;status.Text="更新処理中";phaseLabel.Text="準備中";progress.IsIndeterminate=true;using var client=new UpdateClient();staged=await client.Stage(offer,ct,new Progress<long>(n=>{progress.IsIndeterminate=false;progress.Value=Math.Min(85,n*85.0/offer.Size);phaseLabel.Text=$"ダウンロード中 {n*100.0/offer.Size:0}%";}),new Progress<string>(p=>{phaseLabel.Text=p;progress.IsIndeterminate=p!="ダウンロード中";}));progress.IsIndeterminate=false;progress.Value=100;phaseLabel.Text="検証完了。再起動します。";});
-            if(staged!=null){PendingUpdate=staged;w.Close();Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{management?.Close();Close();if(!closing){PendingUpdate=null;MessageBox.Show(this,"保存または終了が完了しなかったため、更新を適用しませんでした。");}}));}
+        download.Click+=async (_,_)=>{
+            var offer=availableUpdate;if(offer==null||stagedUpdate!=null)return;
+            await RunInlineUpdate(async ct=>{
+                updateStatus="更新ファイルを取得しています";updatePhase="準備中";updatePercent=0;updateShowProgress=true;updateIndeterminate=true;NotifyUpdatePage();
+                using var client=new UpdateClient();
+                stagedUpdate=await client.Stage(offer,ct,new Progress<long>(n=>{if(!updateBusy||stagedUpdate!=null)return;updateIndeterminate=false;updatePercent=Math.Min(85,n*85.0/offer.Size);updatePhase=$"ダウンロード中  {n/1_000_000.0:0.0} / {offer.Size/1_000_000.0:0.0} MB";NotifyUpdatePage();}),new Progress<string>(p=>{if(!updateBusy||stagedUpdate!=null)return;updatePhase=p;updateIndeterminate=p!="ダウンロード中";NotifyUpdatePage();}));
+                updateIndeterminate=false;updatePercent=100;updateStatus="更新の準備ができました";updatePhase="検証完了 · 再起動すると新版に切り替わります。";
+            });
         };
-        w.Closing+=(_,e)=>{if(operation!=null){operation.Cancel();e.Cancel=true;}};
-        Add(panel,Text("KOMU DESK 更新",20,true),status,detail,history,opt,Text("保存容量の管理",13,true),retention,retentionHint,check,apply,phaseLabel,progress,cancel,Text("更新は本人の確認後のみ適用します。自動確認OFFでも手動確認できます。旧版は保持設定に従い正常終了後に整理します。",12,false,Muted),Btn("閉じる",w.Close));
-        Display();w.Content=new ScrollViewer{Content=panel};w.ShowDialog();
+        Add(actions,check,download,restart,cancel);
+        Add(card,Text("現在のバージョン",12,false,Muted),versionLabel,Hairline(),status,detail,progress,phase,actions,history);
+        panel.Children.Add(CardBox(card));
+        var prefs=new StackPanel();Add(prefs,Text("更新設定",16,true),opt,Text("自動確認は起動時のみ。成功後12時間、失敗後1時間は再確認しません。",12,false,Muted),Hairline(),Text("旧版の保持",13,true),retention,Text("正常終了後に更新管理下の旧版だけを整理します。授業・名列・出欠データは対象外です。",12,false,Muted));panel.Children.Add(CardBox(prefs));
+        var safety=new StackPanel();Add(safety,Text("適用前にご確認ください",13,true),Text("未署名の評価版です。学校の許可がある環境で使用してください。ダウンロードだけでは切り替わりません。検証後に「再起動して適用」を押すと、現在のデータを保存して終了します。校務データやGoogle認証情報は送信しません。",12,false,Muted));panel.Children.Add(CardBox(safety));
+        panel.Loaded+=(_,_)=>{updatePageChanged=Display;Display();};
+        panel.Unloaded+=(_,_)=>{if(updatePageChanged==Display)updatePageChanged=null;};
+        updatePageChanged=Display;Display();return panel;
+    }
+    internal void CheckInlineUpdatePage()
+    {
+        if(!demo)throw new InvalidOperationException("demo only");
+        IEnumerable<DependencyObject> Walk(DependencyObject node){yield return node;for(int i=0;i<System.Windows.Media.VisualTreeHelper.GetChildrenCount(node);i++)foreach(var child in Walk(System.Windows.Media.VisualTreeHelper.GetChild(node,i)))yield return child;}
+        T Find<T>(string name) where T:FrameworkElement=>Walk(this).OfType<T>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)==name);
+        if(Find<Button>("更新確認").IsEnabled||Find<Button>("更新ダウンロード").Visibility!=Visibility.Collapsed)throw new InvalidOperationException("demo update network guard");
+        availableUpdate=new UpdateOffer("v0.1.18-preview",new Version(0,1,18),76000000,"");
+        updateBusy=true;updateShowProgress=true;updatePercent=42;updatePhase="架空ダウンロード";NotifyUpdatePage();UpdateLayout();
+        if(Find<ProgressBar>("更新進捗").Value!=42||Find<Button>("更新ダウンロード").Visibility!=Visibility.Visible)throw new InvalidOperationException("inline progress");
+        managementPage="home";refreshManagement?.Invoke();UpdateLayout();
+        managementPage="updates";refreshManagement?.Invoke();UpdateLayout();
+        if(Find<ProgressBar>("更新進捗").Value!=42)throw new InvalidOperationException("inline navigation preserves operation");
+        updateBusy=false;stagedUpdate="fictional";updatePercent=100;updatePhase="架空検証完了";NotifyUpdatePage();UpdateLayout();
+        if(Find<Button>("更新再起動").Visibility!=Visibility.Visible||Find<Button>("更新再起動").IsEnabled)throw new InvalidOperationException("inline restart state");
+        if(Application.Current.Windows.Cast<Window>().Count()!=1)throw new InvalidOperationException("unexpected update window");
     }
 }

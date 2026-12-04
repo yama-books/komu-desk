@@ -9,6 +9,7 @@ public class BellProfile
     public string Id {get;set;}=Guid.NewGuid().ToString("N");
     public string Name {get;set;}="";
     public List<Bell> Bells {get;set;}=new();
+    public bool ExamOnly {get;set;}
 }
 public class ScheduleRule
 {
@@ -81,11 +82,15 @@ public static class SchoolSetup
         }
         return result;
     }
-    public static IReadOnlyList<Bell> BellsFor(SchoolData d,DayChange? day)
+    public static BellProfile? ProfileFor(SchoolData d,DayChange? day,DateTime? date=null)
     {
-        if(day?.ProfileId is string id&&id!="")return d.BellProfiles.Single(p=>p.Id==id).Bells;
-        return d.Bells;
+        if(day?.ProfileId is string id&&id!="")return d.BellProfiles.Single(p=>p.Id==id);
+        if(day?.UseNormalBells==true||date==null)return null;
+        return d.WeekdayProfiles.TryGetValue((int)date.Value.DayOfWeek,out var weekly)
+            ?d.BellProfiles.Single(p=>p.Id==weekly):null;
     }
+    public static IReadOnlyList<Bell> BellsFor(SchoolData d,DayChange? day,DateTime? date=null)=>
+        ProfileFor(d,day,date)?.Bells??d.Bells;
     public static IReadOnlyList<ScheduleSuggestion> Suggest(SchoolData d,IEnumerable<ScheduleInput> inputs,DateTime today)
     {
         var result=new List<ScheduleSuggestion>();
@@ -110,6 +115,8 @@ public static class SchoolSetup
                     if(profiles.Length==1)matches.Add((new ScheduleRule{ProfileId=profiles[0].Id,MaxPeriod=shortened.Groups[1].Success?int.Parse(shortened.Groups[1].Value):null},input.Title));
                     else result.Add(new(date,input.Title,null,null,false,"",false,"対応する短縮時程を登録してください。"));
                 }
+                else if(title=="考査"&&d.BellProfiles.Count(p=>p.ExamOnly&&Normalize(p.Name)==title)==1)
+                    matches.Add((new ScheduleRule{ProfileId=d.BellProfiles.Single(p=>p.ExamOnly&&Normalize(p.Name)==title).Id},input.Title));
                 else if(title.Contains("考査")||title.Contains("体育祭")||title.Contains("文化祭"))
                     result.Add(new(date,input.Title,null,null,false,"",false,"授業への影響を手動で確認してください。"));
             }
