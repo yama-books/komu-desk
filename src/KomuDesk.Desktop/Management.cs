@@ -117,14 +117,17 @@ internal sealed partial class DeskWindow
     private static string SourceIcon(string source)=>source switch{"lesson"=>"timetable","task"=>"tasks","google"=>"connection",_=>"calendar"};
     private FrameworkElement AgendaLine(AgendaRow r,Action<Action> modal)
     {
-        var tone=ToneFor(r);var line=new DockPanel{Margin=new Thickness(0,2,0,2),MinHeight=32};var mark=ToneMark(tone,22);DockPanel.SetDock(mark,Dock.Left);line.Children.Add(mark);
-        var time=Text(r.Time,11,true,tone.Accent);time.Width=56;DockPanel.SetDock(time,Dock.Left);line.Children.Add(time);
-        var state=Text(r.Source=="task"&&r.State!="done"&&r.Day<DateTime.Today?"期限超過":StateText(r),10,false,tone.Accent);state.Margin=new Thickness(8,0,0,0);DockPanel.SetDock(state,Dock.Right);line.Children.Add(state);
-        var label=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
-        var icon=Glyph(SourceIcon(r.Source),15);icon.Margin=new Thickness(0,0,6,0);label.Children.Add(icon);
-        if(r.Lesson!=null)AddGroupLabels(label,r.Lesson.GroupId);else label.Children.Add(Text(r.Title,13));
-        var b=WidgetButton(label,r.Title+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)),false);b.HorizontalContentAlignment=HorizontalAlignment.Left;
-        line.Children.Add(b);return ToneCard(line,tone);
+        var tone=ToneFor(r);var line=new DockPanel{Margin=new Thickness(0,2,0,2)};
+        var mark=ToneMark(tone,24);DockPanel.SetDock(mark,Dock.Left);line.Children.Add(mark);
+        var content=new StackPanel();
+        var meta=new WrapPanel();var icon=Glyph(SourceIcon(r.Source),13);icon.Margin=new Thickness(0,0,5,0);
+        Add(meta,icon,Text(r.Time,11,true,tone.Accent),Text(" · "+(r.Source=="task"&&r.State!="done"&&r.Day<DateTime.Today?"期限超過":StateText(r)),10,false,tone.Accent));
+        var title=Text(r.Title,14,true,Ink);title.TextWrapping=TextWrapping.Wrap;title.TextTrimming=TextTrimming.None;
+        System.Windows.Automation.AutomationProperties.SetName(title,"予定名");
+        Add(content,meta,title,Text(r.Source=="google"?"詳細・Googleで開く":r.Source=="lesson"?"授業詳細":"編集・削除",10,false,tone.Accent));
+        var button=WidgetButton(content,r.Title+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)),false);
+        button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Padding=new Thickness(3);button.MinWidth=0;
+        line.Children.Add(button);return ToneCard(line,tone);
     }
     private void OpenAgendaRow(AgendaRow r)
     {
@@ -132,7 +135,8 @@ internal sealed partial class DeskWindow
         if(r.Source=="local"){EditAgendaEvent(r.Day,r.Key);return;}
         if(r.Source=="task"){EditAgendaTask(r.Key,r.Day);return;}
         var w=Dialog("Google予定 · 読み取り専用",450,280);var p=new StackPanel{Margin=new Thickness(16)};
-        Add(p,Text(r.Title,20,true),Text(DayText(r.Day)+" "+r.Time),Text("Googleカレンダーから取得した予定です。編集・削除はGoogle側で行ってください。",12,false,Muted),Tool("close","閉じる",w.Close));w.Content=p;w.ShowDialog();
+        Add(p,Text(r.Title,20,true),Text(DayText(r.Day)+" "+r.Time),Text("Google予定は読み取り専用です。Googleカレンダーで該当日を開いて編集し、その後KOMU DESKで手動同期してください。",12,false,Muted));
+        var actions=new WrapPanel();Add(actions,Primary("calendar","Googleで該当日を開く",()=>{if(demo)return;try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://calendar.google.com/calendar/r/day/"+r.Day.ToString("yyyy/MM/dd",System.Globalization.CultureInfo.InvariantCulture)){UseShellExecute=true});}catch(Exception ex){Error(ex);}}),Tool("close","閉じる",w.Close));p.Children.Add(actions);w.Content=PageScroll(p);w.ShowDialog();
     }
     private void EditAgendaEvent(DateTime d,string? id=null)
     {
@@ -187,7 +191,7 @@ internal sealed partial class DeskWindow
         foreach(var pair in new[]{("月","calendar-month"),("週","calendar-week"),("日","calendar-day"),("一覧","calendar-list")})
         {var b=Tool(pair.Item2,pair.Item1,()=>{agendaMode=pair.Item1;refresh();});if(agendaMode==pair.Item1){b.Background=Soft;b.BorderBrush=Ink;}toolbar.Children.Add(b);}
         header.Children.Add(toolbar);
-        var imports=new WrapPanel();Add(imports,Tool("sync","Google同期",()=>modal(GoogleSettings)),Tool("spreadsheet","Excel予定",()=>modal(ImportMore)),Tool("spreadsheet","予定貼付",()=>modal(PasteEvents)),Tool("calendar","変更候補",()=>modal(ScheduleReview)));
+        var imports=new WrapPanel();Add(imports,Tool("sync","Google同期",()=>modal(GoogleSettings)),Tool("spreadsheet","Excel予定",()=>modal(ImportMore)),Tool("spreadsheet","予定貼付",()=>modal(PasteEvents)),Tool("calendar","変更候補",()=>modal(ScheduleReview)),Tool("edit","ローカル予定の一括編集",()=>modal(Events)));
         header.Children.Add(new Expander{Header="予定の取り込み・時間割連動",Content=imports,Margin=new Thickness(3,1,3,2)});
         var filters=new WrapPanel{Margin=new Thickness(0,5,0,5)};filters.Children.Add(Glyph("filter",18));
         for(int i=0;i<SourceIds.Length;i++){int n=i;var cb=new CheckBox{Content=SourceNames[i],IsChecked=agendaSources[i],Margin=new Thickness(5),VerticalContentAlignment=VerticalAlignment.Center};cb.Click+=(_,_)=>{agendaSources[n]=cb.IsChecked==true;refresh();};filters.Children.Add(cb);}
@@ -342,7 +346,7 @@ internal sealed partial class DeskWindow
                 p.Children.Add(PageScroll(list));w.Content=p;w.ShowDialog();
             });
         }
-        var bar=new WrapPanel();Add(bar,a,Text("～"),b,Tool("lesson-count","集計",Count),Tool("printer","帳票",()=>modal(Reports)),Tool("edit","授業日詳細",Detail));Add(top,bar,summary);DockPanel.SetDock(top,Dock.Top);Add(root,top,grid);
+        var bar=new WrapPanel();Add(bar,a,Text("～"),b,Tool("lesson-count","集計",Count),Tool("lesson-count","実施授業一覧",()=>modal(LessonLedger)),Tool("printer","帳票",()=>modal(Reports)),Tool("edit","授業日詳細",Detail));Add(top,bar,summary);DockPanel.SetDock(top,Dock.Top);Add(root,top,grid);
         grid.MouseDoubleClick+=(_,_)=>Detail();Count();return root;
     }
     private FrameworkElement BuildTasksPage(Action<Action> modal)
@@ -366,6 +370,7 @@ internal sealed partial class DeskWindow
     {
         var p=new StackPanel();Add(p,Text("設定",24,true),Text("授業設定・外観・データ管理",12,false,Muted));
         void Group(string name,params (string id,string label,string hint,Action a)[] entries){p.Children.Add(Text(name,14,true));var g=new UniformGrid{Columns=3};foreach(var e in entries)g.Children.Add(Tile(e.id,e.label,e.hint,()=>modal(e.a)));p.Children.Add(g);}
+        Group("登録ウィザード",("classes","クラス登録","学年 → クラス → 科目 → 確認",ClassSetupWizard),("classes","生徒登録","学年 → 貼付 → 組対応 → 確認",()=>RosterSettings(true)));
         Group("授業設定",("classes","学年・色","バッジ",Grades),("classes","クラス・色","バッジ",Classes),("notebook","科目","登録",Subjects),("classes","担当授業","一括登録",RegisterGroups),("classes","担当授業詳細","個別編集",Groups),("classes","生徒名列","Excel貼付・ローカル暗号化",RosterSettings));
         Group("時間割・時程",("timetable","簡単入力","授業を選んで配置",PaintWeekly),("spreadsheet","元Excel時間割","直接取り込み",ImportWeeklyFile),("bell","特別時程","短縮・変則",SpecialProfiles),("calendar","予定連動ルール","完全一致・自動設定",RuleSettings),("calendar","変更候補","確認・適用",ScheduleReview),("bell","時程","開始・終了",Bells),("timetable","時間割の版","適用期間",Versions));
         Group("外観・年度",("appearance","年度・表示","考査・空き",Year),("cat","アイコン","10種類",TraySettings));

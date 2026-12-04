@@ -107,6 +107,12 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/global-search.png","--search-interaction") -PassThru
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Search smoke timed out" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/global-search.png")) { throw "Search smoke failed" }
+      - name: Verify ledger totals and widget order and narrow agenda card
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/ledger-widget.png","--ledger-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Ledger smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/ledger-widget.png")) { throw "Ledger smoke failed" }
       - name: Display fictional smoke diagnostics
         if: failure()
         shell: pwsh

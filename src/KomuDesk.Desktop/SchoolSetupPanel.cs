@@ -201,6 +201,23 @@ internal sealed partial class DeskWindow
             Click(w,"一括登録");
         });
         if(data.Groups.Count!=2)throw new Exception("group registration");
+        ModalCheck("クラス登録ウィザード",ClassSetupWizard,w=>{
+            Find<ComboBox>(w,"学年").Text="架空学年";
+            Click(w,"次へ");Find<TextBox>(w,"クラス名").Text="C";Click(w,"次へ");
+            Walk(w).OfType<CheckBox>().First(c=>Equals(c.Content,"担当科目も登録する")).IsChecked=false;
+            Click(w,"次へ");Click(w,"登録");
+        });
+        if(data.Classes.Count!=3||data.Groups.Count!=2)throw new Exception("class-only wizard registration");
+        ModalCheck("生徒名列",()=>RosterSettings(true),w=>{
+            Find<ComboBox>(w,"対象学年").SelectedValue=data.Grades[0].Id;
+            Click(w,"次へ");
+            var expander=Walk(w).OfType<Expander>().Single(x=>Equals(x.Header,"生徒を1人ずつ追加する"));expander.IsExpanded=true;w.UpdateLayout();
+            Find<ComboBox>(w,"登録先クラス").SelectedValue=data.Classes[0].Id;
+            Find<TextBox>(w,"出席番号").Text="1";Find<TextBox>(w,"氏名").Text="架空名列操作";
+            Click(w,"追加する生徒を入力欄に入れる");Click(w,"次へ");Click(w,"次へ");
+            if(!Find<Button>(w,"追加する").IsEnabled||!Walk(w).OfType<DataGrid>().Any(g=>g.IsVisible&&g.Items.Count==1))throw new Exception("manual roster wizard preview");
+            w.Close();
+        });
         ModalCheck("週間時間割・かんたん入力",PaintWeekly,w=>{Click(w,"時限 1 0");Click(w,"保存");});
         if(data.Timetables[0].Slots.Count!=1)throw new Exception("weekly painting");
         var date=DateTime.Today.AddDays(1);
