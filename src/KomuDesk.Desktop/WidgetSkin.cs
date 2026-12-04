@@ -17,6 +17,7 @@ internal sealed partial class DeskWindow
     private readonly TextBlock footerStatus = new();
     private readonly TextBlock nextTime = new();
     private DatePicker? widgetDatePicker;
+    private bool widgetShowDone;
     private readonly ContentControl miniLessonHost=new(){HorizontalContentAlignment=HorizontalAlignment.Stretch};
     private Border? nextLessonCard;
     private string widgetLessonSignature="";
@@ -61,7 +62,7 @@ internal sealed partial class DeskWindow
               <Grid.RenderTransform><TransformGroup><ScaleTransform/><TranslateTransform/></TransformGroup></Grid.RenderTransform>
               <Border x:Name="outline" CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
               <Border x:Name="wash" Background="#202020" CornerRadius="8" Opacity="0" IsHitTestVisible="False"/>
-              <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+              <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
             </Grid>
           </Grid>
           <ControlTemplate.Triggers>
@@ -75,7 +76,7 @@ internal sealed partial class DeskWindow
     {
         var b=new Button {Content=label,ToolTip=tip,Template=Flat,Foreground=Ink,Background=compact?White:Brushes.Transparent,
             BorderBrush=compact?Line:Brushes.Transparent,BorderThickness=new Thickness(1),Padding=new Thickness(compact?5:8,4,compact?5:8,4),
-            MinHeight=28,Margin=new Thickness(1,0,1,0),FontSize=12,HorizontalContentAlignment=HorizontalAlignment.Center,
+            MinHeight=28,Margin=new Thickness(1,0,1,0),FontSize=12,HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,
             Cursor=System.Windows.Input.Cursors.Hand};
         System.Windows.Automation.AutomationProperties.SetName(b,tip);
         b.Click+=(_,_)=>action();return b;
@@ -86,7 +87,7 @@ internal sealed partial class DeskWindow
     {
         var row=new DockPanel{Margin=new Thickness(0,0,0,5)};
         var tools=Horizontal();DockPanel.SetDock(tools,Dock.Right);foreach(var b in buttons)tools.Children.Add(b);row.Children.Add(tools);
-        var label=Text(title,13,true);row.Children.Add(label);return row;
+        var label=Text(title,14,true);row.Children.Add(label);return row;
     }
     private static FrameworkElement Cat()=>AssetIcon("cat",60);
     private void AddGroupLabels(Panel panel,string groupId)
@@ -103,18 +104,18 @@ internal sealed partial class DeskWindow
     private void BuildWidget()
     {
         ApplyDeskChrome(this,false);
-        var root=new DockPanel{Margin=new Thickness(12,8,12,10)};
+        var root=new DockPanel{Margin=new Thickness(15,10,15,12)};
         var header=new StackPanel();
         var brand=new DockPanel{Margin=new Thickness(0,0,0,6)};
         var buttons=Horizontal();DockPanel.SetDock(buttons,Dock.Right);
-        Add(buttons,Tool("search","横断検索を開く",()=>ToggleWidgetSearch(),false),Tool("settings","管理",Menu),Tool("pin","最前面切替",ToggleTop,false),Tool("compact","ミニ表示切替",ToggleMini,false));
+        Add(buttons,Tool("search","横断検索を開く",()=>ToggleWidgetSearch(),false),Tool("settings","管理",Menu,false),Tool("pin","最前面切替",ToggleTop,false),Tool("compact","ミニ表示切替",ToggleMini,false));
         brand.Children.Add(buttons);
-        brand.Children.Add(Text("TODAY",11,true,Muted));header.Children.Add(brand);
+        brand.Children.Add(Text("今日",12,true,Muted));header.Children.Add(brand);
         var timeRow=new DockPanel();
-        var cat=Cat();DockPanel.SetDock(cat,Dock.Right);timeRow.Children.Add(cat);
+        var cat=AssetIcon("cat",48);DockPanel.SetDock(cat,Dock.Right);timeRow.Children.Add(cat);
         var timeStack=new StackPanel();
-        dateLabel.FontSize=12;dateLabel.Foreground=Muted;
-        clock.FontSize=37;clock.FontWeight=FontWeights.Light;clock.Foreground=Ink;clock.FontFamily=new FontFamily("Segoe UI");
+        dateLabel.FontSize=13;dateLabel.Foreground=Muted;
+        clock.FontSize=39;clock.FontWeight=FontWeights.Light;clock.Foreground=Ink;clock.FontFamily=new FontFamily("Segoe UI");
         Add(timeStack,dateLabel,clock);timeRow.Children.Add(timeStack);header.Children.Add(timeRow);
         var nextStack=new StackPanel();
         nextCaption.FontSize=11;nextCaption.Foreground=Muted;nextCaption.Margin=new Thickness(0,0,0,5);
@@ -128,8 +129,8 @@ internal sealed partial class DeskWindow
         root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){ToggleWidgetSearch(true);e.Handled=true;}};
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
         var footer=new DockPanel{Margin=new Thickness(0,8,0,0)};
-        var links=Horizontal();DockPanel.SetDock(links,Dock.Right);Add(links,WidgetButton(IconText("lesson-count","集計",14),"授業数集計",()=>OpenManagement("counts")),WidgetButton(IconText("printer","帳票",14),"授業日一覧・帳票",Reports));footer.Children.Add(links);
-        updateBadge=WidgetButton(IconText("update","更新あり",14),"アプリのアップデート",Updates);updateBadge.Visibility=Visibility.Collapsed;footer.Children.Add(updateBadge);
+        var links=Horizontal();DockPanel.SetDock(links,Dock.Right);Add(links,WidgetButton(GlyphText("lesson-count","集計",14),"授業数集計",()=>OpenManagement("counts")),WidgetButton(GlyphText("printer","帳票",14),"授業日一覧・帳票",Reports));footer.Children.Add(links);
+        updateBadge=WidgetButton(GlyphText("update","更新あり",14),"アプリのアップデート",Updates);updateBadge.Visibility=Visibility.Collapsed;footer.Children.Add(updateBadge);
         DockPanel.SetDock(updateBadge,Dock.Left);
         footerStatus.FontSize=10;footerStatus.Foreground=Muted;footerStatus.VerticalAlignment=VerticalAlignment.Center;footerStatus.TextWrapping=TextWrapping.Wrap;footer.Children.Add(footerStatus);
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
@@ -157,7 +158,7 @@ internal sealed partial class DeskWindow
     {
         widgetLessonSignature=WidgetLessonSignature(DateTime.Now);widgetDatePicker=null;
         miniLessonHost.Content=null;body.Children.Clear();body.Visibility=data.Display.Mini?Visibility.Collapsed:Visibility.Visible;
-        footerStatus.Text=demo?"架空デモ · 保存なし":googleState==null?"ローカル保存":"ローカル保存 · Google";
+        footerStatus.Text=demo?"デモ · 保存なし":googleState==null?"保存先：このPC":"Google連携";
         RefreshUpdateNotice();
         UpdateWidgetClock(DateTime.Now);
         if(data.Display.Mini){if(widgetSearch!=null)widgetSearch.Visibility=Visibility.Collapsed;miniLessonHost.Content=nextLessonCard;return;}
@@ -169,27 +170,30 @@ internal sealed partial class DeskWindow
         widgetDatePicker=picker;
         picker.SelectedDateChanged+=(_,_)=>{if(picker.SelectedDate.HasValue){day=picker.SelectedDate.Value.Date;Render();}};
         dateRow.Children.Add(picker);body.Children.Add(dateRow);
+        body.Children.Add(WidgetWeekStrip());
         body.Children.Add(Heading("予定 · "+day.ToString("M/d"),WidgetButton(GlyphText("calendar","一覧",14),"カレンダーを開く",OpenAgenda),WidgetButton(Glyph("add",16),"予定追加",()=>EditAgendaEvent(day)),WidgetButton(Glyph("sync",16),"Googleカレンダー設定",GoogleSettings)));
         var events=Rows(day,false).Where(r=>r.Source is "local" or "google").ToArray();
         var snapshot=googleState?.Snapshot;
         foreach(var e in events)body.Children.Add(AgendaLine(e,action=>{action();if(!closing&&PendingUpdate==null)refreshManagement?.Invoke();}));
         if(events.Length==0)body.Children.Add(Small("予定なし"));
-        if(googleState!=null){body.Children.Add(Small(googleStatus));if(snapshot!=null)body.Children.Add(Small("最終取得 "+snapshot.LastSuccessUtc.ToLocalTime().ToString("M/d HH:mm")+"（保存済み）"));}
+        if(googleState!=null){var sync=Small(snapshot==null?"Google予定は未取得":"Google · "+snapshot.LastSuccessUtc.ToLocalTime().ToString("M/d HH:mm")+" 同期");sync.ToolTip=googleStatus;body.Children.Add(sync);if(googleStatus.Contains("失敗")||googleStatus.Contains("中止")||googleStatus.Contains("再認証"))body.Children.Add(Small(googleStatus));}
         body.Children.Add(Hairline());
-        body.Children.Add(Heading("TASKS",WidgetButton(Glyph("add",16),"タスク追加",()=>EditAgendaTask(null,day))));
-        foreach(var task in data.Tasks.OrderBy(t=>t.Done).ThenBy(t=>t.Due==""?"9999":t.Due).ToList())
+        var doneCount=data.Tasks.Count(t=>t.Done);
+        var taskTools=new List<Button>();if(doneCount>0)taskTools.Add(WidgetButton(GlyphText("check",widgetShowDone?"完了を隠す":"完了 "+doneCount,13),"完了済みタスクの表示切替",()=>{widgetShowDone=!widgetShowDone;Render();}));taskTools.Add(WidgetButton(Glyph("add",16),"タスク追加",()=>EditAgendaTask(null,day)));
+        body.Children.Add(Heading("タスク",taskTools.ToArray()));
+        foreach(var task in data.Tasks.Where(t=>widgetShowDone||!t.Done).OrderBy(t=>t.Done).ThenBy(t=>t.Due==""?"9999":t.Due).ToList())
         {
             var tone=task.Done?QuietTone:task.Due!=""&&string.CompareOrdinal(task.Due,SchoolData.Iso(DateTime.Today))<0?LateTone:TaskTone;
             var text=Text(task.Title,13,false,task.Done?Muted:Ink);
             if(task.Done)text.TextDecorations=TextDecorations.Strikethrough;
             var cb=new CheckBox{IsChecked=task.Done,Margin=new Thickness(4,3,4,3),VerticalContentAlignment=VerticalAlignment.Center,ToolTip="完了を切替"};System.Windows.Automation.AutomationProperties.SetName(cb,task.Title+" 完了切替");
-            cb.Click+=(_,_)=>{var d=data.Clone();d.Tasks.Single(x=>x.Id==task.Id).Done=cb.IsChecked==true;if(!Commit(d))cb.IsChecked=task.Done;};
-            var row=new DockPanel();DockPanel.SetDock(cb,Dock.Left);row.Children.Add(cb);var details=new StackPanel();Add(details,text,Text(task.Due==""?"期限なし":(tone==LateTone?"期限超過 · ":"期限 · ")+task.Due,10,false,tone.Accent));var edit=WidgetButton(details,task.Title+" 編集",()=>EditAgendaTask(task.Id),false);edit.HorizontalContentAlignment=HorizontalAlignment.Left;row.Children.Add(edit);body.Children.Add(ToneCard(row,tone));
+            var row=new DockPanel();DockPanel.SetDock(cb,Dock.Left);row.Children.Add(cb);var details=new StackPanel();Add(details,text,Text(task.Due==""?"期限なし":(tone==LateTone?"期限超過 · ":"期限 · ")+task.Due,10,false,tone.Accent));var edit=WidgetButton(details,task.Title+" 編集",()=>EditAgendaTask(task.Id),false);edit.HorizontalContentAlignment=HorizontalAlignment.Left;row.Children.Add(edit);var card=TaskVisualCard(row,tone);body.Children.Add(card);
+            cb.Click+=(_,_)=>ChangeTaskDone(task.Id,cb,card,true,()=>{Render();if(managementPage=="tasks")refreshManagement?.Invoke();});
         }
-        if(data.Tasks.Count==0)body.Children.Add(Small("タスクなし"));
+        if(!data.Tasks.Any(t=>widgetShowDone||!t.Done))body.Children.Add(Small(doneCount>0?"すべて完了":"タスクなし"));
         body.Children.Add(Hairline());
         if(nextLessonCard!=null)body.Children.Add(nextLessonCard);
-        body.Children.Add(Heading("TIME TABLE",WidgetButton(GlyphText("edit","編集",14),"週間時間割を編集",PaintWeekly),WidgetButton(GlyphText("edit","変更",14),"日別変更",()=>EditDay(day))));
+        body.Children.Add(Heading("時間割",WidgetButton(GlyphText("edit","編集",14),"週間時間割を編集",PaintWeekly),WidgetButton(GlyphText("edit","変更",14),"日別変更",()=>EditDay(day))));
         var now=DateTime.Now;var result=LessonEngine.Day(data,day,now);
         var schedule=DayScheduleLabel(day);if(schedule!="")body.Children.Add(Text(schedule,12,true,Muted));
         if(!result.Configured)body.Children.Add(Small("この日の時間割は未設定です。"));

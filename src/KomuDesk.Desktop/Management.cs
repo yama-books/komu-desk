@@ -25,7 +25,7 @@ internal sealed partial class DeskWindow
         if(date.HasValue){agendaDate=date.Value.Date;agendaFrom=agendaDate;agendaTo=agendaDate.AddDays(30);}
         managementPage=page;
         if(management!=null){refreshManagement?.Invoke();if(management.WindowState==WindowState.Minimized)management.WindowState=WindowState.Normal;management.Activate();return;}
-        var w=Dialog("KOMU DESK · 管理",1040,720);
+        var w=Dialog("KOMU DESK · 管理",1180,790);
         w.MinWidth=Math.Min(720,SystemParameters.WorkArea.Width);w.MinHeight=Math.Min(480,SystemParameters.WorkArea.Height);
         management=w;w.Closed+=(_,_)=>{management=null;refreshManagement=null;};
         w.Content=BuildManagementContent(page);
@@ -93,7 +93,7 @@ internal sealed partial class DeskWindow
     private string GoogleSummary(DateTime date)
     {
         var s=googleState?.Snapshot;
-        if(googleState==null)return demo?"Google：架空デモ・外部通信なし":"Google：未連携 / "+googleStatus;
+        if(googleState==null)return demo?"Google：デモ（通信なし）":"Google：未連携 / "+googleStatus;
         if(s==null)return "Google：未取得 / "+googleStatus;
         return "Google：最終取得 "+s.LastSuccessUtc.ToLocalTime().ToString("M/d HH:mm")+" / "+(string.CompareOrdinal(SchoolData.Iso(date),s.From)<0||string.CompareOrdinal(SchoolData.Iso(date),s.To)>0?"同期範囲外":googleStatus);
     }
@@ -212,7 +212,7 @@ internal sealed partial class DeskWindow
         if(agendaMode=="一覧"){outer.Children.Add(AgendaList(modal));return outer;}
         if(agendaMode=="週"){outer.Children.Add(WeekTimeline(refresh,modal));return outer;}
         var days=new Grid();for(int i=0;i<7;i++)days.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-        days.RowDefinitions.Add(new RowDefinition{Height=new GridLength(24)});
+        days.RowDefinitions.Add(new RowDefinition{Height=new GridLength(29)});
         int gridRows=agendaMode=="月"?6:1;for(int i=0;i<gridRows;i++)days.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         void Place(UIElement element,int row,int col){Grid.SetRow(element,row);Grid.SetColumn(element,col);days.Children.Add(element);}
         var first=agendaMode=="月"?Agenda.WeekStart(Agenda.MonthStart(agendaDate)):Agenda.WeekStart(agendaDate);
@@ -221,17 +221,17 @@ internal sealed partial class DeskWindow
         for(int i=0;i<length;i++)
         {
             var d=first.AddDays(i);var rows=Rows(d);var content=new StackPanel();
-            var dateNumber=Text(d.Day.ToString(),14,d==agendaDate||d==DateTime.Today,d.Month!=agendaDate.Month?Muted:d.DayOfWeek==DayOfWeek.Sunday?LateTone.Accent:d.DayOfWeek==DayOfWeek.Saturday?LocalTone.Accent:Ink);Add(content,dateNumber);
+            var dateNumber=Text(d.Day.ToString(),15,d==agendaDate||d==DateTime.Today,d.Month!=agendaDate.Month?Muted:d.DayOfWeek==DayOfWeek.Sunday?LateTone.Accent:d.DayOfWeek==DayOfWeek.Saturday?LocalTone.Accent:Ink);dateNumber.Margin=new Thickness(2,0,0,5);if(d==DateTime.Today){dateNumber.Foreground=White;dateNumber.TextAlignment=TextAlignment.Center;content.Children.Add(new Border{Background=Ink,CornerRadius=new CornerRadius(12),Width=26,Height=26,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,0,0,4),Child=dateNumber});dateNumber.Margin=new Thickness(0);}else Add(content,dateNumber);
             if(rows.Count>0){foreach(var r in rows.Take(3))content.Children.Add(MonthEntry(r));if(rows.Count>3)content.Children.Add(Text("ほか "+(rows.Count-3)+"件",10,false,Muted));}
-            var b=WidgetButton(content,DayText(d)+" "+rows.Count+"件",()=>{agendaDate=d;refresh();});b.MinHeight=92;b.Padding=new Thickness(3,3,3,3);b.Margin=new Thickness(1);b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-            if(d==agendaDate){b.Background=Soft;b.BorderBrush=Ink;b.BorderThickness=new Thickness(2);}else if(d==DateTime.Today)b.BorderBrush=Muted;
+            var b=WidgetButton(content,DayText(d)+" "+rows.Count+"件",()=>{agendaDate=d;refresh();});b.MinHeight=112;b.Padding=new Thickness(6,5,6,5);b.Margin=new Thickness(2);b.HorizontalContentAlignment=HorizontalAlignment.Stretch;b.VerticalContentAlignment=VerticalAlignment.Top;
+            if(d==agendaDate){b.Background=Soft;b.BorderBrush=Ink;b.BorderThickness=new Thickness(2);}else if(d==DateTime.Today)b.BorderBrush=Muted;else if(d.Month!=agendaDate.Month)b.Background=Paper;
             Place(b,i/7+1,i%7);
         }
-        var split=new Grid();var left=new ColumnDefinition{Width=new GridLength(2.5,GridUnitType.Star)};var right=new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)};
+        var split=new Grid();var left=new ColumnDefinition{Width=new GridLength(3.5,GridUnitType.Star)};var right=new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)};
         split.ColumnDefinitions.Add(left);split.ColumnDefinitions.Add(right);split.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});split.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         var monthPanel=new StackPanel();Add(monthPanel,Text(agendaDate.ToString("yyyy年M月"),18,true),days);
         var details=DayDetail(agendaDate,modal);Grid.SetColumn(details,1);split.Children.Add(monthPanel);split.Children.Add(details);
-        split.SizeChanged+=(_,_)=>{bool narrow=split.ActualWidth<780;right.Width=narrow?new GridLength(0):new GridLength(1,GridUnitType.Star);Grid.SetColumn(details,narrow?0:1);Grid.SetRow(details,narrow?1:0);};
+        split.SizeChanged+=(_,_)=>{bool narrow=split.ActualWidth<1000;right.Width=narrow?new GridLength(0):new GridLength(1,GridUnitType.Star);Grid.SetColumn(details,narrow?0:1);Grid.SetRow(details,narrow?1:0);};
         outer.Children.Add(PageScroll(split));return outer;
     }
     internal void SetAgendaModeForSmoke(string mode){agendaMode=mode;}
@@ -365,7 +365,7 @@ internal sealed partial class DeskWindow
             {
                 var rows=data.Tasks.Where(t=>Group(t)==group&&DeskSearch.Matches(t.Title+" "+t.Due+" "+Group(t),search.Text)).OrderBy(t=>t.Due).ToArray();
                 if(rows.Length==0||group=="完了"&&!taskCompleted)continue;items.Children.Add(Text(group+"  "+rows.Length+"件",14,true,group=="期限超過"?LateTone.Accent:Ink));
-                foreach(var t in rows){var row=new DockPanel();var cb=new CheckBox{IsChecked=t.Done,Margin=new Thickness(5),VerticalAlignment=VerticalAlignment.Center};cb.Click+=(_,_)=>{var d=data.Clone();d.Tasks.Single(x=>x.Id==t.Id).Done=cb.IsChecked==true;if(Commit(d))Fill();else cb.IsChecked=t.Done;};DockPanel.SetDock(cb,Dock.Left);row.Children.Add(cb);row.Children.Add(WidgetButton(t.Title+"  "+t.Due,"編集",()=>modal(()=>EditAgendaTask(t.Id)),false));items.Children.Add(ToneCard(row,t.Done?QuietTone:t.Due!=""&&string.CompareOrdinal(t.Due,now)<0?LateTone:TaskTone));}
+                foreach(var t in rows){var row=new DockPanel();var cb=new CheckBox{IsChecked=t.Done,Margin=new Thickness(5),VerticalAlignment=VerticalAlignment.Center};System.Windows.Automation.AutomationProperties.SetName(cb,t.Title+" 完了切替");DockPanel.SetDock(cb,Dock.Left);row.Children.Add(cb);var label=Text(t.Title+"  "+t.Due,13,false,t.Done?Muted:Ink);if(t.Done)label.TextDecorations=TextDecorations.Strikethrough;var edit=WidgetButton(label,"編集",()=>modal(()=>EditAgendaTask(t.Id)),false);edit.HorizontalContentAlignment=HorizontalAlignment.Left;row.Children.Add(edit);var card=TaskVisualCard(row,t.Done?QuietTone:t.Due!=""&&string.CompareOrdinal(t.Due,now)<0?LateTone:TaskTone);items.Children.Add(card);cb.Click+=(_,_)=>ChangeTaskDone(t.Id,cb,card,false,Fill); }
             }
             if(items.Children.Count==0)items.Children.Add(Text("タスクはありません。",13,false,Muted));
         }

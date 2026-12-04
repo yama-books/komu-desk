@@ -102,7 +102,7 @@ internal sealed partial class DeskWindow
         if(rows.Sum(r=>r.Confirmed)!=counts.Sum(c=>c.Confirmed)||rows.Sum(r=>r.Estimated)!=counts.Sum(c=>c.Estimated)||rows.Sum(r=>r.Remaining)!=counts.Sum(c=>c.Remaining))throw new Exception("ledger total mismatch");
         RenderWidget();UpdateLayout();
         int FindHeading(string title)=>body.Children.Cast<UIElement>().ToList().FindIndex(x=>x is DockPanel p&&p.Children.OfType<TextBlock>().Any(t=>t.Text.StartsWith(title,StringComparison.Ordinal)));
-        if(!(FindHeading("予定 · ")>=0&&FindHeading("予定 · ")<FindHeading("TASKS")&&FindHeading("TASKS")<FindHeading("TIME TABLE")))throw new Exception("widget order");
+        if(!(FindHeading("予定 · ")>=0&&FindHeading("予定 · ")<FindHeading("タスク")&&FindHeading("タスク")<FindHeading("時間割")))throw new Exception("widget order");
         var card=AgendaLine(new AgendaRow(DateTime.Today,"google","fictional","架空の予定名称を横書き表示","終日",0),_=>{});
         card.Measure(new Size(220,double.PositiveInfinity));card.Arrange(new Rect(0,0,220,card.DesiredSize.Height));card.UpdateLayout();
         if(card.DesiredSize.Height>130)throw new Exception("narrow agenda row too tall");
