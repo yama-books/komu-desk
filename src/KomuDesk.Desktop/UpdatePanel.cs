@@ -133,7 +133,7 @@ internal sealed partial class DeskWindow
         var safety=new StackPanel();Add(safety,Text("適用前にご確認ください",13,true),Text("未署名の評価版です。学校の許可がある環境で使用してください。ダウンロードだけでは切り替わりません。検証後に「再起動して適用」を押すと、現在のデータを保存して終了します。校務データやGoogle認証情報は送信しません。",12,false,Muted));panel.Children.Add(CardBox(safety));
         panel.Loaded+=(_,_)=>{updatePageChanged=Display;Display();};
         panel.Unloaded+=(_,_)=>{if(updatePageChanged==Display)updatePageChanged=null;};
-        Display();return panel;
+        updatePageChanged=Display;Display();return panel;
     }
     internal void CheckInlineUpdatePage()
     {
