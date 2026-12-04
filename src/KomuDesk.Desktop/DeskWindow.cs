@@ -50,7 +50,8 @@ internal sealed partial class DeskWindow : Window
     public DeskWindow(LocalStore store, SchoolData data, bool demo)
     {
         this.store=store; this.data=data; this.demo=demo;
-        Title="KOMU DESK "+UpdateInstall.Current.ToString(3)+(demo?" [DEMO]":"");
+        Title="KOMU DESK "+UpdateInstall.Current.ToString(3)+(demo?" · デモ":"");
+        UseLayoutRounding=true;SnapsToDevicePixels=true;
         FontFamily=new FontFamily("Yu Gothic UI, Meiryo, Segoe UI");
         Background=Paper; Foreground=Ink; MinWidth=280; MinHeight=260;
         Width=Math.Clamp(data.Display.Width,280,800); Height=Math.Clamp(data.Display.Height,260,1000);
@@ -65,10 +66,10 @@ internal sealed partial class DeskWindow : Window
         timer.Tick+=(_,_)=>Tick(); timer.Start();
         Closing+=OnClosing; Closed+=(_,_)=>DisposeTray(); InitGoogle(); InitUpdates(); Render(); Tick(); InitTray();
     }
-    private void Error(Exception e) => MessageBox.Show(this, e is InvalidDataException or ArgumentException or InvalidOperationException or FormatException ? e.Message : "処理に失敗しました。元データは維持されています。 ("+e.GetType().Name+")", "KOMU DESK");
-    private bool Commit(SchoolData candidate)
+    private void Error(Exception e) => MessageBox.Show(this, e is InvalidDataException or ArgumentException or InvalidOperationException or FormatException ? e.Message : "処理に失敗しました。元データは維持されています。", "KOMU DESK");
+    private bool Commit(SchoolData candidate,bool renderWidget=true)
     {
-        try { candidate.Validate(); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); data=candidate; Render(); return true; }
+        try { candidate.Validate(); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); data=candidate; if(renderWidget)Render(); return true; }
         catch(Exception e) { Error(e); return false; }
     }
     private void OnClosing(object? sender, CancelEventArgs e)

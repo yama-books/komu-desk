@@ -25,12 +25,12 @@ internal sealed partial class DeskWindow
     private static FrameworkElement IconText(string id,string label,double size=17)
     {
         var row=Horizontal();row.VerticalAlignment=VerticalAlignment.Center;
-        var icon=AssetIcon(id,size);icon.Margin=new Thickness(0,0,4,0);
+        var icon=Glyph(id,size);icon.Margin=new Thickness(0,0,4,0);
         Add(row,icon,Text(label,12));return row;
     }
     private static Button Tile(string id,string label,string hint,Action action)
     {
-        var icon=AssetIcon(id,29);icon.Margin=new Thickness(0,0,0,5);
+        var icon=Glyph(id,29);icon.Margin=new Thickness(0,0,0,5);
         var name=Text(label,13,true);name.TextAlignment=TextAlignment.Center;
         var sub=Text(hint,10,false,Muted);sub.TextAlignment=TextAlignment.Center;
         var stack=new StackPanel{HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Center};

@@ -56,7 +56,7 @@ internal sealed partial class DeskWindow
         updateOperation=ct;updateBusy=true;updateStatus="";NotifyUpdatePage();
         try{await operation(ct.Token);}
         catch(OperationCanceledException){updateStatus="更新を中止しました。現在の版は維持されています。";updatePhase="";}
-        catch(Exception e){updateStatus="更新できませんでした。現在の版を維持しています。 ("+e.GetType().Name+")";updatePhase=e is TimeoutException?"試験起動が時間内に完了しませんでした。":"再試行できます。";}
+        catch(Exception e){updateStatus="更新できませんでした。現在の版はそのままです。";updatePhase=e is TimeoutException?"試験起動が時間内に完了しませんでした。":"再試行できます。";}
         finally{updateOperation=null;updateBusy=false;updateIndeterminate=false;updateShowProgress=stagedUpdate!=null;NotifyUpdatePage();RefreshUpdateNotice();}
     }
     private void ApplyStagedUpdate()
@@ -74,7 +74,7 @@ internal sealed partial class DeskWindow
         var panel=new StackPanel();
         if(heading)Add(panel,Text("アップデート",24,true),Text("現在の版と更新状況を管理します。",12,false,Muted));
         var card=new StackPanel();
-        var versionLabel=Text(UpdatePackage.Tag(UpdateInstall.Current),23,true);
+        var versionLabel=Text("v"+UpdateInstall.Current.ToString(3),23,true);
         var status=Text("",14,true);status.TextWrapping=TextWrapping.Wrap;
         var detail=Text("",12,false,Muted);detail.TextWrapping=TextWrapping.Wrap;
         var phase=Text("",12,false,Muted);phase.TextWrapping=TextWrapping.Wrap;
@@ -98,7 +98,7 @@ internal sealed partial class DeskWindow
         {
             bool staged=stagedUpdate!=null;
             status.Text=updateStatus!=""?updateStatus:staged?"更新の準備ができました":availableUpdate!=null?"新しい版があります":HasUpdateNotice?"新版あり・再確認してください":"更新を確認できます";
-            detail.Text=availableUpdate!=null?$"{availableUpdate.Tag}  ·  約 {availableUpdate.Size/1_000_000.0:0.0} MB":"公開評価版チャンネル";
+            detail.Text=availableUpdate!=null?$"v{availableUpdate.Version.ToString(3)}  ·  約 {availableUpdate.Size/1_000_000.0:0.0} MB":"更新はGitHubから取得します";
             phase.Text=updatePhase;history.Text=HistoryLabel();
             progress.Value=Math.Clamp(updatePercent,0,100);progress.IsIndeterminate=updateIndeterminate;progress.Visibility=updateShowProgress?Visibility.Visible:Visibility.Collapsed;
             check.IsEnabled=!demo&&!updateBusy&&!staged;
