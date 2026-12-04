@@ -347,7 +347,7 @@ internal sealed partial class DeskWindow
                 p.Children.Add(PageScroll(list));w.Content=p;w.ShowDialog();
             });
         }
-        var bar=new WrapPanel();Add(bar,a,Text("～"),b,Tool("lesson-count","集計",Count),Tool("lesson-count","実施授業一覧",()=>modal(LessonLedger)),Tool("printer","帳票",()=>modal(Reports)),Tool("edit","授業日詳細",Detail));Add(top,bar,summary);DockPanel.SetDock(top,Dock.Top);Add(root,top,grid);
+        var bar=new WrapPanel();Add(bar,a,Text("～"),b,Tool("lesson-count","集計",Count),Tool("lesson-count","実施授業一覧",()=>modal(LessonLedger)),Tool("printer","帳票",()=>modal(Reports)),Tool("edit","授業日詳細",Detail),Tool("spreadsheet","選択授業の出欠簿",()=>{if(grid.SelectedItem is CountEntry item)modal(()=>OpenAttendance(groupId:item.Id));}));Add(top,bar,summary);DockPanel.SetDock(top,Dock.Top);Add(root,top,grid);
         grid.MouseDoubleClick+=(_,_)=>Detail();Count();return root;
     }
     private FrameworkElement BuildTasksPage(Action<Action> modal)

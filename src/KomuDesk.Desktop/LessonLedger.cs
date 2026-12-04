@@ -70,7 +70,7 @@ internal sealed partial class DeskWindow
             var l=LessonEngine.Day(data,row.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==period);
             if(l!=null)LessonDetail(l);else EditLedgerSlot(row.Date,period);Refresh();
         }
-        var bar=new WrapPanel();Add(bar,from,Text("～"),to,Tool("lesson-count","再集計",Refresh),Tool("edit","日別変更",()=>{var(r,_)=Selected();if(r!=null){EditDay(r.Date);Refresh();}}),Tool("edit","選択時限を変更",()=>{var(r,n)=Selected();if(r!=null&&n>0){EditLedgerSlot(r.Date,n);Refresh();}}),Tool("check","授業詳細・実績確認",Detail));
+        var bar=new WrapPanel();Add(bar,from,Text("～"),to,Tool("lesson-count","再集計",Refresh),Tool("edit","日別変更",()=>{var(r,_)=Selected();if(r!=null){EditDay(r.Date);Refresh();}}),Tool("edit","選択時限を変更",()=>{var(r,n)=Selected();if(r!=null&&n>0){EditLedgerSlot(r.Date,n);Refresh();}}),Tool("check","授業詳細・実績確認",Detail),Tool("spreadsheet","出欠簿",()=>{var(row,n)=Selected();if(row==null||n<=0)return;var l=LessonEngine.Day(data,row.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);if(l!=null)OpenAttendance(l);}));
         Add(top,bar,summary);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);root.Children.Add(grid);grid.MouseDoubleClick+=(_,_)=>Detail();
         w.Content=root;Refresh();w.ShowDialog();
     }

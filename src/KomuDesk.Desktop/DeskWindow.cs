@@ -68,7 +68,7 @@ internal sealed partial class DeskWindow : Window
     private void Error(Exception e) => MessageBox.Show(this, e is InvalidDataException or ArgumentException or InvalidOperationException or FormatException ? e.Message : "処理に失敗しました。元データは維持されています。 ("+e.GetType().Name+")", "KOMU DESK");
     private bool Commit(SchoolData candidate)
     {
-        try { candidate.Validate(); if(!demo) store.Save(candidate); data=candidate; Render(); return true; }
+        try { candidate.Validate(); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); data=candidate; Render(); return true; }
         catch(Exception e) { Error(e); return false; }
     }
     private void OnClosing(object? sender, CancelEventArgs e)

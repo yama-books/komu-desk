@@ -45,6 +45,7 @@ internal sealed partial class DeskWindow
                     {
                         if(!int.TryParse(number.Text,out int n))throw new InvalidDataException();
                         var until=end.SelectedDate is DateTime z?SchoolData.Iso(z):null;
+                        if(until!=null&&string.CompareOrdinal(until,data.YearTo)>0)throw new InvalidDataException();
                         if(until!=null&&ReadAttendance().Any(s=>string.CompareOrdinal(s.Key.Date,until)>0&&Attendance.ReferencesStudent(new[]{s},pupil.Id)))throw new InvalidDataException();
                         var updated=pupil with{Number=n,Name=name.Text.Trim(),SurnameKana=surname.Text.Trim(),GivenKana=given.Text.Trim(),EnrolledTo=until};
                         var next=existing.Select(s=>s.Id==pupil.Id?updated:s).ToList();SaveRoster(next);existing=next;Refresh();editor.Close();

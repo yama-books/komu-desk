@@ -4,6 +4,8 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Documents;
+using Microsoft.Win32;
 using KomuDesk.Core;
 namespace KomuDesk.Desktop;
 internal sealed partial class DeskWindow
@@ -13,11 +15,37 @@ internal sealed partial class DeskWindow
     private sealed record AttendanceRow(RosterStudent Student,int Number,string Name,AttendanceCell[] Cells,int Absent,int Special,int Late,int Early,int Present,int Unentered);
     private sealed record AttendanceCandidate(RosterStudent Student,string Label);
     private static readonly string[] AttendanceNames={"出席","欠席","特殊欠席","遅刻","早退"};
-    private static readonly string[] AttendanceColors={"#FFFFFF","#F8DADA","#EADFF5","#FFF0C6","#DDEAF8"};
+    private static readonly Brush[] AttendanceColors=new[]{"#FFFFFF","#F8DADA","#EADFF5","#FFF0C6","#DDEAF8"}.Select(BrushOf).ToArray();
     private List<AttendanceSession> ReadAttendance()=>demo?demoAttendance.ToList():AttendanceVault.Load(AttendanceVault.PathName);
     private void SaveAttendance(List<AttendanceSession> rows)
     {
         if(demo)demoAttendance=rows;else AttendanceVault.Save(AttendanceVault.PathName,rows);
+    }
+    private bool GuardAttendanceSchedule(SchoolData candidate)
+    {
+        if(!demo&&!File.Exists(AttendanceVault.PathName))return true;
+        string Fingerprint(SchoolData d)=>System.Text.Json.JsonSerializer.Serialize(new{d.YearFrom,d.YearTo,d.Groups,d.Bells,d.BellProfiles,d.WeekdayProfiles,d.Timetables,d.Days,d.Changes,d.Actuals,d.CountExams});
+        if(Fingerprint(data)==Fingerprint(candidate))return true;
+        var saved=ReadAttendance();
+        var relevant=saved.Where(s=>s.Key.Year==data.YearFrom).ToArray();
+        var now=DateTime.Now;
+        if(candidate.YearFrom==data.YearFrom&&relevant.Any(s=>{
+            var old=data.Groups.Find(g=>g.Id==s.Key.GroupId);var next=candidate.Groups.Find(g=>g.Id==s.Key.GroupId);
+            return old!=null&&(next==null||old.ClassId!=next.ClassId);
+        }))
+        {
+            MessageBox.Show(management??this,"出欠履歴のある担当授業の削除・クラス変更はできません。");return false;
+        }
+        string Signature(SchoolData school,AttendanceKey k)
+        {
+            if(k.Year!=school.YearFrom)return "outside";
+            var d=SchoolData.ParseDate(k.Date);
+            if(d<SchoolData.ParseDate(school.YearFrom)||d>SchoolData.ParseDate(school.YearTo))return "outside";
+            var l=LessonEngine.Day(school,d,now).Lessons.SingleOrDefault(x=>x.Period==k.Period&&x.GroupId==k.GroupId);
+            return l==null?"missing":$"{l.Start}|{l.End}|{l.Kind}|{l.Countable}|{l.State is "confirmed" or "estimated" or "remaining"}";
+        }
+        int affected=relevant.Count(s=>Signature(data,s.Key)!=Signature(candidate,s.Key));
+        return affected==0||MessageBox.Show(management??this,$"出欠記録のある授業 {affected}件に時程・授業変更の影響があります。出欠記録は消去せず、変更後の履歴として保持します。適用しますか？","出欠記録との競合",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
     }
     private void OpenAttendance(Lesson? initial=null,string? groupId=null)
     {
@@ -102,7 +130,7 @@ internal sealed partial class DeskWindow
                         var e=session?.Entries.SingleOrDefault(e=>e.StudentId==s.Id);
                         if(e==null&&!s.ActiveOn(c.Key.Date))return new AttendanceCell("対象外","",BrushOf("#F1F1F1"));
                         if(e==null)return new AttendanceCell("未入力","",BrushOf("#F5F5F5"));
-                        return new AttendanceCell(e.Code==0?"":AttendanceNames[e.Code],e.Code==0?"":e.Code.ToString(),BrushOf(AttendanceColors[e.Code]));
+                        return new AttendanceCell(e.Code==0?"":AttendanceNames[e.Code],e.Code==0?"":e.Code.ToString(),AttendanceColors[e.Code]);
                     }).ToArray();
                     var t=Attendance.Totals(cols,saved,s.Id,s);
                     return new AttendanceRow(s,s.Number,s.Name,cells,t.Absent,t.Special,t.Late,t.Early,t.Present,t.Unentered);
@@ -193,6 +221,66 @@ internal sealed partial class DeskWindow
             try{SaveAttendance(undo);saved=undo;undo=null;RefreshRows();status.Text="直前の変更を取り消しました。";}
             catch{status.Text="取消の保存に失敗しました。";}
         }
+        void Export()
+        {
+            if(!NoPending()||pupils.Length==0||cols.Length==0)return;
+            if(MessageBox.Show(owner,"氏名・出欠を含む暗号化されていないExcelを作成します。学校で許可されたローカル保存先を選び、クラウド同期先には保存しないでください。","出欠簿出力",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            try
+            {
+                var dlg=new SaveFileDialog{Filter="Excel (*.xlsx)|*.xlsx",FileName="attendance-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".xlsx",OverwritePrompt=false};
+                if(dlg.ShowDialog(owner)!=true)return;
+                LessonReports.WriteXlsx(dlg.FileName,new[]{AttendanceReports.Table(pupils,cols,saved)});
+                status.Text="Excel帳票を保存しました。";
+            }
+            catch{status.Text="Excel出力に失敗しました。既存ファイルは変更していません。";}
+        }
+        void PrintAttendance()
+        {
+            if(!NoPending()||pupils.Length==0||cols.Length==0)return;
+            if(MessageBox.Show(owner,"氏名・出欠を含む印刷を実行します。学校で許可されたプリンターを選んでください。","出欠簿印刷",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            try
+            {
+                var dlg=new PrintDialog();if(dlg.ShowDialog()!=true)return;
+                var document=new FlowDocument{FontFamily=FontFamily,FontSize=9,PageWidth=dlg.PrintableAreaWidth,PageHeight=dlg.PrintableAreaHeight,PagePadding=new Thickness(20),ColumnWidth=Math.Max(100,dlg.PrintableAreaWidth-40)};
+                bool first=true;
+                foreach(var part in cols.Chunk(6))
+                {
+                    var heading=new Paragraph(new Run("出欠簿 "+data.GroupName(GroupId())+" "+part.First().Key.Date+" ～ "+part.Last().Key.Date)){FontSize=15,FontWeight=FontWeights.Bold,BreakPageBefore=!first};
+                    first=false;document.Blocks.Add(heading);
+                    var t=AttendanceReports.Table(pupils,part,saved,false);
+                    var table=new System.Windows.Documents.Table{CellSpacing=0};
+                    foreach(var h in t.Headers)table.Columns.Add(new TableColumn());
+                    var body=new TableRowGroup();table.RowGroups.Add(body);
+                    void Row(IEnumerable<object?> values,bool head)
+                    {
+                        var row=new TableRow();foreach(var val in values)row.Cells.Add(new TableCell(new Paragraph(new Run(val?.ToString()??"")){Margin=new Thickness(1)}){BorderBrush=Brushes.Gray,BorderThickness=new Thickness(.5),FontWeight=head?FontWeights.Bold:FontWeights.Normal});body.Rows.Add(row);
+                    }
+                    Row(t.Headers,true);foreach(var row in t.Rows)Row(row,false);document.Blocks.Add(table);
+                }
+                dlg.PrintDocument(((IDocumentPaginatorSource)document).DocumentPaginator,"KOMU DESK 出欠簿");status.Text="印刷処理を実行しました。";
+            }
+            catch{status.Text="印刷に失敗しました。";}
+        }
+        void Paste()
+        {
+            if(!NoPending()||grid.CurrentCell.Item is not AttendanceRow row)return;
+            int ci=(grid.CurrentCell.Column?.DisplayIndex??-1)-2;
+            int ri=Array.FindIndex(pupils,p=>p.Id==row.Student.Id);
+            if(ci<0||ci>=cols.Length||ri<0)return;
+            try
+            {
+                var cells=AttendanceReports.ParsePaste(System.Windows.Clipboard.GetText(),pupils.Length-ri,cols.Length-ci);
+                if(cells.Length==0)return;
+                var next=saved;foreach(var cell in cells)
+                {
+                    var target=cols[ci+cell.Column];if(!target.Available)throw new InvalidDataException();
+                    next=Attendance.Set(data,roster,next,target.Key,pupils[ri+cell.Row].Id,cell.Code,DateTimeOffset.Now);
+                }
+                if(MessageBox.Show(owner,$"{row.Number}番・{cols[ci].Key.Date} {cols[ci].Key.Period}限を左上として、{cells.Length}セルを登録・変更します。空欄は変更しません。","貼付確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                if(Persist(next)){RefreshRows(row.Student.Id,ci+2);status.Text="一括貼付を保存しました。";}
+            }
+            catch{status.Text="貼付範囲・コード・在籍期間を確認してください。変更は保存していません。";}
+        }
         void Move(int delta)
         {
             if(!NoPending())return;
@@ -251,6 +339,7 @@ internal sealed partial class DeskWindow
             if(composing||e.Key==Key.ImeProcessed||Keyboard.Modifiers!=ModifierKeys.Control)return;
             if(e.Key==Key.F){if(NoPending())search.Focus();e.Handled=true;}
             if(e.Key==Key.Z){Undo();e.Handled=true;}
+            if(e.Key==Key.V&&grid.IsKeyboardFocusWithin){Paste();e.Handled=true;}
             if(e.Key==Key.Left||e.Key==Key.Right){Move(e.Key==Key.Left?-1:1);e.Handled=true;}
         };
         group.SelectionChanged+=(_,_)=>{
@@ -262,7 +351,7 @@ internal sealed partial class DeskWindow
         Add(bar,group,from,Text("～"),to,Btn("期間を適用",()=>Reload(Current()?.Key)),Btn("前の授業",()=>Move(-1)),Btn("次の授業",()=>Move(1)));
         Add(top,Text("出欠簿",23,true),bar,dateLabel,Text("生徒検索 · 漢字・かな・出席番号",12,false,Muted),search,candidates);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
-        var footer=new StackPanel();var buttons=new WrapPanel();Add(buttons,Btn("出欠確認完了",ConfirmAll),Btn("直前の取消",Undo),Btn("閉じる",owner.Close));
+        var footer=new StackPanel();var buttons=new WrapPanel();Add(buttons,Btn("出欠確認完了",ConfirmAll),Btn("直前の取消",Undo),Btn("Excel出力",Export),Btn("印刷",PrintAttendance),Btn("閉じる",owner.Close));
         Add(footer,Text("0 出席   1 欠席   2 特殊欠席   3 遅刻   4 早退  /  灰色：未入力・対象外",12,false,Muted),lessonSummary,status,buttons);
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);root.Children.Add(grid);
         var preferred=initial==null?null:new AttendanceKey(data.YearFrom,initial.Date,initial.Period,initial.GroupId);
