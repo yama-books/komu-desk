@@ -1,6 +1,6 @@
 namespace KomuDesk.Core;
 
-public sealed record Lesson(string Date, int Period, string GroupId, string Start, string End, string Kind, string State, string Note = "");
+public sealed record Lesson(string Date, int Period, string GroupId, string Start, string End, string Kind, string State, string Note = "", bool Countable = true);
 public sealed record DayResult(string Date, bool Configured, IReadOnlyList<Lesson> Lessons);
 public sealed record LessonCount(string GroupId, int Confirmed, int Estimated, int Remaining, int Cancelled, int Unresolved)
 {
@@ -22,12 +22,13 @@ public static class LessonEngine
         {
             if (actuals.TryGetValue(n, out var a))
             {
-                result.Add(new Lesson(iso,n,a.GroupId,a.Start,a.End,a.Kind,a.Held ? "confirmed" : "cancelled",a.Note));
+                result.Add(new Lesson(iso,n,a.GroupId,a.Start,a.End,a.Kind,a.Held ? "confirmed" : "cancelled",a.Note,a.Countable));
                 continue;
             }
             var group = planned.GetValueOrDefault(n)?.GroupId;
-            var bell = SchoolSetup.BellsFor(data,change).SingleOrDefault(b => b.Number == n);
-            bool outside=(change?.MaxPeriod is int max&&n>max)||(change?.ProfileId!=""&&change?.ProfileId!=null&&bell==null);
+            var profile = SchoolSetup.ProfileFor(data,change,date);
+            var bell = (profile?.Bells??data.Bells).SingleOrDefault(b => b.Number == n);
+            bool outside=(change?.MaxPeriod is int max&&n>max)||(profile!=null&&bell==null);
             var normalBell=data.Bells.SingleOrDefault(b=>b.Number==n);
             var edit = edits.GetValueOrDefault(n);
             var kind = edit?.Action == "replace" ? edit.Kind : "normal";
@@ -35,11 +36,13 @@ public static class LessonEngine
             if (group == null) continue;
             if(outside){result.Add(new Lesson(iso,n,group,normalBell?.Start??"",normalBell?.End??"",kind,edit?.Action=="replace"?"unresolved":"cancelled",edit?.Reason??change?.Reason??"特別時程"));continue;}
             if (bell == null) { result.Add(new Lesson(iso,n,group,"","",kind,"unresolved")); continue; }
+            if(profile?.ExamOnly==true&&!(edit?.Action=="replace"&&edit.Kind=="exam"))
+            { result.Add(new Lesson(iso,n,group,bell.Start,bell.End,kind,edit?.Action=="replace"?"unresolved":"cancelled","考査・担当指定なし",bell.Countable));continue; }
             var closed = change?.Closed == true;
             var state = edit?.Action == "replace" && closed ? "unresolved" :
                 closed || edit?.Action == "cancel" ? "cancelled" :
                 date.Date.Add(SchoolData.ParseTime(bell.End)) <= now ? "estimated" : "remaining";
-            result.Add(new Lesson(iso,n,group,bell.Start,bell.End,kind,state,edit?.Reason ?? change?.Reason ?? ""));
+            result.Add(new Lesson(iso,n,group,bell.Start,bell.End,kind,state,edit?.Reason ?? change?.Reason ?? "",bell.Countable));
         }
         return new DayResult(iso,version != null || change?.Closed == true,result);
     }
@@ -51,7 +54,7 @@ public static class LessonEngine
         for (var day = start.Date; day <= end.Date; day = day.AddDays(1)) all.AddRange(Day(data,day,now).Lessons);
         return data.Groups.Select(g =>
         {
-            var lessons = all.Where(l => l.GroupId == g.Id && (l.Kind != "exam" || data.CountExams)).ToList();
+            var lessons = all.Where(l => l.GroupId == g.Id && l.Countable && (l.Kind != "exam" || data.CountExams)).ToList();
             int N(string state) => lessons.Count(l => l.State == state);
             return new LessonCount(g.Id,N("confirmed"),N("estimated"),N("remaining"),N("cancelled"),N("unresolved"));
         }).ToList();
@@ -67,6 +70,6 @@ public static class LessonEngine
     {
         if (lesson.State is "cancelled" or "unresolved" or "confirmed") throw new InvalidOperationException("確定可能な授業ではありません。");
         if (data.Actuals.Any(a => a.Date == lesson.Date && a.Period == lesson.Period)) throw new InvalidOperationException("既に確定済みです。");
-        data.Actuals.Add(new ActualLesson { Date=lesson.Date, Period=lesson.Period, GroupId=lesson.GroupId, Start=lesson.Start, End=lesson.End, Kind=lesson.Kind, Held=held, Note=note });
+        data.Actuals.Add(new ActualLesson { Date=lesson.Date, Period=lesson.Period, GroupId=lesson.GroupId, Start=lesson.Start, End=lesson.End, Kind=lesson.Kind, Held=held, Countable=lesson.Countable, Note=note });
     }
 }

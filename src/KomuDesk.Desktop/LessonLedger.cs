@@ -19,10 +19,10 @@ internal sealed partial class DeskWindow
                 var l=dayResult.Lessons.FirstOrDefault(x=>x.Period==periods[j]);
                 if(l==null){cells[j]=dayResult.Configured?"":"未設定";fills[j]=White;continue;}
                 var state=l.State switch{"confirmed"=>"確定","estimated"=>"推定","remaining"=>"予定","cancelled"=>"休講",_=>"要確認"};
-                cells[j]=data.GroupName(l.GroupId)+"\n"+state+(l.Kind=="exam"?(data.CountExams?" · 考査":" · 考査（除外）"):"");
+                cells[j]=data.GroupName(l.GroupId)+"\n"+state+(l.Kind=="exam"?(data.CountExams&&l.Countable?" · 考査":" · 考査（除外）"):!l.Countable?" · 計上外":"");
                 fills[j]=ToneFor(new AgendaRow(date,"lesson","",data.GroupName(l.GroupId),l.Start,2,l.State,l)).Fill;
             }
-            var relevant=dayResult.Lessons.Where(l=>l.Kind!="exam"||data.CountExams).ToArray();
+            var relevant=dayResult.Lessons.Where(l=>l.Countable&&(l.Kind!="exam"||data.CountExams)).ToArray();
             var change=DayScheduleLabel(date);var events=string.Join(" / ",Rows(date,false).Where(r=>r.Source is "local" or "google").Select(r=>r.Title));
             return new LedgerRow(date,SchoolData.Iso(date),new[]{"日","月","火","水","木","金","土"}[(int)date.DayOfWeek],string.Join(" / ",new[]{change,events}.Where(x=>x!="")),cells,fills,relevant.Count(l=>l.State=="confirmed"),relevant.Count(l=>l.State=="estimated"),relevant.Count(l=>l.State=="remaining"));
         }).ToArray();

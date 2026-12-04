@@ -10,7 +10,7 @@ public sealed class LocalStore
     public string PathOnDisk => path;
     public SchoolData Load(DateTime today)
     {
-        if (!File.Exists(path)) return SchoolData.Empty(today);
+        if (!File.Exists(path)) { var fresh=SchoolData.Empty(today); SchedulePresets.Apply(fresh); return fresh; }
         if (new FileInfo(path).Length > 20_000_000) throw new InvalidDataException("データファイルが大きすぎます。");
         var d = JsonSerializer.Deserialize<SchoolData>(File.ReadAllText(path), Options) ?? throw new InvalidDataException("データを読み込めません。");
         d.Validate();
@@ -18,7 +18,8 @@ public sealed class LocalStore
     }
     public void Save(SchoolData data)
     {
-        if(data.BellProfiles.Count>0||data.ScheduleRules.Count>0||data.Days.Any(d=>d.MaxPeriod.HasValue||d.ProfileId!=""))data.Schema=2;
+        if(data.BellProfiles.Count>0||data.ScheduleRules.Count>0||data.Days.Any(d=>d.MaxPeriod.HasValue||d.ProfileId!=""))data.Schema=Math.Max(data.Schema,2);
+        if(data.WeekdayProfiles.Count>0||data.BellProfiles.Any(p=>p.ExamOnly||p.Bells.Any(b=>!b.Countable))||data.Bells.Any(b=>!b.Countable)||data.Days.Any(d=>d.UseNormalBells)||data.Actuals.Any(a=>!a.Countable))data.Schema=3;
         data.Validate();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
