@@ -37,7 +37,7 @@ internal static class RosterVault
         {
             var encrypted=ProtectedData.Protect(plain,null,DataProtectionScope.CurrentUser);if(encrypted.Length>16_000_000)throw new InvalidDataException("名列ファイルが大きすぎます。");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-            try{File.WriteAllBytes(temp,encrypted);File.Move(temp,path,true);}
+            try{using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){stream.Write(encrypted);stream.Flush(true);}File.Move(temp,path,true);}
             finally{if(File.Exists(temp))File.Delete(temp);}
         }
         finally{CryptographicOperations.ZeroMemory(plain);}

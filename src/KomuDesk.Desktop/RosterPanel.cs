@@ -33,7 +33,7 @@ internal sealed partial class DeskWindow
             var bar=new WrapPanel();Add(bar,Tool("trash","選択した名列を削除",()=>{
                 var ids=grid.SelectedItems.Cast<RosterDisplay>().Select(r=>r.Id).ToHashSet();if(ids.Count==0)return;
                 if(MessageBox.Show(w,ids.Count+"件の名列を削除しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-                try{if(!demo&&AttendanceVault.Load(AttendanceVault.PathName).Any(s=>ids.Any(id=>Attendance.ReferencesStudent(new[]{s},id)))){MessageBox.Show(w,"出欠履歴のある生徒は削除できません。在籍終了として管理してください。");return;}var next=existing.Where(r=>!ids.Contains(r.Id)).ToList();SaveRoster(next);existing=next;Refresh();}catch{MessageBox.Show(w,"名列の保存に失敗しました。既存データを確認してください。");}
+                try{if(ReadAttendance().Any(s=>ids.Any(id=>Attendance.ReferencesStudent(new[]{s},id)))||existing.Any(p=>ids.Contains(p.Id)&&existing.Any(other=>other.Id!=p.Id&&other.StablePersonId==p.StablePersonId))){MessageBox.Show(w,"出欠履歴または転籍履歴のある生徒は削除できません。在籍終了として管理してください。");return;}var next=existing.Where(r=>!ids.Contains(r.Id)).ToList();SaveRoster(next);existing=next;Refresh();}catch{MessageBox.Show(w,"名列の保存に失敗しました。既存データを確認してください。");}
             }),Tool("edit","在籍終了・氏名番号修正",()=>{
                 if(grid.SelectedItems.Count!=1||grid.SelectedItem is not RosterDisplay selected)return;
                 var pupil=existing.Single(s=>s.Id==selected.Id);var editor=Dialog("名列の修正",470,470);var form=new StackPanel{Margin=new Thickness(12)};

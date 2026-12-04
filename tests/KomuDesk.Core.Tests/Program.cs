@@ -285,4 +285,34 @@ Equal(transferred[1].StablePersonId,original.Id,"roster transfer person stable")
 Equal(transferred[0].EnrolledTo,SchoolData.Iso(monday.AddDays(1)),"roster transfer old end");
 Equal(transferred[1].ActiveOn(SchoolData.Iso(monday)),false,"roster transfer new membership not retroactive");
 Reject(()=>RosterImport.Transfer(new[]{pupils[0]},pupils[0].Id,"fictional-destination",1,SchoolData.Iso(monday),entries),"roster transfer conflicts with attendance");
+// Full synthetic flow: class, original roster format, weekly lessons, attendance, restart-like reload, Excel output.
+var flow=SchoolData.Empty(monday);SchedulePresets.Apply(flow);
+SchoolSetup.Register(flow,"架空学年","架空科目",new[]{"架空組"});
+var flowClass=flow.Classes.Single();var flowGroup=flow.Groups.Single();
+var flowRosterInput=RosterImport.Parse("組\t番号\t氏名\t姓カナ\t名カナ\n架空組\t1\t架空 甲\tカクウ\tコウ\n架空組\t2\t架空 乙\tカクウ\tオツ");
+var flowPreview=RosterImport.Preview(flow,flow.Grades.Single().Id,flowRosterInput,new Dictionary<string,string>{{"架空組",flowClass.Id}},Array.Empty<RosterStudent>());
+var flowRoster=RosterImport.Add(flow.YearFrom,Array.Empty<RosterStudent>(),flowPreview);
+Equal(flowRoster.Count,2,"attendance full flow roster import");
+flow.Timetables[0].Slots.AddRange(new[]{new Slot{Day=1,Period=1,GroupId=flowGroup.Id},new Slot{Day=4,Period=5,GroupId=flowGroup.Id}});
+flow.Validate();
+var flowColumns=Attendance.Columns(flow,flowGroup.Id,monday,monday.AddDays(6),now,Array.Empty<AttendanceSession>());
+Equal(flowColumns.Length,2,"attendance full flow lesson projection");
+var flowRecords=Attendance.Set(flow,flowRoster,Array.Empty<AttendanceSession>(),flowColumns[0].Key,Attendance.Search(flowRoster,flow.YearFrom,flowClass.Id,"かくうこう").Single().Id,1,instant);
+flowRecords=Attendance.Confirm(flow,flowRoster,flowRecords,flowColumns[0].Key,instant);
+var flowRestored=System.Text.Json.JsonSerializer.Deserialize<List<AttendanceSession>>(System.Text.Json.JsonSerializer.Serialize(flowRecords))!;
+Attendance.Validate(flowRestored);
+Equal(Attendance.Totals(flowColumns,flowRestored,flowRoster[0].Id,flowRoster[0]).Absent,1,"attendance full flow restored absence");
+Equal(Attendance.Totals(flowColumns,flowRestored,flowRoster[1].Id,flowRoster[1]).Present,1,"attendance full flow restored presence");
+var reportPath=Path.Combine(Path.GetTempPath(),"komu-attendance-report-"+Guid.NewGuid().ToString("N")+".xlsx");
+try
+{
+    var annual=Attendance.Columns(flow,flowGroup.Id,SchoolData.ParseDate(flow.YearFrom),SchoolData.ParseDate(flow.YearTo),now,flowRestored);
+    LessonReports.WriteXlsx(reportPath,new[]{AttendanceReports.Table(flowRoster,annual,flowRestored)});
+    using var zip=System.IO.Compression.ZipFile.OpenRead(reportPath);
+    using var reader=new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+    var sheet=reader.ReadToEnd();
+    Equal(sheet.Contains("r=\"AA1\"",StringComparison.Ordinal),true,"attendance full flow Excel beyond Z");
+    Equal(sheet.Contains("未入力",StringComparison.Ordinal),true,"attendance full flow export unknown");
+}
+finally{if(File.Exists(reportPath))File.Delete(reportPath);}
 Console.WriteLine($"TOTAL {passed} PASS");

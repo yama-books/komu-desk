@@ -161,7 +161,10 @@ internal sealed partial class DeskWindow
     }
     private int ApplyAutomatic(SchoolData draft)
     {
-        return SchoolSetup.Suggest(draft,ScheduleInputs(draft),DateTime.Today).Where(s=>s.Automatic&&s.Date>DateTime.Today).Count(s=>SchoolSetup.Apply(draft,s,DateTime.Today));
+        HashSet<string> recorded;
+        try{recorded=ReadAttendance().Where(s=>s.Key.Year==draft.YearFrom).Select(s=>s.Key.Date).ToHashSet();}
+        catch{return 0;} // Do not automatically change schedules when attendance cannot be verified.
+        return SchoolSetup.Suggest(draft,ScheduleInputs(draft),DateTime.Today).Where(s=>s.Automatic&&s.Date>DateTime.Today&&!recorded.Contains(SchoolData.Iso(s.Date))).Count(s=>SchoolSetup.Apply(draft,s,DateTime.Today));
     }
     private void ScheduleReview()
     {

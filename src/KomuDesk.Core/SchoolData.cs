@@ -76,7 +76,7 @@ public class SchoolData
         foreach(var t in Terms.OrderBy(t=>ParseDate(t.From)))
         {
             var a=ParseDate(t.From);var z=ParseDate(t.To);
-            Require(Name(t.Name)&&a>=from&&z<=to&&a<=z&&(termEnd==null||a>termEnd),"学期の期間・重複を確認してください。");termEnd=z;
+            Require(Name(t.Name)&&t.Name.Trim() is not ("年度全体" or "任意期間")&&a>=from&&z<=to&&a<=z&&(termEnd==null||a>termEnd),"学期の期間・重複を確認してください。");termEnd=z;
         }
         Unique(Grades.Select(x => x.Id), "学年ID"); Unique(Classes.Select(x => x.Id), "クラスID");
         Unique(Subjects.Select(x => x.Id), "科目ID"); Unique(Groups.Select(x => x.Id), "授業ID");
