@@ -195,7 +195,13 @@ internal sealed partial class DeskWindow
             var extraBar=new WrapPanel();Add(extraBar,Text("項目名"),extraName,extraColumn,Btn("備考列を追加",()=>{string name=extraName.Text.Trim();if(name==""||name.Length>100||extraColumn.SelectedValue is not string v||!int.TryParse(v,out int col))return;extras["extra:"+name]=col;RefreshExtra();}),Btn("備考指定を全解除",()=>{extras.Clear();RefreshExtra();}));Add(detailRoles,extraBar,extraList);p.Children.Add(new Expander{Header="詳細な列対応・備考",Content=detailRoles});
             var actions=new WrapPanel();
             if(!fromSelection)Add(actions,Btn("選択範囲を削除",()=>{int n=regionSelect.SelectedIndex;if(n>=0){list.RemoveAt(n);RefreshList(Math.Min(n,list.Count-1));}}));
-            Add(actions,Btn(fromSelection?"範囲を追加":"適用",()=>{try{var candidate=list.ToList();if(fromSelection)candidate.Add(ReadRegion());else if(regionSelect.SelectedIndex>=0)candidate[regionSelect.SelectedIndex]=ReadRegion();Validate(candidate);regions[i]=candidate.ToArray();included.Add(i);editor.Close();Analyze();}catch(InvalidDataException ex){note.Text=ex.Message;}catch{note.Text="領域・列対応を確認してください。";}}),Btn("取消",editor.Close));Add(p,actions,note);
+            bool regionApplied=false;
+            void ApplyRegion()
+            {
+                try{var candidate=list.ToList();if(fromSelection)candidate.Add(ReadRegion());else if(regionSelect.SelectedIndex>=0)candidate[regionSelect.SelectedIndex]=ReadRegion();Validate(candidate);regions[i]=candidate.ToArray();included.Add(i);regionApplied=true;editor.Close();Analyze();}
+                catch(InvalidDataException ex){note.Text=ex.Message;}catch{note.Text="領域・列対応を確認してください。";}
+            }
+            Add(actions,Btn(fromSelection?"範囲を追加":"適用",ApplyRegion),Btn("取消",editor.Close));Add(p,actions,note);
             RefreshList(fromSelection?-1:list.Count>0?0:-1);
             if(fromSelection)
             {
@@ -204,7 +210,11 @@ internal sealed partial class DeskWindow
                 var fallback=choices.GetValueOrDefault(i);rg.SelectedValue=fallback.Grade??"";RegionClasses(fallback.Class);
             }
             else if(list.Count==0)BuildRoles(new());
-            editor.Content=PageScroll(p);editor.ShowDialog();
+            editor.Content=PageScroll(p);
+            if(smoke&&fromSelection)
+                editor.Loaded+=(_,_)=>editor.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{ApplyRegion();if(!regionApplied)editor.Close();}));
+            editor.ShowDialog();
+            if(smoke&&fromSelection&&!regionApplied)throw new InvalidOperationException("selected range editor: "+note.Text);
         }
         var manualBar=new WrapPanel();Add(manualBar,Btn("範囲を追加",()=>EditRegions(true)),Btn("自動判別",()=>{if(Current()>=0&&sheets[Current()].ReadError==null){regions.Remove(Current());included.Add(Current());Analyze();}}),Btn("範囲・列設定",()=>EditRegions()));
         var other=new StackPanel();Add(other,Btn("行列を転置／元に戻す",()=>{try{int i=Current();if(i<0||sheets[i].ReadError!=null)return;sheets[i]=GenericRoster.Transpose(sheets[i]);regions.Remove(i);included.Remove(i);RefreshRaw();Analyze();}catch{status.Text="転置できません。行列の上限を確認してください。";}}),Btn("このシートの取り込みを解除",()=>{if(Current()>=0){included.Remove(Current());regions.Remove(Current());Analyze();}}));advanced.Children.Add(other);top.Children.Add(manualBar);
@@ -276,14 +286,16 @@ internal sealed partial class DeskWindow
             w.Loaded+=(_,_)=>w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
                 try
                 {
-                    Load(new[]{GenericRoster.ReadDelimited("出席番号\t氏名\tフリガナ\n1\t架空取込甲\tカクウトリコミコウ",'\t'),new RosterSheet("SelectOption",new[]{new RosterCell(1,1,"架空補助")}),new RosterSheet("架空別シート",new[]{new RosterCell(12,5,"架空欄外")})});
+                    Load(new[]{new RosterSheet("架空名列",new[]{new RosterCell(1,1,"架空欄外"),new RosterCell(4,2,"出席番号"),new RosterCell(4,3,"氏名"),new RosterCell(4,4,"フリガナ"),new RosterCell(5,2,"1"),new RosterCell(5,3,"架空取込甲"),new RosterCell(5,4,"カクウトリコミコウ"),new RosterCell(9,7,"架空欄外")}),new RosterSheet("SelectOption",new[]{new RosterCell(1,1,"架空補助")}),new RosterSheet("架空別シート",new[]{new RosterCell(12,5,"架空欄外")})});
                     raw.CheckCoordinateSelection();
                     if(sheet.Items.Count!=2||!raw.SelectAddress("A1:C2")||raw.Address!="A1:C2")throw new InvalidOperationException("sheet tabs/range");
                     showHidden.IsChecked=true;if(sheet.Items.Count!=3)throw new InvalidOperationException("helper tab available");showHidden.IsChecked=false;
                     sheet.SelectedIndex=1;if(raw.SheetName!="架空別シート"||!raw.SelectAddress("E12")||raw.SelectedValue!="架空欄外")throw new InvalidOperationException("sheet raw outside");
-                    sheet.SelectedIndex=0;included.Add(0);
-                    grade.SelectedValue=source.Grades[0].Id;cls.SelectedValue=source.Classes[0].Id;Analyze();
-                    if(analyzed.Count(x=>x.Status=="candidate")!=1)throw new InvalidOperationException("generic roster UI candidate");
+                    sheet.SelectedIndex=0;
+                    grade.SelectedValue=source.Grades[0].Id;cls.SelectedValue=source.Classes[0].Id;
+                    if(!raw.SelectAddress("B4:D5"))throw new InvalidOperationException("selected source range");
+                    EditRegions(true);
+                    if(analyzed.Count(x=>x.Status=="candidate")!=1||regions[0].Single().Header!=4||regions[0].Single().FirstColumn!=2||analyzed.Any(x=>x.Raw.Any(c=>c.Value=="架空欄外")))throw new InvalidOperationException("generic roster UI manual range candidate");
                     Apply();
                     if(!ReadRoster().Any(s=>s.Name=="架空取込甲"))throw new InvalidOperationException("generic roster UI save");
                 }
