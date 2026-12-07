@@ -124,14 +124,14 @@ internal sealed partial class DeskWindow : Window
     private void Classes()=>Edit<SchoolClass>("クラス","学年を選択してクラスを登録します。",d=>d.Classes,(d,l)=>d.Classes=l,ComboCol("学年","GradeId",data.Grades,"Id","Name"),Col("クラス","Name"),Col("色","Color"));
     private void Subjects()=>Edit<Subject>("科目","科目名を登録します。",d=>d.Subjects,(d,l)=>d.Subjects=l,Col("科目","Name"));
     private void Groups()=>Edit<TeachingGroup>("担当授業","クラスと科目を選択。補足名は任意です。",d=>d.Groups,(d,l)=>d.Groups=l,ComboCol("クラス","ClassId",data.Classes.Select(c=>new Choice(c.Id,(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name)).ToArray(),"Id","Label"),ComboCol("科目","SubjectId",data.Subjects,"Id","Name"),Col("補足名","Name"));
-    private void Bells()=>Edit<Bell>("時程","時刻は HH:mm。時限は重複不可です。",d=>d.Bells,(d,l)=>d.Bells=l,Col("時限","Number"),Col("開始","Start"),Col("終了","End"),CheckCol("時数算入","Countable"));
+    private void Bells()=>Edit<Bell>("時程","時刻は HH:mm。時限は重複不可です。",d=>d.Bells,(d,l)=>{foreach(var b in l){b.Start=Agenda.NormalizeTime(b.Start)??b.Start;b.End=Agenda.NormalizeTime(b.End)??b.End;}d.Bells=l;},Col("時限","Number"),Col("開始","Start"),Col("終了","End"),CheckCol("時数算入","Countable"));
     private void ApplyStandardSchedule()
     {
         if(MessageBox.Show(management??this,"通常1〜6限の開始・終了と木曜の自動時程を変更し、考査テンプレートを登録します。既存の個別変更・確定実績は維持します。適用しますか？","時程設定",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         try{var d=data.Clone();SchedulePresets.Apply(d);Commit(d);}catch{MessageBox.Show(management??this,"現在の時間割・時程と競合しました。既存設定は変更していません。");}
     }
     private void Versions()=>Edit<Timetable>("時間割の版","有効期間は yyyy-MM-dd。既存版と重複しないように設定します。",d=>d.Timetables,(d,l)=>d.Timetables=l,Col("名称","Name"),Col("開始日","From"),Col("終了日","To"));
-    private void Events()=>Edit<LocalEvent>("予定","日付 yyyy-MM-dd、時刻 HH:mm（空欄は終日）。",d=>d.Events,(d,l)=>d.Events=l,Col("日付","Date"),Col("時刻","Time"),Col("予定名","Title"));
+    private void Events()=>Edit<LocalEvent>("予定","日付 yyyy-MM-dd、時刻 HH:mm（空欄は終日）。",d=>d.Events,(d,l)=>{foreach(var e in l)e.Time=Agenda.NormalizeTime(e.Time)??e.Time;d.Events=l;},Col("日付","Date"),Col("時刻","Time"),Col("予定名","Title"));
     private void Tasks()=>Edit<Todo>("タスク","期限は yyyy-MM-dd または空欄。",d=>d.Tasks,(d,l)=>d.Tasks=l,Col("タスク","Title"),Col("期限","Due"),CheckCol("完了","Done"));
     private void DayChanges()
     {

@@ -168,7 +168,7 @@ internal sealed partial class DeskWindow
         IEnumerable<DependencyObject> Walk(DependencyObject node){yield return node;for(int i=0;i<System.Windows.Media.VisualTreeHelper.GetChildrenCount(node);i++)foreach(var child in Walk(System.Windows.Media.VisualTreeHelper.GetChild(node,i)))yield return child;}
         T Find<T>(string name) where T:FrameworkElement=>Walk(this).OfType<T>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)==name);
         if(Find<Button>("更新確認").IsEnabled||Find<Button>("更新ダウンロード").Visibility!=Visibility.Collapsed)throw new InvalidOperationException("demo update network guard");
-        availableUpdate=new UpdateOffer("v0.1.21-preview",new Version(0,1,21),76000000,"");
+        availableUpdate=new UpdateOffer("v0.1.22-preview",new Version(0,1,22),76000000,"");
         updateBusy=true;updateShowProgress=true;updatePercent=42;updatePhase="架空ダウンロード";NotifyUpdatePage();UpdateLayout();
         if(Find<ProgressBar>("更新進捗").Value!=42||Find<Button>("更新ダウンロード").Visibility!=Visibility.Visible)throw new InvalidOperationException("inline progress");
         managementPage="home";refreshManagement?.Invoke();UpdateLayout();

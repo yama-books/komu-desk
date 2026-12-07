@@ -27,6 +27,8 @@ internal sealed partial class DeskWindow
         var count=Text("",12,false,Muted);Add(top,Text("一覧内の絞り込み",11,false,Muted),Glyph("search"),query,Tool("close","検索クリア",()=>query.Clear(),false),count);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Single;
+        grid.LoadingRow+=(_,e)=>{if(e.Row.Item is ListEntry item)e.Row.ContextMenu=AgendaContextMenu(item.Row,modal);};grid.UnloadingRow+=(_,e)=>e.Row.ContextMenu=null;
+        grid.PreviewMouseRightButtonDown+=(_,e)=>{if(e.OriginalSource is DependencyObject source&&ItemsControl.ContainerFromElement(grid,source) is DataGridRow row){grid.SelectedItem=row.Item;row.Focus();}};
         foreach(var (label,key,width) in new[]{("時刻","Time",75),("種類","Source",100),("内容","Title",0),("状態","State",155)})
         {var col=Col(label,key);col.Width=width==0?new DataGridLength(1,DataGridLengthUnitType.Star):new DataGridLength(width);if(key=="Source"){var style=new Style(typeof(DataGridCell));style.Setters.Add(new Setter(Control.BackgroundProperty,new Binding("Fill")));style.Setters.Add(new Setter(Control.ForegroundProperty,new Binding("Accent")));col.CellStyle=style;}grid.Columns.Add(col);}
         VirtualizingPanel.SetIsVirtualizingWhenGrouping(grid,true);VirtualizingPanel.SetVirtualizationMode(grid,VirtualizationMode.Recycling);
@@ -63,9 +65,9 @@ internal sealed partial class DeskWindow
         for(int h=lo;h<hi;h++){var label=Text(h.ToString("00")+":00",11,false,Muted);Canvas.SetTop(label,(h-lo)*hour);ruler.Children.Add(label);}Put(ruler,2,0);
         for(int i=0;i<7;i++)
         {
-            var d=dates[i];var select=WidgetButton(DayText(d),DayText(d),()=>{agendaDate=d;refresh();});select.Margin=new Thickness(2);if(d==agendaDate){select.BorderBrush=Ink;select.Background=Soft;}Put(select,0,i+1);
+            var d=dates[i];var select=WidgetButton(DayText(d),DayText(d),()=>{agendaDate=d;refresh();});select.Margin=new Thickness(2);if(d==agendaDate){select.BorderBrush=Ink;select.Background=Soft;}select.ContextMenu=CalendarDayMenu(d,modal);Put(select,0,i+1);
             var floating=new StackPanel{Margin=new Thickness(2)};
-            foreach(var r in rows[i].Where(r=>!r.StartMinute.HasValue)){var b=WidgetButton(Text(r.Time+" "+r.Title,11),r.Title+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)));PaintAgenda(b,ToneFor(r));b.Margin=new Thickness(0,1,0,1);floating.Children.Add(b);}
+            foreach(var r in rows[i].Where(r=>!r.StartMinute.HasValue)){var b=WidgetButton(Text(r.Time+" "+r.Title,11),r.Title+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)));b.ContextMenu=AgendaContextMenu(r,modal);PaintAgenda(b,ToneFor(r));b.Margin=new Thickness(0,1,0,1);floating.Children.Add(b);}
             Put(floating,1,i+1);
             var canvas=new Canvas{Height=(hi-lo)*hour,Width=dayWidth,Background=d==DateTime.Today?Soft:White,ClipToBounds=true};
             for(int h=lo;h<hi;h++){var line=new Border{Width=dayWidth,Height=1,Background=Line};Canvas.SetTop(line,(h-lo)*hour);canvas.Children.Add(line);}
@@ -74,7 +76,7 @@ internal sealed partial class DeskWindow
                 var r=item.Row;double width=(dayWidth-4)/item.Lanes;
                 var p=new StackPanel();var time=r.Time+(r.EndMinute.HasValue?"":" 開始");var t=Text(time,10,true);t.TextWrapping=TextWrapping.NoWrap;Add(p,t,Text(r.Title,11));
                 var b=WidgetButton(p,r.Title+" "+r.Time+(r.EndMinute.HasValue?" ～ "+TimeSpan.FromMinutes(r.EndMinute.Value).ToString(@"hh\:mm"):"（終了時刻なし）")+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)));
-                if(r.Lesson is Lesson lesson&&lesson.State is "confirmed" or "estimated" or "remaining"){p.Children.Add(Text(AttendanceStatus(lesson),9,false,Muted));b.ContextMenu=AttendanceMenu(lesson,modal);}
+                b.ContextMenu=AgendaContextMenu(r,modal);if(r.Lesson is Lesson lesson&&lesson.State is "confirmed" or "estimated" or "remaining"){p.Children.Add(Text(AttendanceStatus(lesson),9,false,Muted));}
                 PaintAgenda(b,ToneFor(r));b.Margin=new Thickness(0);b.Padding=new Thickness(3,1,3,1);b.MinWidth=0;b.MinHeight=0;b.Width=Math.Max(1,width-2);b.Height=Math.Max(1,(item.End-item.Start)*hour/60-2);b.HorizontalContentAlignment=HorizontalAlignment.Left;b.ClipToBounds=true;
                 Canvas.SetLeft(b,2+item.Lane*width);Canvas.SetTop(b,(item.Start-lo*60)*hour/60);canvas.Children.Add(b);
             }
