@@ -43,6 +43,15 @@ public sealed class FocusSession
         if(Stages.Sum(s=>s.TargetMinutes)>10080||Stages.Sum(s=>s.OriginalMinutes)>10080)throw new InvalidDataException("計画は合計7日以内にしてください。");
     }
     public FocusSession Copy()=>new(){Title=Title,Mode=Mode,Created=Created,Deadline=Deadline,ReserveMinutes=ReserveMinutes,TaskId=TaskId,Archived=Archived,Stages=Stages.Select(s=>s.Copy()).ToList()};
+    // Move by identity, not title: duplicate names and accumulated work are preserved.
+    public static bool MoveStage(List<FocusStage> stages,FocusStage source,FocusStage target,bool after)
+    {
+        int from=stages.IndexOf(source),to=stages.IndexOf(target);
+        if(from<0||to<0||from==to)return false;
+        int insert=to+(after?1:0)-(from<to+(after?1:0)?1:0);
+        if(insert==from)return false;
+        stages.RemoveAt(from);stages.Insert(insert,source);return true;
+    }
     public bool SelectStage(int index)
     {
         if(Mode!="reverse"||index<0||index>=Stages.Count||Stages[index].State=="done")return false;

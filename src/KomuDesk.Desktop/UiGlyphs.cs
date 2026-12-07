@@ -47,6 +47,7 @@ internal sealed partial class DeskWindow
         ["expand"]="M4,10 V4 H10 M14,4 H20 V10 M20,14 V20 H14 M10,20 H4 V14",
         ["clock"]="M12,3 A9,9 0 1 1 12,21 A9,9 0 1 1 12,3 M12,6 V12 L16,14",
         ["play"]="M8,4 L20,12 8,20 Z",["pause"]="M8,5 V19 M16,5 V19",["switch-time"]="M4,8 H20 M16,4 L20,8 16,12 M20,16 H4 M8,12 L4,16 8,20",["chevron-up"]="M6,15 L12,9 18,15",
+        ["grip-stage"]="M9,5 h0.1 M15,5 h0.1 M9,12 h0.1 M15,12 h0.1 M9,19 h0.1 M15,19 h0.1",
         ["menu"]="M4,6 H20 M4,12 H20 M4,18 H20"
     };
     private static FrameworkElement Glyph(string id,double size=18)
