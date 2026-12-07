@@ -89,7 +89,9 @@ internal sealed partial class DeskWindow
         var group=new ComboBox{ItemsSource=GroupChoices(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=current?.GroupId??LessonEngine.Day(data,date,DateTime.Now).Lessons.FirstOrDefault(l=>l.Period==period)?.GroupId};
         var kind=new ComboBox{ItemsSource=new[]{new Choice("normal","通常授業"),new Choice("exam","考査")},DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=current?.Kind??"normal"};
         var reason=new TextBox{Text=current?.Reason??""};
-        Field(p,"変更内容",action);Field(p,"授業（置換・追加時）",group);Field(p,"種別",kind);Field(p,"理由",reason);
+        var modes=new WrapPanel();var selection=Text("",12,true,Muted);var target=new StackPanel();Field(target,"変更先の授業",group);Field(target,"種別",kind);
+        void State(){selection.Text="選択中："+((action.SelectedItem as Choice)?.Label??"");target.Visibility=(string?)action.SelectedValue=="replace"?Visibility.Visible:Visibility.Collapsed;}
+        foreach(var item in new[]{("restore","基本に戻す","normal"),("close","休講","cancel"),("timetable","置換・追加","replace")}){var id=item.Item3;modes.Children.Add(Tile(item.Item1,item.Item2,"クリックして選択",()=>{action.SelectedValue=id;State();}));}Add(p,modes,selection,target);State();Field(p,"理由",reason);
         var actions=new WrapPanel();Add(actions,Primary("save","保存",()=>{
             var mode=action.SelectedValue as string;if(mode=="replace"&&group.SelectedValue==null){MessageBox.Show(w,"授業を選択してください。");return;}
             var draft=data.Clone();if(draft.Actuals.Any(a=>a.Date==iso&&a.Period==period))return;

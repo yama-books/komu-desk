@@ -35,6 +35,17 @@ internal sealed partial class DeskWindow
     }
     private static FrameworkElement ToneMark(AgendaTone tone,double height=12)=>new Border{Width=4,Height=height,Background=tone.Accent,CornerRadius=new CornerRadius(2),Margin=new Thickness(0,0,5,0),VerticalAlignment=VerticalAlignment.Center};
     private static Border ToneCard(UIElement child,AgendaTone tone)=>new(){Background=tone.Fill,CornerRadius=new CornerRadius(6),Padding=new Thickness(5,3,5,3),Margin=new Thickness(0,2,0,2),Child=child};
+    private FrameworkElement LessonBadges(IEnumerable<AgendaRow> lessons,Action<Action> modal)
+    {
+        var wrap=new WrapPanel{Margin=new Thickness(0,1,0,2)};
+        foreach(var row in lessons.Where(x=>x.Lesson!=null).OrderBy(x=>x.Lesson!.Period)){
+            var lesson=row.Lesson!;var group=data.Groups.Find(g=>g.Id==lesson.GroupId);var cls=group==null?null:data.Classes.Find(c=>c.Id==group.ClassId);
+            var label=Text(lesson.Period+"限"+(cls==null?"":" "+cls.Name),10,true,ToneFor(row).Accent);label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;label.MaxWidth=80;
+            var b=WidgetButton(label,row.Title+" "+lesson.Period+"限 "+StateText(row),()=>modal(()=>LessonDetail(lesson)),false);b.MinWidth=0;b.MinHeight=20;b.Padding=new Thickness(3,0,3,0);b.Margin=new Thickness(1);b.Background=ToneFor(row).Fill;b.BorderBrush=Brushes.Transparent;b.ToolTip=row.Title+" · "+row.Time+" · "+StateText(row);b.ContextMenu=AgendaContextMenu(row,modal);
+            if(lesson.State=="cancelled")label.TextDecorations=TextDecorations.Strikethrough;wrap.Children.Add(b);
+        }
+        return new Border{Background=Paper,CornerRadius=new CornerRadius(6),Padding=new Thickness(2),Margin=new Thickness(0,0,0,3),Child=wrap,ToolTip="授業コマ"};
+    }
     private FrameworkElement MonthEntry(AgendaRow row,Action<Action> modal)
     {
         var tone=ToneFor(row);var p=new DockPanel{LastChildFill=true};var mark=ToneMark(tone,12);DockPanel.SetDock(mark,Dock.Left);p.Children.Add(mark);

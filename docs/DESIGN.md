@@ -65,3 +65,6 @@ SQLiteを候補。年度、学期/考査期間、学年、クラス、科目、�
 
 ## M17 超過対応・終了予測と遅延率
 [UI_M17_DELAY_FEEDBACK.md](UI_M17_DELAY_FEEDBACK.md)：超過時の延長・計画見直し、延長時点から予測に反映、締切遅延率。
+
+## M18 日常導線の整理
+[UI_M18_DAILY_NAV.md](UI_M18_DAILY_NAV.md)。次工程の学期・考査とGoogle書込方針は [M19_M20_PLAN.md](M19_M20_PLAN.md)。
