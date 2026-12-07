@@ -109,6 +109,11 @@ internal sealed partial class DeskWindow
         var a=SchoolData.ParseDate(data.YearFrom);var b=SchoolData.ParseDate(data.YearTo);var now=DateTime.Now;
         var rows=LedgerRows(a,b,data.Bells.Select(x=>x.Number).Order().ToArray(),now);var counts=LessonEngine.Count(data,a,b,now);
         if(rows.Sum(r=>r.Confirmed)!=counts.Sum(c=>c.Confirmed)||rows.Sum(r=>r.Estimated)!=counts.Sum(c=>c.Estimated)||rows.Sum(r=>r.Remaining)!=counts.Sum(c=>c.Remaining))throw new Exception("ledger total mismatch");
+        foreach(var count in counts)
+        {
+            var selected=LedgerRows(a,b,data.Bells.Select(x=>x.Number).Order().ToArray(),now,count.GroupId);
+            if(selected.Sum(r=>r.Confirmed)!=count.Confirmed||selected.Sum(r=>r.Estimated)!=count.Estimated||selected.Sum(r=>r.Remaining)!=count.Remaining||selected.Any(r=>r.Cells.All(c=>c=="")))throw new Exception("filtered ledger total mismatch");
+        }
         RenderWidget();UpdateLayout();
         int FindHeading(string title)=>body.Children.Cast<UIElement>().ToList().FindIndex(x=>x is DockPanel p&&p.Children.OfType<TextBlock>().Any(t=>t.Text.StartsWith(title,StringComparison.Ordinal)));
         if(!(FindHeading("予定 · ")>=0&&FindHeading("予定 · ")<FindHeading("タスク")&&FindHeading("タスク")<FindHeading("時間割")))throw new Exception("widget order");

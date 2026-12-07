@@ -14,3 +14,5 @@ First CI #47941978974 passed core 429 cases each, management render and new nav 
 
 ## R2 candidate (same v0.1.31, unpublished)
 Dedicated lesson-days ledger and reports export; no duplicate ledger under reports. Shared session date range and explicit teaching-group filter across counts, ledger and export. Selecting a counts row and navigating passes that group; attendance receives group and valid date range. Filtered ledger preserves actual dates and period positions; other groups are blank and not editable from filtered cells. No change to calculation or data formats. Default all groups, clear filter using dropdown. Legacy separate ledger dialog remains for old internal use. R1 CI 47942365645 all five successful. R2 requires new UI regression, physical acceptance still open.
+
+R2 regression: counts row selection and range passed through actual buttons to ledger and export; clearing group in export reflects in ledger. Filtered ledger totals compared against each teaching-group count. Attendance range passed into existing local dialog, physical operation still needs acceptance.

@@ -425,7 +425,7 @@ internal sealed partial class DeskWindow
             modal(()=>OpenAttendance(groupId:id,rangeFrom:countFrom,rangeTo:countTo));
         });
         Add(actions,details,output,attendance);Add(top,bar,summary,actions);DockPanel.SetDock(top,Dock.Top);Add(root,top,grid);
-        grid.SelectionChanged+=(_,_)=>attendance.IsEnabled=grid.SelectedItem is CountEntry||ValidLessonGroup()!="";
+        grid.SelectionChanged+=(_,_)=>{if(grid.SelectedItem is CountEntry item)lessonGroupFilter=item.Id;attendance.IsEnabled=valid&&(grid.SelectedItem is CountEntry||ValidLessonGroup()!="");};
         grid.MouseDoubleClick+=(_,_)=>Go("lesson-days",true);
         filter.SelectionChanged+=(_,_)=>{Count();attendance.IsEnabled=valid&&ValidLessonGroup()!="";};Count();attendance.IsEnabled=valid&&ValidLessonGroup()!="";
         return root;

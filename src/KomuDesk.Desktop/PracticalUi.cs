@@ -79,7 +79,19 @@ internal sealed partial class DeskWindow
         if(Walk(this).OfType<Button>().Count(b=>b.MinHeight>=138&&b.Content is StackPanel)<42)throw new InvalidOperationException("large month");
         Click("新しい予定");Find<TextBox>("予定名").Text="架空の並行入力";var draft=calendarDraft;Click("次へ");if(!ReferenceEquals(draft,calendarDraft)||Find<TextBox>("予定名").Text!="架空の並行入力")throw new InvalidOperationException("draft lost while navigating");Click("閲覧中の日付を使う");Click("保存");if(calendarDraft!=null||!data.Events.Any(e=>e.Title=="架空の並行入力"&&e.Date==SchoolData.Iso(agendaDate)))throw new InvalidOperationException("inline event save");
         Click("新しいタスク");Find<TextBox>("タスク名").Text="架空タスク";Click("保存");if(calendarDraft!=null||!data.Tasks.Any(t=>t.Title=="架空タスク"))throw new InvalidOperationException("inline task save");
-        Click("授業管理");Click("帳票");Find<Button>("Excelに保存");Click("授業日・進度");Find<Button>("授業詳細");
+        Click("授業管理");Click("授業数");
+        var rangeStart=SchoolData.ParseDate(data.YearFrom);var rangeEnd=rangeStart.AddDays(60);
+        var pickers=Walk(this).OfType<DatePicker>().ToArray();
+        pickers[0].SelectedDate=rangeStart;pickers[1].SelectedDate=rangeEnd;Click("集計");
+        var countsGrid=Walk(this).OfType<DataGrid>().Single();
+        var chosen=countsGrid.Items.OfType<CountEntry>().First();countsGrid.SelectedItem=chosen;UpdateLayout();
+        Click("授業日を確認");
+        if(managementPage!="lesson-days"||countFrom!=rangeStart||countTo!=rangeEnd||(string?)Find<ComboBox>("授業日対象授業").SelectedValue!=chosen.Id)throw new InvalidOperationException("lesson workspace context");
+        Find<Button>("授業詳細");Click("帳票へ");
+        if(managementPage!="reports"||countFrom!=rangeStart||countTo!=rangeEnd||(string?)Find<ComboBox>("帳票対象授業").SelectedValue!=chosen.Id)throw new InvalidOperationException("report workspace context");
+        Find<Button>("Excelに保存");
+        Find<ComboBox>("帳票対象授業").SelectedValue="";UpdateLayout();
+        Click("授業日・進度");if((string?)Find<ComboBox>("授業日対象授業").SelectedValue!="")throw new InvalidOperationException("clear shared group filter");
         Click("カレンダー");Click("新しい予定");UpdateLayout();
     }
 }
