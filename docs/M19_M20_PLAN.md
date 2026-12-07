@@ -12,3 +12,12 @@ User approved direction to revise read-only rule on 2026-12-07. AGENTS permits o
 - https://developers.google.com/workspace/calendar/api/guides/version-resources — retrieve event etag and If-Match; 412 conflict requires reload and explicit user review, never overwrite blindly.
 - https://developers.google.com/workspace/calendar/api/v3/reference/events/patch — patch only user-edited allowed event fields; preserve unrelated properties. For initial release, normal single events owned by user, no attendees/recurrence/deletion/bulk; do not silently suppress notifications or change event ownership.
 - https://developers.google.com/workspace/calendar/api/v3/reference/events — use event ID/calendar ID and validated htmlLink for browser fallback; never parse a display title as a remote identifier.
+
+## M22 名列取り込みとの共通設定
+学年・組の安定ID、名称/別名、学年ごとの組規則、登録不足の同画面解消を [ROSTER_IMPORT_M22.md](ROSTER_IMPORT_M22.md) と共用する。M19では基本設定画面の責務を確定し、個人名列解析・暗号化書込みはM22に分離。Google連携への個人情報送信禁止は維持。
+
+### M19/M22共通マスタ追補（2026-12-08）
+既存IDを保全し、管理用学年番号（既定1〜6）・組番号（学年内1〜n）と表示名/別名を分ける。全学年共通の組設定を既定とし、例外学年のみ個別設定。共通変更の差分確認・参照済みクラスのID保持をM22と共用。M20通信に名列を渡さない専用DTO境界と模擬通信カナリア検査を公開条件とする。詳しくは ROSTER_IMPORT_M22.md §§10–12。
+
+## 統合設計への接続
+共通マスタ・学期境界の状態と優先順位・考査割当・Google変更からの再承認・検証順序は [SCHOOL_WORKFLOW_DESIGN.md](SCHOOL_WORKFLOW_DESIGN.md) §§2–7 を参照。詳細な安全条件は本書とAGENTSを保持。現行LessonEngineとAttendance.Columnsの既存キー/実績保全が必須。
