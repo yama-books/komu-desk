@@ -4,10 +4,10 @@ using System.Text;
 namespace KomuDesk.Core;
 
 // Personal data stays in these ephemeral objects. No SchoolData persistence or network access.
-public sealed record RosterCell(int Row,int Column,string Value,bool Formula=false,bool Invalid=false);
+public sealed record RosterCell(int Row,int Column,string Value,bool Formula=false,bool Invalid=false,string? RawValue=null);
 public sealed record RosterSheet(string Name,RosterCell[] Cells,bool Hidden=false,int[]? HiddenRows=null,int[]? HiddenColumns=null,string[]? Merges=null);
 public sealed record RosterRegion(int Header,int FirstRow,int LastRow,int FirstColumn,int LastColumn,Dictionary<string,int> Roles);
-public sealed record RosterRowCandidate(string Sheet,int Row,int FirstColumn,int LastColumn,string GradeId,string ClassId,int? Number,string Name,string Reading,string StudentCode,string Status,string Reason,RosterCell[] Raw);
+public sealed record RosterRowCandidate(string Sheet,int Row,int FirstColumn,int LastColumn,string GradeId,string ClassId,int? Number,string Name,string Reading,string StudentCode,string Status,string Reason,RosterCell[] Raw,string SurnameKana="",string GivenKana="",Dictionary<string,string>? Extra=null);
 public sealed record RosterAnalysis(RosterRegion[] Regions,RosterRowCandidate[] Rows);
 
 public static class GenericRoster
@@ -29,6 +29,8 @@ public static class GenericRoster
     {
         int n=0;foreach(char c in letters){Need(c is >= 'A' and <= 'Z',"列番号が不正です。");n=checked(n*26+c-'A'+1);}Need(n is >=1 and <=MaxCols,"列番号が範囲外です。");return n;
     }
+    public static Encoding Cp932(){Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);return Encoding.GetEncoding(932,EncoderFallback.ExceptionFallback,DecoderFallback.ExceptionFallback);}
+    public static string[] Roles=>Aliases.Values.Distinct().Order().ToArray();
     public static RosterSheet[] ReadFile(string path,Encoding? csvEncoding=null)
     {
         string ext=Path.GetExtension(path).ToLowerInvariant();
@@ -37,7 +39,7 @@ public static class GenericRoster
             using var wb=new LegacyWorkbook(path);var result=new List<RosterSheet>();int total=0;
             foreach(var sheet in wb.SheetNames)
             {
-                var cells=wb.Rows(sheet).SelectMany(r=>r.Value.Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing))).ToArray();
+                var cells=wb.Rows(sheet).SelectMany(r=>r.Value.Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),c.Value.Display??c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing,c.Value.Display==null?null:c.Value.Value))).ToArray();
                 total+=cells.Length;Need(total<=MaxCells,"名列セル数が上限を超えています。");var visibility=wb.SheetVisibility(sheet);result.Add(new(sheet,cells,visibility.Hidden,visibility.HiddenRows,visibility.HiddenColumns,visibility.Merges));
             }
             return result.ToArray();
@@ -99,6 +101,7 @@ public static class GenericRoster
         }
         int maxRow=groups.LastOrDefault()?.Key??0;
         var result=new List<RosterRegion>();
+        Need(headers.Count<=1000,"見出し候補が多すぎます。領域を指定してください。");
         foreach(var h in headers)
         {
             int next=headers.Where(n=>n.Row>h.Row&&n.First<=h.Last&&n.Last>=h.First).Select(n=>n.Row).DefaultIfEmpty(maxRow+1).Min();
@@ -108,7 +111,7 @@ public static class GenericRoster
     }
     public static RosterRowCandidate[] MarkCrossSheetDuplicates(IEnumerable<RosterRowCandidate> rows)
     {
-        var values=rows.ToArray();var duplicate=values.Where(x=>x.Status=="candidate").GroupBy(x=>(x.ClassId,x.Number)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
+        var values=rows.ToArray();var duplicate=values.Where(x=>x.ClassId!=""&&x.Number.HasValue&&x.Status is "candidate" or "review").GroupBy(x=>(x.ClassId,x.Number)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
         return values.Select(x=>x.Status=="candidate"&&duplicate.Contains((x.ClassId,x.Number))?x with{Status="review",Reason="シート間の出席番号重複"}:x).ToArray();
     }
     private static void ValidateCells(RosterSheet sheet)
@@ -126,6 +129,7 @@ public static class GenericRoster
         {
             Need(region.Header>=0&&region.FirstRow>region.Header&&region.LastRow>=region.FirstRow&&region.LastRow<=MaxRows&&region.FirstColumn>=1&&region.LastColumn>=region.FirstColumn&&region.LastColumn<=MaxCols,"領域範囲を確認してください。");
             Need(region.Roles.Values.Distinct().Count()==region.Roles.Count&&region.Roles.Values.All(c=>c>=region.FirstColumn&&c<=region.LastColumn),"列の対応が重複または領域外です。");
+            Need(region.Roles.Keys.All(k=>Roles.Contains(k)||k.StartsWith("extra:",StringComparison.Ordinal)&&k.Length is >6 and <=106),"列役割を確認してください。");
             Need(HasName(region.Roles)&&region.Roles.ContainsKey("number"),"氏名・出席番号列を指定してください。");
             foreach(var pair in rows.Where(x=>x.Key>=region.Header&&x.Key<=region.LastRow).OrderBy(x=>x.Key))
             {
@@ -136,7 +140,8 @@ public static class GenericRoster
                 if(pair.Key==region.Header){output.Add(new(sheet.Name,pair.Key,region.FirstColumn,region.LastColumn,"","",null,"","","","header","見出し",cells));continue;}
                 string V(string role)=>region.Roles.TryGetValue(role,out var n)?cells.FirstOrDefault(c=>c.Column==n)?.Value??"":"";
                 string name=V("name");if(name=="")name=string.Join(" ",new[]{V("surname"),V("given")}.Where(s=>s!=""));
-                string reading=V("reading");if(reading=="")reading=V("surname-kana")+V("given-kana");
+                string surnameKana=V("surname-kana"),givenKana=V("given-kana");string reading=V("reading");if(reading=="")reading=surnameKana+givenKana;
+                var extra=region.Roles.Keys.Where(k=>k.StartsWith("extra:",StringComparison.Ordinal)).ToDictionary(k=>k[6..],k=>V(k));
                 string code=V("student-code");string grade="",cls="";
                 bool numberOk=int.TryParse(Norm(V("number")),NumberStyles.None,CultureInfo.InvariantCulture,out int number)&&number is >=1 and <=9999;
                 string reason="",status="candidate";
@@ -156,7 +161,7 @@ public static class GenericRoster
                         if(!school.Classes.Any(x=>x.Id==cls&&x.GradeId==grade)){status="review";reason="組："+c.Status;}
                     }
                 }
-                output.Add(new(sheet.Name,pair.Key,region.FirstColumn,region.LastColumn,grade,cls,numberOk?number:null,name,reading,code,status,reason,cells));
+                output.Add(new(sheet.Name,pair.Key,region.FirstColumn,region.LastColumn,grade,cls,numberOk?number:null,name,reading,code,status,reason,cells,surnameKana,givenKana,extra));
             }
         }
         foreach(var pair in rows.OrderBy(x=>x.Key))

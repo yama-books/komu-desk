@@ -16,6 +16,7 @@ public sealed class LegacyWorkbook : IDisposable
     private readonly List<string> shared = new();
     private readonly HashSet<string> hiddenSheets = new(StringComparer.Ordinal);
     private readonly bool date1904;
+    private readonly List<int> zeroWidths=new();
     private static readonly XNamespace M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     public LegacyWorkbook(string path)
@@ -41,6 +42,16 @@ public sealed class LegacyWorkbook : IDisposable
                 sheets.Add(name,resolved);
                 if((string?)s.Attribute("state") is "hidden" or "veryHidden")hiddenSheets.Add(name);
             }
+            if(archive.GetEntry("xl/styles.xml")!=null)
+            {
+                var styles=Read("xl/styles.xml");
+                var formats=styles.Descendants(M+"numFmt").ToDictionary(x=>(int)x.Attribute("numFmtId")!,x=>(string?)x.Attribute("formatCode")??"");
+                foreach(var xf in styles.Root?.Element(M+"cellXfs")?.Elements(M+"xf")??Enumerable.Empty<XElement>())
+                {
+                    int id=(int?)xf.Attribute("numFmtId")??0;string format=formats.GetValueOrDefault(id,"");
+                    zeroWidths.Add(format.Length is >=1 and <=80&&format.All(c=>c=='0')?format.Length:0);
+                }
+            }
             if(archive.GetEntry("xl/sharedStrings.xml")!=null) foreach(var s in Read("xl/sharedStrings.xml").Root!.Elements(M+"si")) shared.Add(TextOf(s));
         }
         catch { file.Dispose(); throw; }
@@ -55,7 +66,7 @@ public sealed class LegacyWorkbook : IDisposable
         return XDocument.Load(xml);
     }
     private static string TextOf(XElement x) => string.Concat(x.Elements().Where(e=>e.Name==M+"t"||e.Name==M+"r").Select(e=>e.Name==M+"t"?e.Value:string.Concat(e.Elements(M+"t").Select(t=>t.Value))));
-    public sealed record Cell(string Value, bool HasFormula, bool CacheMissing, bool Error);
+    public sealed record Cell(string Value, bool HasFormula, bool CacheMissing, bool Error,string? Display=null);
     public sealed record Visibility(bool Hidden,int[] HiddenRows,int[] HiddenColumns,string[] Merges);
     public Visibility SheetVisibility(string sheet)
     {
@@ -84,6 +95,7 @@ public sealed class LegacyWorkbook : IDisposable
                 var match=Regex.Match(address,@"^([A-Z]{1,3})([0-9]{1,6})$");
                 if(!match.Success) throw new InvalidDataException("セル位置が不正です。");
                 string col=match.Groups[1].Value;
+                if(int.Parse(match.Groups[2].Value,CultureInfo.InvariantCulture)!=number)throw new InvalidDataException("セル行番号が一致しません。");
                 string type=(string?)c.Attribute("t")??"";
                 var v=c.Element(M+"v"); bool formula=c.Element(M+"f")!=null;
                 string text=v?.Value??"";
@@ -93,7 +105,11 @@ public sealed class LegacyWorkbook : IDisposable
                     text=shared[si];
                 }
                 if(type=="inlineStr"&&c.Element(M+"is") is XElement inline)text=TextOf(inline);
-                cells.Add(col,new Cell(text,formula,formula&&(v==null||v.Value==""),type=="e"));
+                string? display=null;
+                if((type==""||type=="n")&&int.TryParse((string?)c.Attribute("s"),out int style)&&style>=0&&style<zeroWidths.Count&&zeroWidths[style]>0&&
+                    decimal.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out decimal value)&&value>=0&&decimal.Truncate(value)==value)
+                    display=value.ToString(new string('0',zeroWidths[style]),CultureInfo.InvariantCulture);
+                cells.Add(col,new Cell(text,formula,formula&&(v==null||v.Value==""),type=="e",display));
             }
             if(cells.Count>0)result.Add(number,cells);
         }

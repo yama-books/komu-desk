@@ -3,3 +3,6 @@ Based on S1 0983632. First slice: local-only xlsx using existing LegacyWorkbook,
 
 ## S2b initial preview UI
 Basic settings and roster list open the read-only preview; local file/TSV, all-sheet aggregate, selected sheet and fallback class/grade, single manual region/role mapping, raw row cells, classification and cross-sheet duplicates. Hidden sheets/rows/columns are visible and blocked as review; merge ranges are indicated but not expanded. Original filenames are not saved. This is not a commit-to-vault workflow. Additional columns are retained in memory, not automatically adopted. Remaining: richer multi-region editor, row adoption/hold, CP932 and style/display values, synthetic workbook visibility/merge tests, S3 encrypted persistence/communication audit. No external dependencies.
+
+## S2c interactive column and format support
+Multiple manually selected regions with column dropdowns, explicit named extra columns, raw/display value distinction for simple Excel zero-padding number formats, CP932 selector. Complex styles, merged context and transposition are not inferred. Additional values remain ephemeral until S3. Cross-sheet duplicate analysis considers already-review rows with resolved seats. Latest CI pending.
