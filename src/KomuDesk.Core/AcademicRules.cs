@@ -20,7 +20,7 @@ public static class AcademicRules
         new("期末考査開始","final-start"), new("期末考査終了","final-end"),
         new("中間考査開始","mid-start"), new("中間考査終了","mid-end")
     };
-    private static string Norm(string s) => string.Concat(s.Normalize(NormalizationForm.FormKC).Where(c=>!char.IsWhiteSpace(c)));
+    public static string NormalizeTitle(string s) => string.Concat(s.Normalize(NormalizationForm.FormKC).Where(c=>!char.IsWhiteSpace(c)));
     private static void Need(bool ok,string message) { if(!ok) throw new InvalidDataException(message); }
     private static bool Known(string k) => DefaultTitles.Any(t=>t.Kind==k);
     public static AcademicCandidate[] Candidates(SchoolData data, IEnumerable<AcademicEvent> events,
@@ -28,15 +28,31 @@ public static class AcademicRules
     {
         var from=SchoolData.ParseDate(data.YearFrom);var to=SchoolData.ParseDate(data.YearTo);
         var names=(rules??DefaultTitles).ToArray();
-        Need(names.All(r=>Norm(r.Title)!=""&&Known(r.Kind)), "行事名規則を確認してください。");
-        Need(names.Select(r=>Norm(r.Title)).Distinct().Count()==names.Length,"行事名規則が重複しています。");
-        var map=names.ToDictionary(r=>Norm(r.Title),r=>r.Kind,StringComparer.Ordinal);
+        Need(names.All(r=>NormalizeTitle(r.Title)!=""&&Known(r.Kind)), "行事名規則を確認してください。");
+        Need(names.Select(r=>NormalizeTitle(r.Title)).Distinct().Count()==names.Length,"行事名規則が重複しています。");
+        var map=names.ToDictionary(r=>NormalizeTitle(r.Title),r=>r.Kind,StringComparer.Ordinal);
         return events.Where(e=>e.Source=="local"||e.Source=="google"&&selectedGoogle.Contains(e.SourceId))
-            .Where(e=>!string.IsNullOrWhiteSpace(e.EventId)&&map.ContainsKey(Norm(e.Title)))
+            .Where(e=>!string.IsNullOrWhiteSpace(e.EventId)&&map.ContainsKey(NormalizeTitle(e.Title)))
             .Where(e=>{var date=SchoolData.ParseDate(e.Date);return date>=from&&date<=to;})
-            .GroupBy(e=>(e.Date,Kind:map[Norm(e.Title)]))
+            .GroupBy(e=>(e.Date,Kind:map[NormalizeTitle(e.Title)]))
             .OrderBy(g=>g.Key.Date,StringComparer.Ordinal).ThenBy(g=>g.Key.Kind,StringComparer.Ordinal)
             .Select(g=>new AcademicCandidate(g.Key.Date,g.Key.Kind,g.Distinct().ToArray())).ToArray();
+    }
+    public static string EventDate(string start,string end,bool allDay,string kind,TimeZoneInfo zone)
+    {
+        bool ending=kind is "final-end" or "mid-end";
+        DateTime first,last;
+        if(allDay){first=SchoolData.ParseDate(start);last=SchoolData.ParseDate(end).AddDays(-1);}
+        else
+        {
+            var a=DateTimeOffset.Parse(start,System.Globalization.CultureInfo.InvariantCulture);
+            var z=DateTimeOffset.Parse(end,System.Globalization.CultureInfo.InvariantCulture);
+            Need(z>a,"予定の開始・終了が不正です。");
+            first=TimeZoneInfo.ConvertTime(a,zone).Date;
+            last=TimeZoneInfo.ConvertTime(z.AddTicks(-1),zone).Date;
+        }
+        Need(last>=first,"予定の期間が不正です。");
+        return SchoolData.Iso(ending?last:first);
     }
     public static AcademicBoundary Confirm(AcademicCandidate candidate) =>
         new(candidate.Date,candidate.Kind,candidate.Sources.ToArray());

@@ -112,7 +112,7 @@ public static class SchoolSetup
         if(!CanChangeClosed(d,date))return false;
         string iso=SchoolData.Iso(date);var existing=d.Days.SingleOrDefault(x=>x.Date==iso);
         if(existing==null){if(closed)d.Days.Add(new DayChange{Date=iso,Closed=true});}
-        else {existing.Closed=closed;if(!closed&&existing.Weekday==null&&existing.MaxPeriod==null&&existing.ProfileId==""&&!existing.UseNormalBells&&existing.Reason=="")d.Days.Remove(existing);}
+        else {existing.Closed=closed;if(closed)existing.ForceNormalLessons=false;if(!closed&&!existing.ForceNormalLessons&&existing.Weekday==null&&existing.MaxPeriod==null&&existing.ProfileId==""&&!existing.UseNormalBells&&existing.Reason=="")d.Days.Remove(existing);}
         return true;
     }
     public static BellProfile? ProfileFor(SchoolData d,DayChange? day,DateTime? date=null)

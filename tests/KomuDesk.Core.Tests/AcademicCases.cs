@@ -42,6 +42,9 @@ internal static class AcademicCases
         Reject(()=>AcademicRules.Preview(d,new[]{t1 with{Midterms=new[]{W("m1","2026-05-20","2026-05-22",false),W("m2","2026-05-21","2026-05-23",false)}},t2,t3}),"academic overlapping exams refused");
         Reject(()=>AcademicRules.Preview(d,new[]{t1 with{Final=W("f1","2027-01-08","2027-01-09")},t2 with{Start=null,Final=null},t3}),"academic nonadjacent term conflict");
         Reject(()=>AcademicRules.Preview(d,new[]{t1 with{Final=W("f1","2026-04-07","2026-04-07"),Midterms=Array.Empty<AcademicExamWindow>()}}),"academic same day start and stop refused");
+        Check(AcademicRules.EventDate("2026-07-01","2026-07-05",true,"final-end",TimeZoneInfo.Utc)=="2026-07-04","academic exclusive all-day end");
+        var japan=TimeZoneInfo.CreateCustomTimeZone("JST-test",TimeSpan.FromHours(9),"JST","JST");
+        Check(AcademicRules.EventDate("2026-04-06T23:00:00Z","2026-04-07T01:00:00Z",false,"first-start",japan)=="2026-04-07","academic timed event school date");
         Check(System.Text.Json.JsonSerializer.Serialize(d)==snapshot,"academic preview no school data mutation");
         return passed;
     }

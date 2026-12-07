@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -76,15 +77,38 @@ internal sealed partial class DeskWindow
         string Fingerprint()=>JsonSerializer.Serialize(new{terms,windows,exams,resume=resume.IsChecked});
         string initial=Fingerprint(),reviewed="";
         var finish=ProtectDraft(w,()=>{End();return initial!=Fingerprint();});
-        var candidates=AcademicRules.Candidates(source,source.Events.Select(e=>new AcademicEvent("local","local",e.Id,e.Date+"|"+e.Time,e.Date,e.Title)),new HashSet<string>());
-        var candidateText=Text(candidates.Length==0?"ローカル予定に一致する候補がありません。手動で指定できます。":string.Join("\n",candidates.Select(c=>c.Date+"  "+c.Sources[0].Title)),12,false,Muted);
-        candidateText.TextWrapping=TextWrapping.Wrap;
-        root.Children.Add(new Expander{Header="ローカル年間予定の候補（"+candidates.Length+"件）",Content=candidateText,IsExpanded=true});
+        var cached=googleState?.Snapshot;var selectedGoogle=googleState?.Session.SelectedIds.ToHashSet()??new HashSet<string>();
+        var useGoogle=new CheckBox{Content="選択済みGoogleカレンダーの保存済み予定も候補に含める",IsEnabled=cached!=null&&selectedGoogle.Count>0,IsChecked=false};
+        var candidateText=Text("",12,false,Muted);candidateText.TextWrapping=TextWrapping.Wrap;
+        var candidates=Array.Empty<AcademicCandidate>();
+        void RefreshCandidates()
+        {
+            var events=source.Events.Select(e=>new AcademicEvent("local","local",e.Id,e.Date+"|"+e.Time,e.Date,e.Title)).ToList();
+            if(useGoogle.IsChecked==true&&cached!=null)
+            {
+                foreach(var e in cached.Events.Where(e=>selectedGoogle.Contains(e.CalendarId)))
+                {
+                    var rule=AcademicRules.DefaultTitles.SingleOrDefault(r=>AcademicRules.NormalizeTitle(r.Title)==AcademicRules.NormalizeTitle(e.Title));
+                    if(rule==null)continue;
+                    string date=AcademicRules.EventDate(e.Start,e.End,e.AllDay,rule.Kind,TimeZoneInfo.Local);
+                    if(string.CompareOrdinal(date,cached.From)<0||string.CompareOrdinal(date,cached.To)>0)continue;
+                    events.Add(new("google",e.CalendarId,e.Id,e.Start+"|"+e.End+"|"+e.Title,date,e.Title));
+                }
+            }
+            candidates=AcademicRules.Candidates(source,events,selectedGoogle);
+            candidateText.Text=(cached==null?"Google予定：未取得":$"Google保存済み範囲 {cached.From} ～ {cached.To} / {cached.LastSuccessUtc.ToLocalTime():yyyy-MM-dd HH:mm} / PC時刻帯 {TimeZoneInfo.Local.DisplayName}")
+              +"\n"+(candidates.Length==0?"一致する候補がありません。手動設定できます。":string.Join("\n",candidates.Select(c=>c.Date+"  "+c.Sources[0].Title+" ["+string.Join(" / ",c.Sources.Select(s=>s.Source).Distinct())+"]")))
+              +"\n同期範囲外・未取得を行事なしと判断しません。保存済み境界は自動変更されません。";
+            reviewed="";
+        }
+        useGoogle.Click+=(_,_)=>{try{RefreshCandidates();}catch(Exception){candidateText.Text="保存済み予定を判定できません。Googleを含めずに再確認してください。";candidates=Array.Empty<AcademicCandidate>();reviewed="";}};
+        RefreshCandidates();root.Children.Add(useGoogle);
+        root.Children.Add(new Expander{Header="年間予定の境界候補",Content=candidateText,IsExpanded=true});
         void FillCandidates()
         {
             if(!End())return;
             var first=candidates.Where(c=>c.Kind=="first-start").ToArray();
-            var starts=candidates.Where(c=>c.Kind=="term-start").ToArray();
+            var starts=candidates.Where(c=>c.Kind=="term-start"&&first.Length==1&&string.CompareOrdinal(c.Date,first[0].Date)>0).ToArray();
             var finalStarts=candidates.Where(c=>c.Kind=="final-start").ToArray();
             var finalEnds=candidates.Where(c=>c.Kind=="final-end").ToArray();
             if(first.Length!=1||starts.Length!=terms.Count-1||finalStarts.Length!=terms.Count||finalEnds.Length!=terms.Count||
