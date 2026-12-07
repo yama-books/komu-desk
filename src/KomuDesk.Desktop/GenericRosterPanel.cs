@@ -9,25 +9,36 @@ namespace KomuDesk.Desktop;
 internal sealed partial class DeskWindow
 {
     private sealed record GenericSheetOption(int Index,string Label);
-    private sealed record GenericDisplay(RosterRowCandidate Candidate,string Position,string Grade,string Class,string Number,string Name,string Status,string Reason);
+    private sealed record GenericDisplay(RosterRowCandidate Candidate,string Position,string Grade,string Class,string Number,string Name,string Status,string Reason,string Decision);
     private void GenericRosterPreview()=>GenericRosterPreview(null);
+    private bool privateRosterOpen;
     private void GenericRosterPreview(Window? owner)
     {
+        if(updateBusy){MessageBox.Show(owner??management??this,"更新処理中です。終了後に名列を開いてください。");return;}
+        bool previous=privateRosterOpen;privateRosterOpen=true;
+        try{GenericRosterPreviewCore(owner);}catch{MessageBox.Show(owner??management??this,"名列を開けません。既存ファイルは上書きしていません。");}finally{privateRosterOpen=previous;}
+    }
+    private void GenericRosterPreviewCore(Window? owner)
+    {
         var w=Dialog("汎用名列取り込み・解析プレビュー",1180,820);if(owner!=null)w.Owner=owner;
-        var source=data.Clone();
+        var source=data.Clone();var sourceGeneration=System.Text.Json.JsonSerializer.Serialize(source);
+        var existing=ReadRoster();var rosterGeneration=System.Text.Json.JsonSerializer.Serialize(existing);
+        var decisions=new Dictionary<(string,int,int,int),string>();RosterRowCandidate[] analyzed=Array.Empty<RosterRowCandidate>();
+        (string,int,int,int) Key(RosterRowCandidate r)=>(r.Sheet,r.Row,r.FirstColumn,r.LastColumn);
+        string Decision(RosterRowCandidate r)=>decisions.GetValueOrDefault(Key(r),r.Status=="candidate"?"adopt":r.Status is "header" or "blank"?"exclude":"unresolved");
         RosterSheet[] sheets=Array.Empty<RosterSheet>();
         var choices=new Dictionary<int,(string Grade,string Class)>();
         var encoding=new ComboBox{ItemsSource=new[]{"UTF-8 / BOM","CP932 (Shift_JIS)"},SelectedIndex=0,MinWidth=130};
         var regions=new Dictionary<int,RosterRegion[]>();
         var root=new DockPanel{Margin=new Thickness(12)};
         var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
-        Add(top,Text("汎用名列取り込み",22,true),Text("この画面は解析・確認専用です。ファイルを変更せず、名列を保存・送信しません。実データは校内規則に従って扱ってください。",12,false,Muted));
+        Add(top,Text("汎用名列取り込み",22,true),Text("原本は変更しません。確定した名列だけをこのPCで暗号化保存します。外部送信は行いません。実データは校内規則に従って扱ってください。",12,false,Muted));
         var status=Text("Excel・CSV・TSVを選択してください。",12,false,Muted);status.TextWrapping=TextWrapping.Wrap;
         var sheet=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Index",MinWidth=200};
         var grade=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=140,ItemsSource=new[]{new Choice("","学年の補完なし")}.Concat(source.Grades.Select(g=>new Choice(g.Id,g.Name))).ToArray(),SelectedIndex=0};
         var cls=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=140};
-        var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Single;
-        foreach(var item in new[]{("元位置","Position"),("学年","Grade"),("組","Class"),("番","Number"),("氏名","Name"),("判定","Status"),("理由","Reason")})grid.Columns.Add(Col(item.Item1,item.Item2));
+        var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Extended;
+        foreach(var item in new[]{("元位置","Position"),("学年","Grade"),("組","Class"),("番","Number"),("氏名","Name"),("判定","Status"),("理由","Reason"),("採否","Decision")})grid.Columns.Add(Col(item.Item1,item.Item2));
         var detail=Text("",12,false,Muted);detail.TextWrapping=TextWrapping.Wrap;
         grid.SelectionChanged+=(_,_)=>{detail.Text=grid.SelectedItem is GenericDisplay row?string.Join(" / ",row.Candidate.Raw.Select(c=>LessonReports.ExcelColumn(c.Column)+": "+c.Value+(c.RawValue==null?"":" [生値 "+c.RawValue+"]"))):"";};
         var bottom=new StackPanel();DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);Add(bottom,Text("選択行の元セル（追加欄を含む）",13,true),new ScrollViewer{Content=detail,MaxHeight=100,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},Btn("閉じる",w.Close));
@@ -40,8 +51,10 @@ internal sealed partial class DeskWindow
             cls.SelectedValue=c;if(cls.SelectedIndex<0)cls.SelectedIndex=0;
         }
         string Japanese(string s)=>s switch{"candidate"=>"採用候補","review"=>"要確認","outside"=>"領域外","blank"=>"空欄","header"=>"見出し",_=>s};
-        void Analyze()
+        string DecisionLabel(string s)=>s switch{"adopt"=>"採用","hold"=>"保留","exclude"=>"除外",_=>"未決定"};
+        void Analyze(bool reset=true)
         {
+            if(reset){decisions.Clear();analyzed=Array.Empty<RosterRowCandidate>();}
             try
             {
                 if(Current()<0)return;
@@ -52,13 +65,14 @@ internal sealed partial class DeskWindow
                     var result=GenericRoster.Analyze(source,sheets[i],regions.GetValueOrDefault(i),fallback.Grade,fallback.Class);
                     rows.AddRange(result.Rows);count+=result.Regions.Length;
                 }
-                var all=GenericRoster.MarkCrossSheetDuplicates(rows);var selected=sheets[Current()];
-                grid.ItemsSource=all.Where(r=>r.Sheet==selected.Name).Select(r=>new GenericDisplay(r,$"{r.Row}行 {LessonReports.ExcelColumn(r.FirstColumn)}:{LessonReports.ExcelColumn(r.LastColumn)}",source.Grades.Find(g=>g.Id==r.GradeId)?.Name??"",source.Classes.Find(c=>c.Id==r.ClassId)?.Name??"",r.Number?.ToString()??"",r.Name,Japanese(r.Status),r.Reason)).ToArray();
+                var all=GenericRoster.MarkCrossSheetDuplicates(rows);analyzed=all;var selected=sheets[Current()];
+                grid.ItemsSource=all.Where(r=>r.Sheet==selected.Name).Select(r=>new GenericDisplay(r,$"{r.Row}行 {LessonReports.ExcelColumn(r.FirstColumn)}:{LessonReports.ExcelColumn(r.LastColumn)}",source.Grades.Find(g=>g.Id==r.GradeId)?.Name??"",source.Classes.Find(c=>c.Id==r.ClassId)?.Name??"",r.Number?.ToString()??"",r.Name,Japanese(r.Status),r.Reason,DecisionLabel(Decision(r)))).ToArray();
                 status.Text=$"全{sheets.Length}シート / {count}領域 / 採用候補 {all.Count(x=>x.Status=="candidate")} / 要確認 {all.Count(x=>x.Status=="review")} / 領域外 {all.Count(x=>x.Status=="outside")} / 見出し・空欄 {all.Count(x=>x.Status is "header" or "blank")}";
+                status.Text+=" / 採用 "+all.Count(x=>Decision(x)=="adopt")+" / 保留 "+all.Count(x=>Decision(x)=="hold")+" / 未決定 "+all.Count(x=>Decision(x)=="unresolved");
                 if(selected.Hidden||selected.HiddenRows?.Length>0||selected.HiddenColumns?.Length>0)status.Text+=" / 非表示要素あり";
                 if(selected.Merges?.Length>0)status.Text+=" / 結合セルあり（値は自動補完しません）";
             }
-            catch{grid.ItemsSource=null;detail.Text="";status.Text="解析できません。範囲・列対応・ファイル形式を確認してください。";}
+            catch{analyzed=Array.Empty<RosterRowCandidate>();grid.ItemsSource=null;detail.Text="";status.Text="解析できません。範囲・列対応・ファイル形式を確認してください。";}
         }
         void Load(RosterSheet[] value)
         {
@@ -76,9 +90,9 @@ internal sealed partial class DeskWindow
         }
         var pasted=new TextBox{AcceptsReturn=true,AcceptsTab=true,Height=80,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         var pastePanel=new StackPanel();Add(pastePanel,Text("OSのクリップボード履歴や同期設定にもご注意ください。",12,false,Muted),pasted,Btn("貼り付け内容を解析",()=>{try{Load(new[]{GenericRoster.ReadDelimited(pasted.Text,'\t')});pasted.Clear();}catch{status.Text="貼り付け内容を解析できません。";}}));
-        var bar=new WrapPanel();Add(bar,Btn("Excel・CSV・TSVを選択",File),encoding,Text("シート"),sheet,Text("不足学年"),grade,Text("不足組"),cls,Btn("再解析",Analyze));
+        var bar=new WrapPanel();Add(bar,Btn("Excel・CSV・TSVを選択",File),encoding,Text("シート"),sheet,Text("不足学年"),grade,Text("不足組"),cls,Btn("再解析",()=>Analyze()));
         Add(top,bar,new Expander{Header="TSVを貼り付け",Content=pastePanel},status);
-        sheet.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;var fallback=choices.GetValueOrDefault(Current());grade.SelectedValue=fallback.Grade??"";ClassChoices(fallback.Grade??"",fallback.Class??"");setting=false;Analyze();};
+        sheet.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;var fallback=choices.GetValueOrDefault(Current());grade.SelectedValue=fallback.Grade??"";ClassChoices(fallback.Grade??"",fallback.Class??"");setting=false;Analyze(false);};
         grade.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;string g=grade.SelectedValue as string??"";ClassChoices(g);choices[Current()]=(g,"");setting=false;Analyze();};
         cls.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;choices[Current()]=(grade.SelectedValue as string??"",cls.SelectedValue as string??"");Analyze();};
         void EditRegions()
@@ -135,6 +149,35 @@ internal sealed partial class DeskWindow
             RefreshList(list.Count>0?0:-1);if(list.Count==0)BuildRoles(new());editor.Content=PageScroll(p);editor.ShowDialog();
         }
         var manualBar=new WrapPanel();Add(manualBar,Btn("領域・列を選択して調整",EditRegions),Btn("自動判別に戻す",()=>{if(Current()>=0){regions.Remove(Current());Analyze();}}));top.Children.Add(manualBar);
+        var dateStart=new DatePicker{SelectedDate=existing.Any(s=>s.Year==source.YearFrom)?DateTime.Today.Date:SchoolData.ParseDate(source.YearFrom)};
+        if(dateStart.SelectedDate<SchoolData.ParseDate(source.YearFrom))dateStart.SelectedDate=SchoolData.ParseDate(source.YearFrom);
+        if(dateStart.SelectedDate>SchoolData.ParseDate(source.YearTo))dateStart.SelectedDate=SchoolData.ParseDate(source.YearTo);
+        void Decide(string decision)
+        {
+            var selected=grid.SelectedItems.Cast<GenericDisplay>().Select(x=>x.Candidate).ToArray();
+            if(decision=="adopt"&&selected.Any(r=>r.Status!="candidate")){status.Text="要確認・領域外の行は列・所属を調整してから採用してください。";return;}
+            foreach(var r in selected.Where(r=>r.Status is not ("header" or "blank")))decisions[Key(r)]=decision;
+            Analyze(false);
+        }
+        var decisionBar=new WrapPanel();
+        Add(decisionBar,Btn("選択行を採用",()=>Decide("adopt")),Btn("選択行を保留",()=>Decide("hold")),Btn("選択行を除外",()=>Decide("exclude")),Btn("未決定行をすべて保留",()=>{foreach(var r in analyzed.Where(r=>Decision(r)=="unresolved"))decisions[Key(r)]="hold";Analyze(false);}));
+        Add(top,decisionBar);
+        void Apply()
+        {
+            try
+            {
+                if(analyzed.Length==0||dateStart.SelectedDate is not DateTime start)throw new InvalidDataException("解析と在籍開始日を確認してください。");
+                if(System.Text.Json.JsonSerializer.Serialize(data)!=sourceGeneration||System.Text.Json.JsonSerializer.Serialize(ReadRoster())!=rosterGeneration)throw new InvalidDataException("編集中に設定または名列が変更されました。画面を開き直してください。");
+                var plan=RosterCommit.Prepare(source,existing,analyzed.Select(r=>new RosterSelection(r,Decision(r))).ToArray(),SchoolData.Iso(start));
+                var summary=$"追加 {plan.Added}人 / 既存 {plan.Existing}人 / 保留 {plan.Held}行 / 除外 {plan.Excluded}行\n担当授業のある組 {plan.LinkedClasses}組 / 名列のみ {plan.UnlinkedClasses}組\n既存の名列・出欠は削除しません。保留行は保存されません。";
+                if(plan.Added==0){status.Text=summary;return;}
+                if(MessageBox.Show(w,summary+"\n暗号化して登録しますか？","名列確定",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                SaveRoster(plan.Students);w.Close();
+            }
+            catch(InvalidDataException ex){status.Text=ex.Message;}
+            catch{status.Text="登録に失敗しました。名列ファイルと設定を確認してください。";}
+        }
+        var saveBar=new WrapPanel();Add(saveBar,Text("在籍開始日"),dateStart,Btn("採用行を確認して登録",Apply));top.Children.Add(saveBar);
         w.Content=root;w.ShowDialog();grid.ItemsSource=null;sheets=Array.Empty<RosterSheet>();pasted.Clear();detail.Text="";
     }
 }

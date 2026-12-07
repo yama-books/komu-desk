@@ -212,7 +212,7 @@ internal sealed partial class DeskWindow
                 if(index<0&&cols.Length>0)index=cols.Length-1;
                 active=index;search.Clear();FindCandidates();RefreshRows();
                 if(active>=0)SelectDate(active);
-                status.Text=pupils.Length==0?"対象クラスに名列がありません。上部の「名列貼り付け」から登録してください。":"保存済みデータを表示しています。";
+                status.Text=pupils.Length==0?"対象クラスに名列がありません。上部の「名列取り込み」から登録してください。":"保存済みデータを表示しています。";
             }
             catch{status.Text="年度・期間または出欠データを確認してください。";}
             finally{refreshing=false;}
@@ -402,7 +402,7 @@ internal sealed partial class DeskWindow
         owner.Closing+=(_,e)=>{if(pendingKey!=null&&MessageBox.Show(owner,"未確定の入力を破棄して閉じますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)e.Cancel=true;};
         var previousButton=Btn("前の授業",()=>Move(-1));var nextButton=Btn("次の授業",()=>Move(1));
         AutomationProperties.SetName(previousButton,"出欠前の授業");AutomationProperties.SetName(nextButton,"出欠次の授業");
-        Add(bar,group,Tool("classes","名列貼り付け",()=>{if(!NoPending())return;RosterSettings(true);try{roster=ReadRoster();Reload(Current()?.Key);}catch{status.Text="名列を再読込できませんでした。";}}),term,Btn("学期設定",ConfigureTerms),from,Text("～"),to,Btn("期間を適用",()=>{if(!NoPending())return;refreshing=true;term.SelectedIndex=term.Items.Count-1;refreshing=false;Reload(Current()?.Key);}),previousButton,nextButton);
+        Add(bar,group,Tool("classes","名列取り込み",()=>{if(!NoPending())return;GenericRosterPreview();try{roster=ReadRoster();Reload(Current()?.Key);}catch{status.Text="名列を再読込できませんでした。";}}),term,Btn("学期設定",ConfigureTerms),from,Text("～"),to,Btn("期間を適用",()=>{if(!NoPending())return;refreshing=true;term.SelectedIndex=term.Items.Count-1;refreshing=false;Reload(Current()?.Key);}),previousButton,nextButton);
         Add(top,Text("出欠簿",23,true),bar,dateLabel,Text("生徒検索 · 漢字・かな・出席番号",12,false,Muted),search,candidates);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var footer=new StackPanel();var buttons=new WrapPanel();var undoButton=Btn("直前の取消",Undo);AutomationProperties.SetName(undoButton,"出欠取消");Add(buttons,Btn("出欠確認完了",ConfirmAll),undoButton,Btn("Excel出力",Export),Btn("印刷",PrintAttendance),Btn("閉じる",owner.Close));

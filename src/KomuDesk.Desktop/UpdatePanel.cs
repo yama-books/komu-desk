@@ -28,7 +28,7 @@ internal sealed partial class DeskWindow
     }
     private async Task CheckUpdates()
     {
-        if(demo||updateBusy||!AutoUpdate)return;
+        if(demo||updateBusy||!AutoUpdate||privateRosterOpen)return;
         updateBusy=true;updateStatus="更新を確認しています…";NotifyUpdatePage();
         availableUpdate=null;
         var now=DateTimeOffset.UtcNow;

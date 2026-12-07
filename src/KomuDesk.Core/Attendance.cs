@@ -23,7 +23,7 @@ public static class Attendance
         bool Match(string s)=>Compare.IndexOf(Compact(s),q,CompareOptions.IgnoreKanaType|CompareOptions.IgnoreWidth|CompareOptions.IgnoreCase)>=0;
         return roster.Where(s=>s.Year==year&&s.ClassId==classId&&(number
             ?s.Number.ToString(CultureInfo.InvariantCulture).StartsWith(q,StringComparison.Ordinal)
-            :Match(s.Name)||Match(s.SurnameKana+s.GivenKana)))
+            :Match(s.Name)||Match(s.SurnameKana+s.GivenKana)||Match(s.FullReading??"")))
             .OrderBy(s=>s.Number).ThenBy(s=>s.Id).ToArray();
     }
     public static AttendanceColumn[] Columns(SchoolData data,string groupId,DateTime from,DateTime to,DateTime now,IReadOnlyList<AttendanceSession> saved)
