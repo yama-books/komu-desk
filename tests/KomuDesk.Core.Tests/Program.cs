@@ -98,7 +98,7 @@ Equal(Agenda.NormalizeTime("9:30"),"09:30","single digit hour");
 Equal(Agenda.NormalizeTime("09:30"),"09:30","canonical hour");
 Equal(Agenda.NormalizeTime(" 0:05 "),"00:05","midnight and trim");
 Equal(Agenda.NormalizeTime("23:59"),"23:59","last minute");
-foreach(var invalid in new[]{"24:00","9:60","9:3","930","-1:30","09:30:00",""})Equal(Agenda.NormalizeTime(invalid),null,"invalid time "+invalid);
+foreach(var invalidTime in new[]{"24:00","9:60","9:3","930","-1:30","09:30:00",""})Equal(Agenda.NormalizeTime(invalidTime),null,"invalid time "+invalidTime);
 Equal(Agenda.Minute(""),null,"timeline no invented time");
 var t1=new AgendaRow(monday,"lesson","1","a","09:00",2,StartMinute:540,EndMinute:600);
 var t2=new AgendaRow(monday,"google","2","b","09:15",2,StartMinute:555,EndMinute:630);
