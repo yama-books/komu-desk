@@ -1,0 +1,165 @@
+using System.Globalization;
+using System.Text;
+
+namespace KomuDesk.Core;
+
+// Personal data stays in these ephemeral objects. No SchoolData persistence or network access.
+public sealed record RosterCell(int Row,int Column,string Value,bool Formula=false,bool Invalid=false);
+public sealed record RosterSheet(string Name,RosterCell[] Cells);
+public sealed record RosterRegion(int Header,int FirstRow,int LastRow,int FirstColumn,int LastColumn,Dictionary<string,int> Roles);
+public sealed record RosterRowCandidate(string Sheet,int Row,int FirstColumn,int LastColumn,string GradeId,string ClassId,int? Number,string Name,string Reading,string StudentCode,string Status,string Reason,RosterCell[] Raw);
+public sealed record RosterAnalysis(RosterRegion[] Regions,RosterRowCandidate[] Rows);
+
+public static class GenericRoster
+{
+    private const int MaxCells=300000, MaxRows=100000, MaxCols=16384, MaxText=2_000_000;
+    private static void Need(bool ok,string message){if(!ok)throw new InvalidDataException(message);}
+    private static string Norm(string s)=>s.Normalize(NormalizationForm.FormKC).Trim();
+    private static string Header(string s)=>string.Concat(Norm(s).ToLowerInvariant().Where(c=>!char.IsWhiteSpace(c)));
+    private static readonly Dictionary<string,string> Aliases=new()
+    {
+        ["学年番号"]="grade-number",["学年コード"]="grade-number",["gradecode"]="grade-number",["学年"]="grade-name",["学年名"]="grade-name",["年"]="grade-name",["grade"]="grade-name",
+        ["組番号"]="class-number",["クラス番号"]="class-number",["組コード"]="class-number",["classcode"]="class-number",["組"]="class-name",["クラス"]="class-name",["学級"]="class-name",["組名"]="class-name",["class"]="class-name",
+        ["出席番号"]="number",["番号"]="number",["番"]="number",["no."]="number",["no"]="number",
+        ["氏名"]="name",["生徒名"]="name",["名前"]="name",["姓名"]="name",["name"]="name",["姓"]="surname",["名"]="given",
+        ["フリガナ"]="reading",["ふりがな"]="reading",["読み"]="reading",["カナ"]="reading",["よみがな"]="reading",
+        ["姓カナ"]="surname-kana",["名カナ"]="given-kana",["学籍番号"]="student-code",["生徒id"]="student-code",["学籍id"]="student-code"
+    };
+    public static int ColumnNumber(string letters)
+    {
+        int n=0;foreach(char c in letters){Need(c is >= 'A' and <= 'Z',"列番号が不正です。");n=checked(n*26+c-'A'+1);}Need(n is >=1 and <=MaxCols,"列番号が範囲外です。");return n;
+    }
+    public static RosterSheet[] ReadFile(string path,Encoding? csvEncoding=null)
+    {
+        string ext=Path.GetExtension(path).ToLowerInvariant();
+        if(ext==".xlsx")
+        {
+            using var wb=new LegacyWorkbook(path);var result=new List<RosterSheet>();int total=0;
+            foreach(var sheet in wb.SheetNames)
+            {
+                var cells=wb.Rows(sheet).SelectMany(r=>r.Value.Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing))).ToArray();
+                total+=cells.Length;Need(total<=MaxCells,"名列セル数が上限を超えています。");result.Add(new(sheet,cells));
+            }
+            return result.ToArray();
+        }
+        Need(ext==".csv"||ext==".tsv","この形式は未対応です。ExcelでxlsxまたはCSVに保存してください。");
+        Need(new FileInfo(path).Length<=8_000_000,"名列ファイルが大きすぎます。");
+        using var stream=new StreamReader(path,csvEncoding??new UTF8Encoding(false,true),detectEncodingFromByteOrderMarks:true);
+        var buffer=new char[MaxText+1];int read=stream.ReadBlock(buffer,0,buffer.Length);Need(read<=MaxText&&stream.Peek()==-1,"名列テキストが大きすぎます。");
+        return new[]{ReadDelimited(new string(buffer,0,read),ext==".csv"?',':'\t')};
+    }
+    public static RosterSheet ReadDelimited(string text,char separator)
+    {
+        Need(separator is ',' or '\t',"区切り文字が不正です。");Need(text.Length<=MaxText,"名列テキストが大きすぎます。");
+        var result=new List<RosterCell>();var field=new StringBuilder();int row=1,col=1;bool quoted=false,afterQuote=false;
+        void Cell()
+        {
+            Need(row<=MaxRows&&col<=MaxCols&&result.Count<MaxCells,"名列の行・列・セル数が上限を超えています。");
+            result.Add(new(row,col++,field.ToString()));field.Clear();afterQuote=false;
+        }
+        for(int i=0;i<text.Length;i++)
+        {
+            char c=text[i];
+            if(i==0&&c=='\uFEFF')continue;
+            if(quoted)
+            {
+                if(c=='"'){if(i+1<text.Length&&text[i+1]=='"'){field.Append('"');i++;}else{quoted=false;afterQuote=true;}}
+                else field.Append(c);
+                continue;
+            }
+            if(c==separator){Cell();continue;}
+            if(c=='\r'||c=='\n'){Cell();row++;col=1;if(c=='\r'&&i+1<text.Length&&text[i+1]=='\n')i++;continue;}
+            Need(!afterQuote,"引用符の後に区切り文字が必要です。");
+            if(c=='"'){Need(field.Length==0,"引用符の位置が不正です。");quoted=true;}
+            else field.Append(c);
+        }
+        Need(!quoted,"CSVの引用符が閉じていません。");
+        if(field.Length>0||col>1||afterQuote)Cell();
+        return new("テキスト",result.ToArray());
+    }
+    private static bool HasName(Dictionary<string,int> roles)=>roles.ContainsKey("name")||roles.ContainsKey("surname")&&roles.ContainsKey("given");
+    public static RosterRegion[] Detect(RosterSheet sheet)
+    {
+        ValidateCells(sheet);
+        var groups=sheet.Cells.GroupBy(c=>c.Row).OrderBy(g=>g.Key).ToArray();
+        var headers=new List<(int Row,int First,int Last,Dictionary<string,int> Roles)>();
+        foreach(var row in groups)
+        {
+            var cells=row.Where(c=>!c.Invalid&&!c.Formula&&Aliases.ContainsKey(Header(c.Value))).OrderBy(c=>c.Column).ToArray();
+            var roles=new Dictionary<string,int>();int first=0,last=0;
+            void Flush(){if(roles.ContainsKey("number")&&HasName(roles))headers.Add((row.Key,first,last,new(roles)));roles.Clear();first=0;last=0;}
+            foreach(var c in cells)
+            {
+                string role=Aliases[Header(c.Value)];
+                if(roles.ContainsKey(role))Flush();
+                if(first==0)first=c.Column;
+                roles[role]=c.Column;last=c.Column;
+            }
+            Flush();
+        }
+        int maxRow=groups.LastOrDefault()?.Key??0;
+        var result=new List<RosterRegion>();
+        foreach(var h in headers)
+        {
+            int next=headers.Where(n=>n.Row>h.Row&&n.First<=h.Last&&n.Last>=h.First).Select(n=>n.Row).DefaultIfEmpty(maxRow+1).Min();
+            if(next>h.Row+1)result.Add(new(h.Row,h.Row+1,next-1,h.First,h.Last,h.Roles));
+        }
+        return result.ToArray();
+    }
+    private static void ValidateCells(RosterSheet sheet)
+    {
+        Need(sheet.Cells.Length<=MaxCells&&sheet.Cells.All(c=>c.Row is >=1 and <=MaxRows&&c.Column is >=1 and <=MaxCols),"名列セル数または座標が上限外です。");
+        Need(sheet.Cells.Select(c=>(c.Row,c.Column)).Distinct().Count()==sheet.Cells.Length,"セル座標が重複しています。");
+    }
+    public static RosterAnalysis Analyze(SchoolData school,RosterSheet sheet,IReadOnlyList<RosterRegion>? manual=null,string? defaultGrade=null,string? defaultClass=null)
+    {
+        ValidateCells(sheet);var regions=manual?.ToArray()??Detect(sheet);Need(regions.Length<=1000,"領域数が多すぎます。");
+        var output=new List<RosterRowCandidate>();var used=new HashSet<(int,int)>();
+        var rows=sheet.Cells.GroupBy(c=>c.Row).ToDictionary(g=>g.Key,g=>g.OrderBy(c=>c.Column).ToArray());
+        foreach(var region in regions)
+        {
+            Need(region.Header>=0&&region.FirstRow>region.Header&&region.LastRow>=region.FirstRow&&region.LastRow<=MaxRows&&region.FirstColumn>=1&&region.LastColumn>=region.FirstColumn&&region.LastColumn<=MaxCols,"領域範囲を確認してください。");
+            Need(region.Roles.Values.Distinct().Count()==region.Roles.Count&&region.Roles.Values.All(c=>c>=region.FirstColumn&&c<=region.LastColumn),"列の対応が重複または領域外です。");
+            Need(HasName(region.Roles)&&region.Roles.ContainsKey("number"),"氏名・出席番号列を指定してください。");
+            foreach(var pair in rows.Where(x=>x.Key>=region.Header&&x.Key<=region.LastRow).OrderBy(x=>x.Key))
+            {
+                if(pair.Key!=region.Header&&pair.Key<region.FirstRow)continue;
+                var cells=pair.Value.Where(c=>c.Column>=region.FirstColumn&&c.Column<=region.LastColumn).ToArray();
+                if(cells.Length==0)continue;
+                Need(cells.All(c=>used.Add((c.Row,c.Column))),"領域が重複しています。");
+                if(pair.Key==region.Header){output.Add(new(sheet.Name,pair.Key,region.FirstColumn,region.LastColumn,"","",null,"","","","header","見出し",cells));continue;}
+                string V(string role)=>region.Roles.TryGetValue(role,out var n)?cells.FirstOrDefault(c=>c.Column==n)?.Value??"":"";
+                string name=V("name");if(name=="")name=string.Join(" ",new[]{V("surname"),V("given")}.Where(s=>s!=""));
+                string reading=V("reading");if(reading=="")reading=V("surname-kana")+V("given-kana");
+                string code=V("student-code");string grade="",cls="";
+                bool numberOk=int.TryParse(Norm(V("number")),NumberStyles.None,CultureInfo.InvariantCulture,out int number)&&number is >=1 and <=9999;
+                string reason="",status="candidate";
+                if(cells.All(c=>string.IsNullOrWhiteSpace(c.Value)&&!c.Invalid&&!c.Formula)){status="blank";reason="空欄";}
+                else if(cells.Any(c=>c.Invalid||c.Formula)){status="review";reason="数式キャッシュまたはエラーを確認";}
+                else if(string.IsNullOrWhiteSpace(name)||!numberOk){status="review";reason="氏名・出席番号が不足または不正";}
+                else
+                {
+                    var g=SchoolMaster.ResolveGrade(school,V("grade-number"),V("grade-name"));
+                    grade=g.Status=="未指定"&&defaultGrade!=null?defaultGrade:g.Id??"";
+                    if(!school.Grades.Any(x=>x.Id==grade)){status="review";reason="学年："+g.Status;}
+                    else
+                    {
+                        var c=SchoolMaster.ResolveClass(school,grade,V("class-number"),V("class-name"));
+                        cls=c.Status=="未指定"&&defaultClass!=null?defaultClass:c.Id??"";
+                        if(!school.Classes.Any(x=>x.Id==cls&&x.GradeId==grade)){status="review";reason="組："+c.Status;}
+                    }
+                }
+                output.Add(new(sheet.Name,pair.Key,region.FirstColumn,region.LastColumn,grade,cls,numberOk?number:null,name,reading,code,status,reason,cells));
+            }
+        }
+        foreach(var pair in rows.OrderBy(x=>x.Key))
+        {
+            var cells=pair.Value.Where(c=>!used.Contains((c.Row,c.Column))).ToArray();
+            if(cells.Length==0)continue;
+            bool empty=cells.All(c=>string.IsNullOrWhiteSpace(c.Value)&&!c.Invalid&&!c.Formula);
+            output.Add(new(sheet.Name,pair.Key,cells.Min(c=>c.Column),cells.Max(c=>c.Column),"","",null,"","","",empty?"blank":"outside",empty?"空欄":"領域外・追加欄候補",cells));
+        }
+        var duplicate=output.Where(x=>x.Status=="candidate").GroupBy(x=>(x.ClassId,x.Number)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
+        return new(regions,output.Select(x=>x.Status=="candidate"&&duplicate.Contains((x.ClassId,x.Number))?x with{Status="review",Reason="出席番号重複"}:x).OrderBy(x=>x.Row).ThenBy(x=>x.FirstColumn).ToArray());
+    }
+}

@@ -379,4 +379,5 @@ var masterSix=SchoolData.Empty(monday);SchoolMaster.AddDefaultGrades(masterSix);
 var masterFolder=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"komu-master-"+Guid.NewGuid().ToString("N"));try{var masterStore=new LocalStore(System.IO.Path.Combine(masterFolder,"school.json"));masterStore.Save(masterLegacy);Equal(masterStore.Load(monday).Schema,1,"master old schema stays");masterAll.Terms.Add(new SchoolTerm{Name="架空学期",From=masterAll.YearFrom,To=masterAll.YearTo});masterStore.Save(masterAll);var masterLoaded=masterStore.Load(monday);Equal(masterLoaded.Schema,4,"master schema monotonic");Equal(masterLoaded.Classes[0].Id,masterAll.Classes[0].Id,"master migration roundtrip");Equal(System.IO.File.Exists(masterStore.PathOnDisk+".previous"),true,"master previous retained");}finally{if(System.IO.Directory.Exists(masterFolder))System.IO.Directory.Delete(masterFolder,true);}
 passed+=AcademicCases.Run();
 passed+=AcademicScheduleCases.Run();
+passed+=GenericRosterCases.Run();
 Console.WriteLine($"TOTAL {passed} PASS");
