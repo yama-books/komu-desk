@@ -194,7 +194,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $src = (Resolve-Path release-publish).Path
           $version = [System.Reflection.AssemblyName]::GetAssemblyName((Join-Path $src 'KOMU-DESK.dll')).Version
-          if ($version -ne [Version]'0.1.28.0') { throw "Unexpected candidate version $version" }
+          if ($version -ne [Version]'0.1.29.0') { throw "Unexpected candidate version $version" }
           $bad = Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.xlsx','.xls','.csv','.db','.sqlite','.sqlite3','.bin','.ps1','.bat','.cmd' -or $_.Name -match '^(data\.json|roster\.bin|attendance\.bin|calendar-state\.bin)(\.previous)?$' -or $_.FullName -match '[/\\]PrivateData[/\\]' }
           if ($bad) { throw 'Prohibited data or script in update package' }
           New-Item -ItemType Directory -Force dist | Out-Null
@@ -207,7 +207,7 @@ jobs:
       - name: Verify actual ZIP using application updater
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath (Resolve-Path release-publish/KOMU-DESK.exe) -ArgumentList @('--verify-update-package','dist/komu-desk-windows-x64-preview.zip','dist/SHA256SUMS.txt','v0.1.28-preview','offline-extracted') -PassThru
+          $p = Start-Process -FilePath (Resolve-Path release-publish/KOMU-DESK.exe) -ArgumentList @('--verify-update-package','dist/komu-desk-windows-x64-preview.zip','dist/SHA256SUMS.txt','v0.1.29-preview','offline-extracted') -PassThru
           if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Package verification timed out' }
           if ($p.ExitCode -ne 0 -or !(Test-Path offline-extracted/KOMU-DESK.exe)) { throw 'Updater rejected package' }
       - name: Launch packaged app with outbound connections blocked
@@ -247,21 +247,64 @@ jobs:
           } finally { $zip.Dispose() }
       - uses: actions/upload-artifact@v4
         with:
-          name: komu-desk-v0.1.28-update-candidate
+          name: komu-desk-v0.1.29-update-candidate
           path: dist/
           if-no-files-found: error
           retention-days: 30
 
-  draft-update-preview:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/app034-v028-update-candidate'
+  installer-preview:
     needs: package-preview
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: komu-desk-v0.1.29-update-candidate
+          path: dist
+      - name: Build offline Inno Setup installer from verified ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = (Resolve-Path dist/komu-desk-windows-x64-preview.zip).Path
+          $expected = ((Get-Content dist/SHA256SUMS.txt -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath installer-publish
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) { throw 'Inno Setup 6 unavailable on runner' }
+          Write-Host "Inno Setup compiler: $((Get-Item $compiler).VersionInfo.FileVersion)"
+          New-Item -ItemType Directory setup-dist -Force | Out-Null
+          $src = (Resolve-Path installer-publish).Path
+          $out = (Resolve-Path setup-dist).Path
+          & $compiler "/DPublishDir=$src" "/DOutputDirPath=$out" installer/KOMU-DESK.iss
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path setup-dist/KOMU-DESK-Setup.exe)) { throw 'ISCC failed' }
+          $hash = (Get-FileHash setup-dist/KOMU-DESK-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $out 'SETUP-SHA256.txt'),"$hash  KOMU-DESK-Setup.exe`n",[Text.UTF8Encoding]::new($false))
+          Write-Host "Installer SHA256: $hash"
+          Write-Host "Installer signature: $((Get-AuthenticodeSignature setup-dist/KOMU-DESK-Setup.exe).Status)"
+      - name: Verify install, shortcuts, reinstall and uninstall
+        shell: pwsh
+        run: ./installer/verify-installer.ps1 -Setup setup-dist/KOMU-DESK-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: komu-desk-v0.1.29-installer
+          path: setup-dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  draft-update-preview:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/app034-v029-installer'
+    needs: [package-preview, installer-preview]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: komu-desk-v0.1.28-update-candidate
+          name: komu-desk-v0.1.29-update-candidate
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: komu-desk-v0.1.29-installer
           path: dist
       - name: Prepare unpublished release with verified assets
         env:
@@ -271,15 +314,17 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          tag=v0.1.28-preview
+          tag=v0.1.29-preview
           cd dist
           sha256sum --check SHA256SUMS.txt
+          sha256sum --check SETUP-SHA256.txt
           if gh release view "$tag" --json isDraft --jq .isDraft >/dev/null 2>&1; then
             echo 'Release already exists; refusing to overwrite or publish it.'
             exit 1
           fi
           cat > /tmp/komu-release-notes.md <<'EOF'
           Windows x64 自己完結型・未署名評価版の配布候補。
+          - 日本語セットアップ・配置先選択・スタートメニュー・任意のデスクトップ/自動起動・アンインストール。
           - 共通学年・組マスタ、学期・考査、授業日・授業数管理を統合。
           - Excel/CSV/TSV名列取り込み、採否確認、暗号化保存と出欠簿連携。
           - Google連携は通常ビルドで読み取り専用。限定編集は無効。
@@ -289,8 +334,8 @@ jobs:
           - 更新機能付き旧版からの切替は、正式な公開後に実機検収する。
           EOF
           printf '\nSource: %s\nVerified CI: %s\n' "$SOURCE_SHA" "$RUN_URL" >> /tmp/komu-release-notes.md
-          gh release create "$tag" komu-desk-windows-x64-preview.zip SHA256SUMS.txt \
+          gh release create "$tag" komu-desk-windows-x64-preview.zip SHA256SUMS.txt KOMU-DESK-Setup.exe SETUP-SHA256.txt \
             --target "$SOURCE_SHA" --draft --prerelease \
-            --title 'KOMU DESK v0.1.28-preview (acceptance pending)' \
+            --title 'KOMU DESK v0.1.29-preview (acceptance pending)' \
             --notes-file /tmp/komu-release-notes.md
           gh release view "$tag" --json isDraft,isPrerelease,tagName,targetCommitish,assets --jq '{draft:.isDraft,prerelease:.isPrerelease,tag:.tagName,target:.targetCommitish,assets:[.assets[].name]}'
