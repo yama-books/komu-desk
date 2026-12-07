@@ -52,7 +52,7 @@ internal sealed partial class DeskWindow
         root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){FocusSearch(search);e.Handled=true;}};
         bool compact=false;bool? manualCompact=null;
         bool ShouldCompact()=>root.ActualWidth<760||(manualCompact??managementPage=="calendar");
-        var items=new (string Id,string Icon,string Label)[]{("home","home","ホーム"),("calendar","calendar","カレンダー"),("timetable","timetable","時間割"),("counts","lesson-count","授業数"),("attendance","spreadsheet","出欠簿"),("tasks","tasks","タスク"),("reports","printer","帳票"),("google","connection","Google連携"),("settings","settings","設定"),("updates","update","アップデート")};
+        var items=new (string Id,string Icon,string Label)[]{("home","home","ホーム"),("calendar","calendar","カレンダー"),("timetable","timetable","時間割"),("counts","lesson-count","授業数"),("attendance","spreadsheet","出欠簿"),("tasks","tasks","タスク"),("timer","clock","タイマー"),("reports","printer","帳票"),("google","connection","Google連携"),("settings","settings","設定"),("updates","update","アップデート")};
         void Select(string id){managementPage=id;Refresh();}
         void Nav()
         {
@@ -78,6 +78,7 @@ internal sealed partial class DeskWindow
                 "counts"=>BuildCountsPage(Modal),
                 "attendance"=>SimplePage("出欠簿","担当授業を選び、授業日・生徒別に出欠を記録します。",("spreadsheet","出欠簿を開く",()=>Modal(()=>OpenAttendance()))),
                 "tasks"=>BuildTasksPage(Modal),
+                "timer"=>SimplePage("タイマー","指定時刻・逆算・作業時間計測を小さな独立ウィンドウで利用できます。",("clock","タイマーを開く",OpenFocus),("settings","新しいタイマー",()=>{OpenFocus();ShowFocusSetup();}),("notebook","作業記録",()=>{OpenFocus();ShowFocusHistory();})),
                 "reports"=>BuildReportsHub(management??this),
                 "google"=>BuildGoogleOverview(Modal),
                 "settings"=>BuildSettingsPage(Modal),
@@ -367,7 +368,7 @@ internal sealed partial class DeskWindow
             {
                 var rows=data.Tasks.Where(t=>Group(t)==group&&DeskSearch.Matches(t.Title+" "+t.Due+" "+Group(t),search.Text)).OrderBy(t=>t.Due).ToArray();
                 if(rows.Length==0||group=="完了"&&!taskCompleted)continue;items.Children.Add(Text(group+"  "+rows.Length+"件",14,true,group=="期限超過"?LateTone.Accent:Ink));
-                foreach(var t in rows){var row=new DockPanel();var cb=new CheckBox{IsChecked=t.Done,Margin=new Thickness(5),VerticalAlignment=VerticalAlignment.Center};System.Windows.Automation.AutomationProperties.SetName(cb,t.Title+" 完了切替");DockPanel.SetDock(cb,Dock.Left);row.Children.Add(cb);var label=Text(t.Title+"  "+t.Due,13,false,t.Done?Muted:Ink);if(t.Done)label.TextDecorations=TextDecorations.Strikethrough;var edit=WidgetButton(label,"編集",()=>modal(()=>EditAgendaTask(t.Id)),false);edit.HorizontalContentAlignment=HorizontalAlignment.Left;row.Children.Add(edit);var card=TaskVisualCard(row,t.Done?QuietTone:t.Due!=""&&string.CompareOrdinal(t.Due,now)<0?LateTone:TaskTone);items.Children.Add(card);cb.Click+=(_,_)=>ChangeTaskDone(t.Id,cb,card,false,Fill); }
+                foreach(var t in rows){var row=new DockPanel();var cb=new CheckBox{IsChecked=t.Done,Margin=new Thickness(5),VerticalAlignment=VerticalAlignment.Center};System.Windows.Automation.AutomationProperties.SetName(cb,t.Title+" 完了切替");DockPanel.SetDock(cb,Dock.Left);row.Children.Add(cb);var label=Text(t.Title+"  "+t.Due,13,false,t.Done?Muted:Ink);if(t.Done)label.TextDecorations=TextDecorations.Strikethrough;var edit=WidgetButton(label,"編集",()=>modal(()=>EditAgendaTask(t.Id)),false);edit.HorizontalContentAlignment=HorizontalAlignment.Left;edit.ContextMenu=AgendaContextMenu(new AgendaRow(DateTime.Today,"task",t.Id,t.Title,"期限",4,t.Done?"done":"open"),modal);row.Children.Add(edit);var card=TaskVisualCard(row,t.Done?QuietTone:t.Due!=""&&string.CompareOrdinal(t.Due,now)<0?LateTone:TaskTone);items.Children.Add(card);cb.Click+=(_,_)=>ChangeTaskDone(t.Id,cb,card,false,Fill); }
             }
             if(items.Children.Count==0)items.Children.Add(Text("タスクはありません。",13,false,Muted));
         }

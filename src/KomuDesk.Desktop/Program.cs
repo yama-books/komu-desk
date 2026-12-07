@@ -81,6 +81,7 @@ internal static class Program
                         if(args.Contains("--update-interaction"))window.CheckInlineUpdatePage();
                         if(args.Contains("--m9-interaction"))window.CheckM9Visuals();
                         if(args.Contains("--m10-interaction"))window.CheckM10PracticalUi();
+                        if(args.Contains("--m13-interaction"))window.CheckFocusUi(Array.IndexOf(args,"--smoke")+1<args.Length?args[Array.IndexOf(args,"--smoke")+1]:null);
                         if(args.Contains("--attendance-preview"))window.CheckAttendanceInteractions();
                         if(args.Contains("--setup-interaction"))window.CheckSchoolSetupInteractions();
                         if(!window.IsLoaded||window.ActualWidth<200||window.ActualHeight<150)throw new InvalidOperationException();

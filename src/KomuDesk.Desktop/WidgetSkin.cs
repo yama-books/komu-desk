@@ -22,6 +22,7 @@ internal sealed partial class DeskWindow
     private bool widgetShowDone;
     private readonly ContentControl miniLessonHost=new(){HorizontalContentAlignment=HorizontalAlignment.Stretch};
     private Border? nextLessonCard;
+    private Button? nextFocusButton;
     private string widgetLessonSignature="";
     private string WidgetLessonSignature(DateTime now)=>string.Join("|",LessonEngine.Day(data,day,now).Lessons.Select(l=>l.Period+":"+l.State));
     private DateTime renderedMinute = DateTime.MinValue;
@@ -110,7 +111,7 @@ internal sealed partial class DeskWindow
         var header=new StackPanel();
         var brand=new DockPanel{Margin=new Thickness(0,0,0,6)};
         var buttons=Horizontal();DockPanel.SetDock(buttons,Dock.Right);
-        Add(buttons,Tool("search","横断検索を開く",()=>ToggleWidgetSearch(),false),Tool("settings","管理",Menu,false),Tool("pin","最前面切替",ToggleTop,false),Tool("compact","ミニ表示切替",ToggleMini,false));
+        Add(buttons,Tool("clock","タイマー",OpenFocus,false),Tool("search","横断検索を開く",()=>ToggleWidgetSearch(),false),Tool("settings","管理",Menu,false),Tool("pin","最前面切替",ToggleTop,false),Tool("compact","ミニ表示切替",ToggleMini,false));
         brand.Children.Add(buttons);
         brand.Children.Add(Text("今日",12,true,Muted));header.Children.Add(brand);
         var timeRow=new DockPanel();
@@ -123,7 +124,7 @@ internal sealed partial class DeskWindow
         nextCaption.FontSize=11;nextCaption.Foreground=Muted;nextCaption.Margin=new Thickness(0,0,0,5);
         var nextRow=new DockPanel();
         nextTime.FontSize=25;nextTime.FontWeight=FontWeights.SemiBold;nextTime.Foreground=Ink;nextTime.Margin=new Thickness(0,0,12,0);nextTime.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(nextTime,Dock.Left);
-        nextRow.Children.Add(nextTime);nextLabels.VerticalAlignment=VerticalAlignment.Center;nextRow.Children.Add(nextLabels);
+        nextFocusButton=Tool("clock","次の授業まで",OpenFocusForNextLesson,false);DockPanel.SetDock(nextFocusButton,Dock.Right);nextRow.Children.Add(nextFocusButton);nextRow.Children.Add(nextTime);nextLabels.VerticalAlignment=VerticalAlignment.Center;nextRow.Children.Add(nextLabels);
         next.FontSize=11;next.Foreground=Muted;next.TextWrapping=TextWrapping.Wrap;next.Margin=new Thickness(0,3,0,0);
         Add(nextStack,nextCaption,nextRow,next);
         nextLessonCard=new Border{BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Background=White,Padding=new Thickness(11,8,11,8),Margin=new Thickness(0,8,0,4),Child=nextStack};header.Children.Add(miniLessonHost);
@@ -148,6 +149,7 @@ internal sealed partial class DeskWindow
         var active=list.FirstOrDefault(l=>l.State=="remaining"&&now>=now.Date.Add(SchoolData.ParseTime(l.Start))&&now<now.Date.Add(SchoolData.ParseTime(l.End)));
         var upcoming=list.FirstOrDefault(l=>l.State=="remaining"&&now<now.Date.Add(SchoolData.ParseTime(l.Start)));
         var lesson=active??upcoming;
+        if(nextFocusButton!=null)nextFocusButton.Visibility=upcoming==null?Visibility.Collapsed:Visibility.Visible;
         nextLabels.Children.Clear();
         if(lesson==null){nextCaption.Text="次の授業";nextTime.Text="—";next.Text="本日の次の授業はありません";return;}
         nextCaption.Text=active!=null?"授業中": "次の授業まで";
@@ -190,7 +192,7 @@ internal sealed partial class DeskWindow
             var text=Text(task.Title,13,false,task.Done?Muted:Ink);
             if(task.Done)text.TextDecorations=TextDecorations.Strikethrough;
             var cb=new CheckBox{IsChecked=task.Done,Margin=new Thickness(4,3,4,3),VerticalContentAlignment=VerticalAlignment.Center,ToolTip="完了を切替"};System.Windows.Automation.AutomationProperties.SetName(cb,task.Title+" 完了切替");
-            var row=new DockPanel();DockPanel.SetDock(cb,Dock.Left);row.Children.Add(cb);var details=new StackPanel();Add(details,text,Text(task.Due==""?"期限なし":(tone==LateTone?"期限超過 · ":"期限 · ")+task.Due,10,false,tone.Accent));var edit=WidgetButton(details,task.Title+" 編集",()=>EditAgendaTask(task.Id),false);edit.HorizontalContentAlignment=HorizontalAlignment.Left;row.Children.Add(edit);var card=TaskVisualCard(row,tone);body.Children.Add(card);
+            var row=new DockPanel();DockPanel.SetDock(cb,Dock.Left);row.Children.Add(cb);var details=new StackPanel();Add(details,text,Text(task.Due==""?"期限なし":(tone==LateTone?"期限超過 · ":"期限 · ")+task.Due,10,false,tone.Accent));var edit=WidgetButton(details,task.Title+" 編集",()=>EditAgendaTask(task.Id),false);edit.HorizontalContentAlignment=HorizontalAlignment.Left;edit.ContextMenu=AgendaContextMenu(new AgendaRow(day,"task",task.Id,task.Title,"期限",4,task.Done?"done":"open"),action=>action());row.Children.Add(edit);var card=TaskVisualCard(row,tone);body.Children.Add(card);
             cb.Click+=(_,_)=>ChangeTaskDone(task.Id,cb,card,true,()=>{Render();if(managementPage=="tasks")refreshManagement?.Invoke();});
         }
         if(!data.Tasks.Any(t=>widgetShowDone||!t.Done))body.Children.Add(Small(doneCount>0?"すべて完了":"タスクなし"));

@@ -320,4 +320,24 @@ try
     Equal(sheet.Contains("未入力",StringComparison.Ordinal),true,"attendance full flow export unknown");
 }
 finally{if(File.Exists(reportPath))File.Delete(reportPath);}
+var focusNow=new DateTimeOffset(2026,12,7,15,0,0,TimeSpan.FromHours(9));
+var focus=new FocusSession{Title="架空計画",Mode="reverse",Deadline=focusNow.AddHours(1),ReserveMinutes=5,Stages=new(){new(){Title="一",TargetMinutes=20,OriginalMinutes=20},new(){Title="二",TargetMinutes=30,OriginalMinutes=30}}};
+focus.Validate();
+Equal(focus.PlannedStart,focusNow.AddMinutes(5),"focus reverse start");
+Equal(focus.SpareSeconds(focusNow),600d,"focus slack");
+focus.Accrue(1250);Equal(focus.StageRemaining,-50d,"focus overrun");Equal(focus.Current!.Title,"一","focus does not auto complete");
+Equal(focus.HasUnestimatedWork,true,"focus exhausted estimate unknown");
+Equal(focus.EstimateRemaining(5),true,"focus reestimate");Equal(focus.HasUnestimatedWork,false,"focus estimate restored");
+Equal(focus.Extend(5),true,"focus extension");Equal(focus.Current.OriginalMinutes,20,"focus original target");
+focus.Defer();Equal(focus.Current!.Title,"二","focus defer next");Equal(focus.HasDeferred,true,"focus deferred retained");
+focus.Accrue(60);focus.Complete();Equal(focus.AllDone,false,"focus unfinished");Equal(focus.Current,null,"focus no pending");
+focus.ReturnDeferred();Equal(focus.Current!.ElapsedSeconds,1250d,"focus resume actual");focus.Complete();Equal(focus.AllDone,true,"focus explicit done");
+Equal(focus.TotalSeconds,1310d,"focus actual total");
+Equal(focus.DeadlineRemaining(focusNow.AddHours(2)),-3600d,"focus absolute deadline");
+Equal(FocusSession.Clock(-65),"+01:05","focus overrun format");
+var focusDir=Path.Combine(Path.GetTempPath(),"komu-focus-"+Guid.NewGuid().ToString("N"));try{
+var focusPath=Path.Combine(focusDir,"focus.json");var book=new FocusBook{Active=focus};FocusStore.Save(focusPath,book);var loaded=FocusStore.Load(focusPath);Equal(loaded.Active!.TotalSeconds,1310d,"focus persisted");
+loaded.Archive(focusNow);FocusStore.Save(focusPath,loaded);Equal(FocusStore.Load(focusPath).History.Count,1,"focus archived");Equal(File.Exists(focusPath+".previous"),true,"focus atomic backup");
+}finally{if(Directory.Exists(focusDir))Directory.Delete(focusDir,true);}
+var badFocus=new FocusSession{Title="架空",Mode="duration",Stages=new(){new(){Title="架空",TargetMinutes=0,OriginalMinutes=0}}};Reject(badFocus.Validate,"focus invalid duration");
 Console.WriteLine($"TOTAL {passed} PASS");

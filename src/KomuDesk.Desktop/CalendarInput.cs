@@ -65,6 +65,7 @@ internal sealed partial class DeskWindow
         if(row.Source=="local"||row.Source=="task")
         {
             bool task=row.Source=="task";MenuAction(menu,task?"タスクを変更":"予定を変更",()=>modal(()=>OpenAgendaRow(row)));
+            if(task){MenuAction(menu,"時間を計測",()=>OpenFocusForTask(row.Key,false));MenuAction(menu,"逆算を開始",()=>OpenFocusForTask(row.Key,true));}
             if(task)MenuAction(menu,row.State=="done"?"未完了に戻す":"完了にする",()=>modal(()=>{var d=data.Clone();var item=d.Tasks.FirstOrDefault(t=>t.Id==row.Key);if(item==null)return;item.Done=!item.Done;Commit(d);}));
             menu.Items.Add(new Separator());
             MenuAction(menu,task?"タスクを削除":"予定を削除",()=>modal(()=>{
@@ -82,6 +83,7 @@ internal sealed partial class DeskWindow
             MenuAction(menu,"時限の変更",()=>modal(()=>EditLedgerSlot(row.Day,lesson.Period)));
             if(lesson.State is "confirmed" or "estimated" or "remaining")MenuAction(menu,"この授業の出欠簿を開く",()=>modal(()=>OpenAttendance(lesson)));
         }
+        if(row.StartMinute.HasValue&&row.Source!="task")MenuAction(menu,"この時刻までのタイマー",()=>OpenFocusForRow(row));
         return menu;
     }
 }
