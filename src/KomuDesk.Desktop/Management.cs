@@ -77,7 +77,7 @@ internal sealed partial class DeskWindow
                 "timetable"=>BuildTimetablePage(Modal),
                 "counts"=>BuildCountsPage(Modal),
                 "lesson-days"=>BuildLessonDaysPage(Modal),
-                "attendance"=>SimplePage("出欠簿","担当授業を選び、授業日・生徒別に出欠を記録します。",("spreadsheet","出欠簿を開く",()=>Modal(()=>OpenAttendance())),("classes","生徒名列を貼り付ける",()=>Modal(()=>RosterSettings(true))),("classes","登録済み名列を見る",()=>Modal(RosterSettings))),
+                "attendance"=>SimplePage("出欠簿","担当授業を選び、授業日・生徒別に出欠を記録します。",("spreadsheet","出欠簿を開く",()=>Modal(()=>OpenAttendance())),("classes","生徒名列取り込み",()=>Modal(GenericRosterPreview)),("classes","登録済み名列を見る",()=>Modal(RosterSettings))),
                 "tasks"=>BuildTasksPage(Modal),
                 "timer"=>SimplePage("タイマー","指定時刻・逆算・作業時間計測を小さな独立ウィンドウで利用できます。",("clock","タイマーを開く",OpenFocus),("settings","新しいタイマー",()=>{OpenFocus();ShowFocusSetup();}),("notebook","作業記録",()=>{OpenFocus();ShowFocusHistory();})),
                 "reports"=>BuildReportsHub(management??this),
@@ -295,7 +295,7 @@ internal sealed partial class DeskWindow
         var tasks=new StackPanel();Add(tasks,Text("期限超過・今日のタスク",16,true));
         foreach(var t in data.Tasks.Where(t=>!t.Done&&t.Due!=""&&string.CompareOrdinal(t.Due,SchoolData.Iso(DateTime.Today))<=0).OrderBy(t=>t.Due))tasks.Children.Add(Btn(t.Due+"  "+t.Title,()=>modal(()=>EditAgendaTask(t.Id))));
         tasks.Children.Add(Tool("tasks","タスク一覧",()=>select("tasks")));p.Children.Add(CardBox(tasks));
-        var tools=new WrapPanel();Add(tools,Tool("calendar","カレンダー",()=>select("calendar")),Tool("timetable","時間割",()=>select("timetable")),Tool("lesson-count","授業数",()=>select("counts")),Tool("calendar","授業日",()=>select("lesson-days")),Tool("classes","生徒名列を貼り付ける",()=>modal(()=>RosterSettings(true))));p.Children.Add(tools);return PageScroll(p);
+        var tools=new WrapPanel();Add(tools,Tool("calendar","カレンダー",()=>select("calendar")),Tool("timetable","時間割",()=>select("timetable")),Tool("lesson-count","授業数",()=>select("counts")),Tool("calendar","授業日",()=>select("lesson-days")),Tool("classes","生徒名列取り込み",()=>modal(GenericRosterPreview)));p.Children.Add(tools);return PageScroll(p);
     }
     private FrameworkElement BuildTimetablePage(Action<Action> modal)
     {
@@ -391,8 +391,8 @@ internal sealed partial class DeskWindow
         var p=new StackPanel();Add(p,Text("設定",24,true),Text("授業設定・外観・データ管理",12,false,Muted));
         void Group(string name,params (string id,string label,string hint,Action a)[] entries){p.Children.Add(Text(name,14,true));var g=new UniformGrid{Columns=3};foreach(var e in entries)g.Children.Add(Tile(e.id,e.label,e.hint,()=>{if(e.id=="update")e.a();else modal(e.a);}));p.Children.Add(g);}
         Group("基本設定",("classes","学年・組の共通設定","管理番号・名称・共通組・例外",SchoolMasterSettings));
-        Group("登録ウィザード",("classes","クラス登録","学年 → クラス → 科目 → 確認",ClassSetupWizard),("classes","生徒登録","学年 → 貼付 → 組対応 → 確認",()=>RosterSettings(true)));
-        Group("授業設定",("notebook","科目","登録",Subjects),("classes","担当授業","一括登録",RegisterGroups),("classes","担当授業詳細","個別編集",Groups),("classes","生徒名列","Excel貼付・ローカル暗号化",RosterSettings));
+        Group("登録ウィザード",("classes","クラス登録","学年 → クラス → 科目 → 確認",ClassSetupWizard),("classes","生徒登録","ファイル → 解析 → 採否 → 暗号化保存",GenericRosterPreview));
+        Group("授業設定",("notebook","科目","登録",Subjects),("classes","担当授業","一括登録",RegisterGroups),("classes","担当授業詳細","個別編集",Groups),("classes","生徒名列","登録済み名列・ローカル暗号化",RosterSettings));
         Group("時間割・時程",("timetable","簡単入力","授業を選んで配置",PaintWeekly),("spreadsheet","元Excel時間割","直接取り込み",ImportWeeklyFile),("bell","特別時程","短縮・変則",SpecialProfiles),("calendar","予定連動ルール","完全一致・自動設定",RuleSettings),("calendar","変更候補","確認・適用",ScheduleReview),("bell","時程","開始・終了",Bells),("bell","標準時程を適用","通常・木曜・考査",ApplyStandardSchedule),("timetable","時間割の版","適用期間",Versions));
         Group("外観・年度",("appearance","年度・表示","考査・空き",Year),("cat","アイコン","10種類",TraySettings));
         Group("アプリ",("update","アップデート","同じ画面で確認・取得・適用",Updates));

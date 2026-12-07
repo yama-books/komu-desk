@@ -71,6 +71,12 @@ internal sealed partial class DeskWindow
     }
     private void OpenAttendance(Lesson? initial=null,string? groupId=null)
     {
+        if(updateBusy){MessageBox.Show(management??this,"更新処理中です。終了後に出欠簿を開いてください。");return;}
+        bool previous=privateRosterOpen;privateRosterOpen=true;
+        try{OpenAttendanceCore(initial,groupId);}finally{privateRosterOpen=previous;}
+    }
+    private void OpenAttendanceCore(Lesson? initial,string? groupId)
+    {
         try
         {
             var w=Dialog("出欠簿",1180,760);

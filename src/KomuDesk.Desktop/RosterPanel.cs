@@ -190,6 +190,9 @@ internal sealed partial class DeskWindow
             var list=new List<RosterStudent>{new(Guid.NewGuid().ToString("N"),"2026-04-01","fictional-class",1,"架空名列テスト","カクウ","テスト","101")};
             RosterVault.Save(path,list);if(!RosterVault.Load(path).SequenceEqual(list))throw new Exception("roster roundtrip");
             if(System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains(list[0].Name))throw new Exception("plaintext roster");
+            string moved=PrivateVaultLocation.Resolve(root,"roster.bin",p=>{_=RosterVault.Load(p);});
+            if(!File.Exists(path)||!RosterVault.Load(moved).SequenceEqual(list)||Path.GetDirectoryName(moved)==root)throw new Exception("private directory migration");
+            PrivateVaultLocation.VerifyDirectory(Path.GetDirectoryName(moved)!);
             var rich=list.Select(s=>s with{FullReading="架空読みカナリア",Extra=new(){{"架空項目","架空備考カナリア"}}}).ToList();RosterVault.Save(path,rich);
             var loaded=RosterVault.Load(path).Single();if(loaded.FullReading!=rich[0].FullReading||loaded.Extra?["架空項目"]!="架空備考カナリア"||!File.Exists(path+".previous"))throw new Exception("private fields roundtrip");
             if(System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains("架空備考カナリア"))throw new Exception("plaintext extra");

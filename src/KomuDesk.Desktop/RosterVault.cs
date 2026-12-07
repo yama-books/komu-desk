@@ -6,7 +6,8 @@ namespace KomuDesk.Desktop;
 internal static class RosterVault
 {
     private sealed record RosterDocument(int Schema,List<RosterStudent> Students);
-    internal static string PathName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK","roster.bin");
+    private static readonly Lazy<string> Location=new(()=>PrivateVaultLocation.Resolve(PrivateVaultLocation.AppRoot,"roster.bin",p=>{_=Load(p);}));
+    internal static string PathName=>Location.Value;
     internal static List<RosterStudent> Load(string path)
     {
         if(!File.Exists(path))return new();

@@ -76,7 +76,7 @@ internal sealed partial class DeskWindow
     private void Updates()=>OpenManagement("updates");
     private async Task RunInlineUpdate(Func<CancellationToken,Task> operation)
     {
-        if(demo||updateBusy)return;
+        if(demo||updateBusy||privateRosterOpen)return;
         using var ct=new CancellationTokenSource(TimeSpan.FromMinutes(10));
         updateOperation=ct;updateBusy=true;updateCancelRequested=false;updateGeneration++;updateStatus="";NotifyUpdatePage();
         try{await operation(ct.Token);}
@@ -86,7 +86,7 @@ internal sealed partial class DeskWindow
     }
     private void ApplyStagedUpdate()
     {
-        if(demo||updateBusy||stagedUpdate==null||!UpdateInstall.IsManaged(stagedUpdate,out var version)||version<=UpdateInstall.Current)return;
+        if(demo||updateBusy||privateRosterOpen||stagedUpdate==null||!UpdateInstall.IsManaged(stagedUpdate,out var version)||version<=UpdateInstall.Current)return;
         PendingUpdate=stagedUpdate;
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
             // Keep management visible if saving fails. Owner closing closes owned windows only on success.

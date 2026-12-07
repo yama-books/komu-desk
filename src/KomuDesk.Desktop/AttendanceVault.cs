@@ -5,7 +5,8 @@ using KomuDesk.Core;
 namespace KomuDesk.Desktop;
 internal static class AttendanceVault
 {
-    internal static string PathName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK","attendance.bin");
+    private static readonly Lazy<string> Location=new(()=>PrivateVaultLocation.Resolve(PrivateVaultLocation.AppRoot,"attendance.bin",p=>{_=Load(p);}));
+    internal static string PathName=>Location.Value;
     private const int MaxBytes=64_000_000;
     private static readonly byte[] Entropy=System.Text.Encoding.UTF8.GetBytes("KOMU DESK attendance v1");
     internal static List<AttendanceSession> Load(string path)
@@ -36,7 +37,8 @@ internal static class AttendanceVault
             {
                 using(var stream=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 {stream.Write(cipher);stream.Flush(true);}
-                File.Move(tmp,path,true);
+                var restored=Load(tmp);if(JsonSerializer.Serialize(restored)!=JsonSerializer.Serialize(rows))throw new InvalidDataException("出欠保存の照合に失敗しました。");
+                if(File.Exists(path))File.Replace(tmp,path,path+".previous",true);else File.Move(tmp,path);
             }
             finally{if(File.Exists(tmp))File.Delete(tmp);}
         }
