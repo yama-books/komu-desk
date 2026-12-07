@@ -80,11 +80,15 @@ internal sealed class RosterSheetGrid : Grid
         if(SheetName=="")return;canvas.Focus();var p=e.GetPosition(canvas);resizeCol=ResizeAt(p);
         dragging=true;canvas.CaptureMouse();
         if(resizeCol!=0){resizeX=p.X;resizeWidth=WidthOf(resizeCol);e.Handled=true;return;}
+        BeginSelection(p,Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));timer.Start();e.Handled=true;
+    }
+    private void BeginSelection(Point p,bool extend)
+    {
         var (r,c)=Hit(p);dragMode=p.Y<HH?(p.X<LW?3:2):p.X<LW?1:0;
-        if(!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)){ar=r;ac=c;}
+        if(!extend){ar=r;ac=c;}
         br=r;bc=c;
         if(dragMode is 1 or 3){ac=1;bc=cols;}if(dragMode is 2 or 3){ar=1;br=rows;}
-        Notify();timer.Start();e.Handled=true;
+        Notify();
     }
     private void Move(object sender,MouseEventArgs e)
     {
@@ -120,6 +124,19 @@ internal sealed class RosterSheetGrid : Grid
             var (r,c)=Parse(a[0]);var (r2,c2)=Parse(a[^1]);if(r>rows||r2>rows||c>cols||c2>cols)return false;
             (ar,ac,br,bc)=(r,c,r2,c2);EnsureVisible();Notify();return true;
         }catch{return false;}
+    }
+    internal void CheckCoordinateSelection()
+    {
+        // Same hit testing and anchor/extend logic as mouse event handlers, without global pointer injection.
+        h.Value=v.Value=0;
+        BeginSelection(new Point(LW+10,HH+10),false);Extend(new Point(LW+CW*2+10,HH+RH+10));
+        if(Address!="A1:C2")throw new InvalidOperationException("worksheet drag range");
+        BeginSelection(new Point(LW+CW+10,HH+RH+10),true);
+        if(Address!="A1:B2")throw new InvalidOperationException("worksheet shift anchor");
+        BeginSelection(new Point(10,HH+RH+10),false);if(Range.Left!=1||Range.Right!=cols||Range.Top!=2)throw new InvalidOperationException("worksheet row header");
+        BeginSelection(new Point(LW+CW+10,10),false);if(Range.Top!=1||Range.Bottom!=rows||Range.Left!=2)throw new InvalidOperationException("worksheet column header");
+        widths[1]=200;BeginSelection(new Point(LW+170,HH+10),false);if(Address!="A1")throw new InvalidOperationException("worksheet resized hit");
+        widths.Clear();h.Value=v.Value=0;SelectAddress("A1");
     }
     private sealed class Surface(RosterSheetGrid owner):FrameworkElement
     {

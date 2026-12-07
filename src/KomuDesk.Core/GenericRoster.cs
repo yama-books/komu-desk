@@ -49,7 +49,7 @@ public static class GenericRoster
                 {
                     var visibility=wb.SheetVisibility(sheet);
                     // Ignore formatting-only empty cells, not cached formulas/errors or values.
-                    var cells=wb.Rows(sheet).SelectMany(r=>r.Value.Where(c=>c.Value.Value!=""||c.Value.HasFormula||c.Value.Error).Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),c.Value.Display??c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing,c.Value.Display==null?null:c.Value.Value))).ToArray();
+                    var cells=wb.Rows(sheet,ignoreFormattingOnly:true).SelectMany(r=>r.Value.Where(c=>c.Value.Value!=""||c.Value.HasFormula||c.Value.Error).Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),c.Value.Display??c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing,c.Value.Display==null?null:c.Value.Value))).ToArray();
                     ValidateCells(new(sheet,cells));Need(total+cells.Length<=MaxCells,"名列セル数が上限を超えています。");total+=cells.Length;
                     result.Add(new(sheet,cells,visibility.Hidden,visibility.HiddenRows,visibility.HiddenColumns,visibility.Merges));
                 }

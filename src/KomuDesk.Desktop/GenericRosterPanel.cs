@@ -52,7 +52,7 @@ internal sealed partial class DeskWindow
         var raw=new RosterSheetGrid();var rangeBox=new TextBox{Width=110,Margin=new Thickness(4,0,8,0)};
         var selectionInfo=Text("範囲を選択",12,false,Muted);
         raw.SelectionChanged+=()=>{rangeBox.Text=raw.Address;selectionInfo.Text=raw.SelectionSummary;};
-        rangeBox.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){if(!raw.SelectAddress(rangeBox.Text))selectionInfo.Text="範囲を確認してください";e.Handled=true;}};
+        rangeBox.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){if(!raw.SelectAddress(rangeBox.Text))selectionInfo.Text="範囲を確認してください";e.Handled=true;}};
         var included=new HashSet<int>();
         
         var grade=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=140,ItemsSource=new[]{new Choice("","学年の補完なし")}.Concat(source.Grades.Select(g=>new Choice(g.Id,g.Name))).ToArray(),SelectedIndex=0};
@@ -275,6 +275,7 @@ internal sealed partial class DeskWindow
                 try
                 {
                     Load(new[]{GenericRoster.ReadDelimited("出席番号\t氏名\tフリガナ\n1\t架空取込甲\tカクウトリコミコウ",'\t'),new RosterSheet("SelectOption",new[]{new RosterCell(1,1,"架空補助")},true),new RosterSheet("架空別シート",new[]{new RosterCell(12,5,"架空欄外")})});
+                    raw.CheckCoordinateSelection();
                     if(sheet.Items.Count!=2||!raw.SelectAddress("A1:C2")||raw.Address!="A1:C2")throw new InvalidOperationException("sheet tabs/range");
                     sheet.SelectedIndex=1;if(raw.SheetName!="架空別シート"||!raw.SelectAddress("E12")||raw.SelectedValue!="架空欄外")throw new InvalidOperationException("sheet raw outside");
                     sheet.SelectedIndex=0;included.Add(0);
