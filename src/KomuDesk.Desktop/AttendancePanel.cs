@@ -108,7 +108,7 @@ internal sealed partial class DeskWindow
         var grid=Table();grid.IsReadOnly=true;grid.CanUserAddRows=false;grid.CanUserDeleteRows=false;grid.SelectionUnit=DataGridSelectionUnit.Cell;
         grid.SelectionMode=DataGridSelectionMode.Single;grid.CanUserReorderColumns=false;grid.CanUserSortColumns=false;grid.EnableRowVirtualization=true;grid.EnableColumnVirtualization=true;
         grid.ClipboardCopyMode=DataGridClipboardCopyMode.None;grid.RowHeight=48;
-        AutomationProperties.SetName(term,"出欠期間");AutomationProperties.SetName(search,"出欠生徒検索");AutomationProperties.SetName(candidates,"出欠検索候補");AutomationProperties.SetName(grid,"出欠簿表");
+        AutomationProperties.SetName(from,"出欠表開始日");AutomationProperties.SetName(to,"出欠表終了日");AutomationProperties.SetName(term,"出欠期間");AutomationProperties.SetName(search,"出欠生徒検索");AutomationProperties.SetName(candidates,"出欠検索候補");AutomationProperties.SetName(grid,"出欠簿表");
         AttendanceColumn[] cols=Array.Empty<AttendanceColumn>();
         RosterStudent[] pupils=Array.Empty<RosterStudent>();
         AttendanceRow[] rows=Array.Empty<AttendanceRow>();
@@ -482,6 +482,12 @@ internal sealed partial class DeskWindow
         if(AttendanceStatus(lesson)!="出欠確認済み")throw new Exception("attendance confirmation cache");
         if(!Find<TextBlock>("出欠期間集計").Text.Contains("未入力"))throw new Exception("attendance summary missing");
         var term=Find<ComboBox>("出欠期間");int all=grid.Columns.Count;term.SelectedIndex=1;UpdateLayout();if(grid.Columns.Count>=all||grid.Columns.Count<=8)throw new Exception("attendance term range");term.SelectedIndex=0;UpdateLayout();if(grid.Columns.Count!=all)throw new Exception("attendance whole year range");
+        var from=Find<DatePicker>("出欠表開始日");var to=Find<DatePicker>("出欠表終了日");
+        var oldFrom=from.SelectedDate;from.SelectedDate=to.SelectedDate!.Value.AddDays(1);
+        Find<Button>("期間を適用").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+        if(grid.Items.Count!=0||grid.Columns.Count!=0||Find<TextBlock>("出欠期間集計").Text!="")throw new Exception("invalid range stale table");
+        from.SelectedDate=oldFrom;Find<Button>("期間を適用").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+        if(grid.Columns.Count!=all||grid.Items.Count==0)throw new Exception("attendance range recovery");
     }
     internal void CheckAttendanceVault()
     {

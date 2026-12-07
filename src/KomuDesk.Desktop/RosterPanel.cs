@@ -87,12 +87,43 @@ internal sealed partial class DeskWindow
             Add(footer,bar,new Expander{Header="詳細・在籍履歴の操作",Content=advanced});
             void Selection(){edit.IsEnabled=transfer.IsEnabled=grid.SelectedItems.Count==1;delete.IsEnabled=grid.SelectedItems.Count>0;}
             grid.SelectionChanged+=(_,_)=>Selection();Selection();
-            grid.MouseDoubleClick+=(_,_)=>{if(edit.IsEnabled&&grid.SelectedItem is RosterDisplay&&grid.CurrentCell.Column!=null)edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));};
+            grid.MouseDoubleClick+=(_,e)=>{if(e.OriginalSource is DependencyObject source&&ItemsControl.ContainerFromElement(grid,source) is DataGridRow&&edit.IsEnabled&&grid.SelectedItem is RosterDisplay)edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));};
             DockPanel.SetDock(footer,Dock.Bottom);list.Children.Add(footer);list.Children.Add(grid);roster.Content=list;
             paste.Content=RosterPasteView(w,()=>existing,rows=>{SaveRoster(rows);existing=rows;Refresh();tabs.SelectedItem=roster;});
             Refresh();if(wizard)tabs.SelectedItem=paste;w.Content=tabs;w.ShowDialog();
         }
         catch{MessageBox.Show(management??this,"名列を読み込めませんでした。既存ファイルは上書きしていません。");}
+    }
+    private void CheckRosterWorkspace(Button open,string classId)
+    {
+        if(!demo)throw new InvalidOperationException("demo only");
+        var previous=demoRoster;
+        demoRoster=new List<RosterStudent>{
+            new(Guid.NewGuid().ToString("N"),data.YearFrom,classId,1,"架空 甲","カクウ","コウ",""),
+            new(Guid.NewGuid().ToString("N"),data.YearFrom,classId,2,"架空 乙","カクウ","オツ","")
+        };
+        Exception? failure=null;bool checkedDialog=false;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
+            var w=Application.Current.Windows.OfType<Window>().FirstOrDefault(x=>x.Title=="生徒名列");
+            try
+            {
+                if(w==null||!privateRosterOpen)throw new InvalidOperationException("roster dialog privacy guard");
+                w.UpdateLayout();
+                IEnumerable<DependencyObject> Walk(DependencyObject node){yield return node;for(int i=0;i<System.Windows.Media.VisualTreeHelper.GetChildrenCount(node);i++)foreach(var child in Walk(System.Windows.Media.VisualTreeHelper.GetChild(node,i)))yield return child;}
+                T Find<T>(string name) where T:FrameworkElement=>Walk(w).OfType<T>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)==name);
+                var filter=Find<ComboBox>("名列クラス選択");var query=Find<TextBox>("名列氏名検索");var table=Walk(w).OfType<DataGrid>().Single();
+                if((string?)filter.SelectedValue!=classId||table.Items.Count!=2||table.ClipboardCopyMode!=DataGridClipboardCopyMode.None)throw new InvalidOperationException("roster scope");
+                var edit=Find<Button>("名列を修正");if(edit.IsEnabled)throw new InvalidOperationException("roster edit without selection");
+                query.Text="かくうこう";w.UpdateLayout();if(table.Items.Count!=1||((RosterDisplay)table.Items[0]).Number!=1)throw new InvalidOperationException("roster kana query");
+                table.SelectedIndex=0;if(!edit.IsEnabled)throw new InvalidOperationException("roster edit selection");
+                query.Clear();w.UpdateLayout();if(table.Items.Count!=2)throw new InvalidOperationException("roster query reset");
+                checkedDialog=true;
+            }
+            catch(Exception ex){failure=ex;}
+            finally{w?.Close();}
+        }));
+        try{open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));if(failure!=null)throw failure;if(!checkedDialog||privateRosterOpen)throw new InvalidOperationException("roster guard lifetime");}
+        finally{demoRoster=previous;}
     }
     private FrameworkElement RosterPasteView(Window owner,Func<List<RosterStudent>> current,Action<List<RosterStudent>> saved)
     {

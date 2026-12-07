@@ -345,6 +345,7 @@ internal sealed partial class DeskWindow
         var rosterSelector=Walk(this).OfType<ComboBox>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="名列対象クラス");rosterSelector.SelectedValue=data.Classes.First().Id;UpdateLayout();
         Click("授業出欠");if((string?)Walk(this).OfType<ComboBox>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="出欠対象授業").SelectedValue!=data.Groups.First().Id)throw new InvalidOperationException("attendance group memory");
         Click("生徒名列");if((string?)Walk(this).OfType<ComboBox>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="名列対象クラス").SelectedValue!=data.Classes.First().Id)throw new InvalidOperationException("roster class memory");
+        CheckRosterWorkspace(Find("名列を開く"),data.Classes.First().Id);
         Click("考査管理");if(managementPage!="exams")throw new InvalidOperationException("exam group");
         Click("授業管理");if(managementPage!="counts")throw new InvalidOperationException("group tab memory");
         Click("設定");if(managementPage!="settings")throw new InvalidOperationException("settings group");
