@@ -18,3 +18,6 @@ User approved direction to revise read-only rule on 2026-12-07. AGENTS permits o
 
 ### M19/M22共通マスタ追補（2026-12-08）
 既存IDを保全し、管理用学年番号（既定1〜6）・組番号（学年内1〜n）と表示名/別名を分ける。全学年共通の組設定を既定とし、例外学年のみ個別設定。共通変更の差分確認・参照済みクラスのID保持をM22と共用。M20通信に名列を渡さない専用DTO境界と模擬通信カナリア検査を公開条件とする。詳しくは ROSTER_IMPORT_M22.md §§10–12。
+
+## 統合設計への接続
+共通マスタ・学期境界の状態と優先順位・考査割当・Google変更からの再承認・検証順序は [SCHOOL_WORKFLOW_DESIGN.md](SCHOOL_WORKFLOW_DESIGN.md) §§2–7 を参照。詳細な安全条件は本書とAGENTSを保持。現行LessonEngineとAttendance.Columnsの既存キー/実績保全が必須。
