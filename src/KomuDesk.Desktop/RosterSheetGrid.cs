@@ -40,7 +40,7 @@ internal sealed class RosterSheetGrid : Grid
         SetColumn(v,1);Children.Add(v);SetRow(h,1);Children.Add(h);
         v.ValueChanged+=(_,_)=>canvas.InvalidateVisual();h.ValueChanged+=(_,_)=>canvas.InvalidateVisual();
         canvas.SizeChanged+=(_,_)=>UpdateScroll();
-        timer.Tick+=(_,_)=>{if(!dragging||resizeCol!=0)return;var p=Mouse.GetPosition(canvas);if(p.Y<HH)v.Value=Math.Max(0,v.Value-1);else if(p.Y>canvas.ActualHeight-8)v.Value=Math.Min(v.Maximum,v.Value+1);if(p.X<LW)h.Value=Math.Max(0,h.Value-1);else if(p.X>canvas.ActualWidth-8)h.Value=Math.Min(h.Maximum,h.Value+1);Extend(p);};
+        timer.Tick+=(_,_)=>{if(!dragging||resizeCol!=0)return;var p=Mouse.GetPosition(canvas);if(dragMode is 0 or 1){if(p.Y<HH)v.Value=Math.Max(0,v.Value-1);else if(p.Y>canvas.ActualHeight-8)v.Value=Math.Min(v.Maximum,v.Value+1);}if(dragMode is 0 or 2){if(p.X<LW)h.Value=Math.Max(0,h.Value-1);else if(p.X>canvas.ActualWidth-8)h.Value=Math.Min(h.Maximum,h.Value+1);}Extend(p);};
         canvas.LostMouseCapture+=(_,_)=>{dragging=false;resizeCol=0;timer.Stop();};
         canvas.MouseLeftButtonDown+=Down;canvas.MouseMove+=Move;
         canvas.MouseLeftButtonUp+=(_,e)=>{if(dragging){if(resizeCol==0)Extend(e.GetPosition(canvas));dragging=false;resizeCol=0;timer.Stop();canvas.ReleaseMouseCapture();e.Handled=true;}};

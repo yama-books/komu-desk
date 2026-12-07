@@ -48,7 +48,7 @@ internal sealed partial class DeskWindow
         Add(top,Text("汎用名列取り込み",22,true),Text("原本は変更しません。確定した名列だけをこのPCで暗号化保存します。外部送信は行いません。実データは校内規則に従って扱ってください。",12,false,Muted));
         var status=Text("Excel・CSV・TSVを選択してください。",12,false,Muted);status.TextWrapping=TextWrapping.Wrap;
         var sheet=new TabControl{MinHeight=34,TabStripPlacement=Dock.Bottom,Padding=new Thickness(0)};
-        var sheetIndices=new List<int>();var showHidden=new CheckBox{Content="非表示シートも表示"};
+        var sheetIndices=new List<int>();var showHidden=new CheckBox{Content="補助・非表示シートも表示"};
         var raw=new RosterSheetGrid();var rangeBox=new TextBox{Width=110,Margin=new Thickness(4,0,8,0)};
         var selectionInfo=Text("範囲を選択",12,false,Muted);
         raw.SelectionChanged+=()=>{rangeBox.Text=raw.Address;selectionInfo.Text=raw.SelectionSummary;};
@@ -81,7 +81,7 @@ internal sealed partial class DeskWindow
             if(reset){decisions.Clear();overrides.Clear();analyzed=Array.Empty<RosterRowCandidate>();}
             try
             {
-                if(Current()<0)return;
+                if(Current()<0){grid.ItemsSource=null;status.Text="表示するシートを詳細設定から選択してください。";return;}
                 var rows=new List<RosterRowCandidate>();int count=0;
                 for(int i=0;i<sheets.Length;i++)
                 {
@@ -107,7 +107,7 @@ internal sealed partial class DeskWindow
         void RebuildTabs(int prefer=-1)
         {
             sheet.Items.Clear();sheetIndices.Clear();
-            for(int i=0;i<sheets.Length;i++){if(sheets[i].Hidden&&showHidden.IsChecked!=true)continue;sheetIndices.Add(i);sheet.Items.Add(new TabItem{Header=sheets[i].Name+(sheets[i].Hidden?"（非表示）":"")+(sheets[i].ReadError!=null?" ⚠":"")});}
+            for(int i=0;i<sheets.Length;i++){if((sheets[i].Hidden||sheets[i].Name.Equals("SelectOption",StringComparison.OrdinalIgnoreCase))&&showHidden.IsChecked!=true)continue;sheetIndices.Add(i);sheet.Items.Add(new TabItem{Header=sheets[i].Name+(sheets[i].Hidden?"（非表示）":"")+(sheets[i].ReadError!=null?" ⚠":"")});}
             sheet.SelectedIndex=sheetIndices.Contains(prefer)?sheetIndices.IndexOf(prefer):sheetIndices.Count>0?0:-1;
         }
         void RefreshRaw(){raw.LoadSheet(Current()>=0?sheets[Current()]:null);}
@@ -118,7 +118,7 @@ internal sealed partial class DeskWindow
             setting=true;sheets=value;choices.Clear();regions.Clear();grid.ItemsSource=null;detail.Text="";
             included.Clear();RebuildTabs();grade.SelectedIndex=0;ClassChoices("");setting=false;
             RefreshRaw();
-            if(sheets.Length==0)status.Text="シートがありません。";else Analyze();
+            if(sheets.Length==0)status.Text="シートがありません。";else if(Current()<0)status.Text="補助・非表示シートのみです。詳細設定から表示してください。";else Analyze();
         }
         void File()
         {
@@ -145,7 +145,7 @@ internal sealed partial class DeskWindow
             var p=new StackPanel{Margin=new Thickness(12)};var regionSelect=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Index"};
             var h=new TextBox{Text="1"};var first=new TextBox{Text="2"};var last=new TextBox{Text=(current.Cells.Select(c=>c.Row).DefaultIfEmpty(2).Max()).ToString()};
             var left=new TextBox{Text="A"};var right=new TextBox{Text=LessonReports.ExcelColumn(current.Cells.Select(c=>c.Column).DefaultIfEmpty(1).Max())};
-            var mapPanel=new WrapPanel();var map=new Dictionary<string,ComboBox>();var note=Text("",12,false,Muted);note.TextWrapping=TextWrapping.Wrap;
+            var mapPanel=new WrapPanel();var advancedRoles=new WrapPanel();var map=new Dictionary<string,ComboBox>();var note=Text("",12,false,Muted);note.TextWrapping=TextWrapping.Wrap;
             var extraName=new TextBox{MinWidth=100};var extraColumn=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=100};
             var extras=new Dictionary<string,int>();var extraList=Text("",12,false,Muted);
             var rg=new ComboBox{ItemsSource=new[]{new Choice("","シート設定を使用")}.Concat(source.Grades.Select(g=>new Choice(g.Id,g.Name))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=0,MinWidth=150};
@@ -161,11 +161,11 @@ internal sealed partial class DeskWindow
             void BuildRoles(Dictionary<string,int>? values=null)
             {
                 var old=values??map.Where(x=>x.Value.SelectedValue is string id&&int.TryParse(id,out _)).ToDictionary(x=>x.Key,x=>int.Parse((string)x.Value.SelectedValue));
-                map.Clear();mapPanel.Children.Clear();var cols=Columns();
+                map.Clear();mapPanel.Children.Clear();advancedRoles.Children.Clear();var cols=Columns();
                 foreach(var (key,label) in new[]{("grade-number","学年番号"),("grade-name","学年名"),("class-number","組番号"),("class-name","組名"),("number","出席番号"),("name","氏名"),("surname","姓"),("given","名"),("reading","読み"),("surname-kana","姓カナ"),("given-kana","名カナ"),("student-code","学籍番号")})
                 {
                     var cb=new ComboBox{ItemsSource=cols,DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=155,SelectedValue=old.TryGetValue(key,out int col)?col.ToString():""};
-                    var panel=new StackPanel{Margin=new Thickness(3)};Add(panel,Text(label,12),cb);mapPanel.Children.Add(panel);map[key]=cb;
+                    var panel=new StackPanel{Margin=new Thickness(3)};Add(panel,Text(label,12),cb);if(key is "number" or "name" or "reading" or "grade-name" or "class-name" or "student-code")mapPanel.Children.Add(panel);else advancedRoles.Children.Add(panel);map[key]=cb;
                 }
                 extraColumn.ItemsSource=cols;extraColumn.SelectedIndex=0;
             }
@@ -189,11 +189,13 @@ internal sealed partial class DeskWindow
             {
                 try{var candidate=list.ToList();int n=regionSelect.SelectedIndex;if(add)candidate.Add(ReadRegion());else if(n>=0)candidate[n]=ReadRegion();else return;Validate(candidate);list=candidate;RefreshList(add?list.Count-1:n);note.Text="領域を設定しました。";}catch{note.Text="範囲・必須列・領域重複を確認してください。";}
             }
-            Add(p,Text("列を選択して領域ごとに設定",20,true),regionSelect);
+            Add(p,Text(fromSelection?"選択範囲の列対応":"登録済み範囲の管理",20,true));if(!fromSelection)p.Children.Add(regionSelect);
             var range=new WrapPanel();foreach(var (label,control) in new[]{("見出し行（なし=0）",h),("開始行",first),("終了行",last),("開始列",left),("終了列",right)}){var field=new StackPanel{Margin=new Thickness(3)};control.MinWidth=80;Add(field,Text(label,12),control);range.Children.Add(field);}
-            var affiliation=new WrapPanel();Add(affiliation,Text("この領域の不足学年"),rg,Text("不足組"),rc);Add(p,range,affiliation,Btn("見出しに合わせて列候補更新",()=>BuildRoles()),mapPanel,Text("任意備考（明示選択した列だけ。機微情報の登録は避けてください）",13,true));
-            var extraBar=new WrapPanel();Add(extraBar,Text("項目名"),extraName,extraColumn,Btn("備考列を追加",()=>{string name=extraName.Text.Trim();if(name==""||name.Length>100||extraColumn.SelectedValue is not string v||!int.TryParse(v,out int col))return;extras["extra:"+name]=col;RefreshExtra();}),Btn("備考指定を全解除",()=>{extras.Clear();RefreshExtra();}));Add(p,extraBar,extraList);
-            var actions=new WrapPanel();Add(actions,Btn("新規領域を追加",()=>Change(true)),Btn("選択領域を更新",()=>Change(false)),Btn("選択領域を削除",()=>{int n=regionSelect.SelectedIndex;if(n>=0){list.RemoveAt(n);RefreshList(Math.Min(n,list.Count-1));}}),Btn("設定を適用",()=>{try{if(fromSelection&&regionSelect.SelectedIndex<0){list.Add(ReadRegion());}Validate(list);regions[i]=list.ToArray();included.Add(i);editor.Close();Analyze();}catch{note.Text="領域を確認してください。";}}),Btn("取消",editor.Close));Add(p,actions,note);
+            var affiliation=new WrapPanel();Add(affiliation,Text("この領域の不足学年"),rg,Text("不足組"),rc);Add(p,range,affiliation,mapPanel);var detailRoles=new StackPanel();Add(detailRoles,Btn("見出しの列名を更新",()=>BuildRoles()),advancedRoles,Text("任意備考（必要な列のみ）",13,true));
+            var extraBar=new WrapPanel();Add(extraBar,Text("項目名"),extraName,extraColumn,Btn("備考列を追加",()=>{string name=extraName.Text.Trim();if(name==""||name.Length>100||extraColumn.SelectedValue is not string v||!int.TryParse(v,out int col))return;extras["extra:"+name]=col;RefreshExtra();}),Btn("備考指定を全解除",()=>{extras.Clear();RefreshExtra();}));Add(detailRoles,extraBar,extraList);p.Children.Add(new Expander{Header="詳細な列対応・備考",Content=detailRoles});
+            var actions=new WrapPanel();
+            if(!fromSelection)Add(actions,Btn("選択範囲を削除",()=>{int n=regionSelect.SelectedIndex;if(n>=0){list.RemoveAt(n);RefreshList(Math.Min(n,list.Count-1));}}));
+            Add(actions,Btn(fromSelection?"範囲を追加":"適用",()=>{try{var candidate=list.ToList();if(fromSelection)candidate.Add(ReadRegion());else if(regionSelect.SelectedIndex>=0)candidate[regionSelect.SelectedIndex]=ReadRegion();Validate(candidate);regions[i]=candidate.ToArray();included.Add(i);editor.Close();Analyze();}catch(InvalidDataException ex){note.Text=ex.Message;}catch{note.Text="領域・列対応を確認してください。";}}),Btn("取消",editor.Close));Add(p,actions,note);
             RefreshList(fromSelection?-1:list.Count>0?0:-1);
             if(fromSelection)
             {
@@ -274,9 +276,10 @@ internal sealed partial class DeskWindow
             w.Loaded+=(_,_)=>w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
                 try
                 {
-                    Load(new[]{GenericRoster.ReadDelimited("出席番号\t氏名\tフリガナ\n1\t架空取込甲\tカクウトリコミコウ",'\t'),new RosterSheet("SelectOption",new[]{new RosterCell(1,1,"架空補助")},true),new RosterSheet("架空別シート",new[]{new RosterCell(12,5,"架空欄外")})});
+                    Load(new[]{GenericRoster.ReadDelimited("出席番号\t氏名\tフリガナ\n1\t架空取込甲\tカクウトリコミコウ",'\t'),new RosterSheet("SelectOption",new[]{new RosterCell(1,1,"架空補助")}),new RosterSheet("架空別シート",new[]{new RosterCell(12,5,"架空欄外")})});
                     raw.CheckCoordinateSelection();
                     if(sheet.Items.Count!=2||!raw.SelectAddress("A1:C2")||raw.Address!="A1:C2")throw new InvalidOperationException("sheet tabs/range");
+                    showHidden.IsChecked=true;if(sheet.Items.Count!=3)throw new InvalidOperationException("helper tab available");showHidden.IsChecked=false;
                     sheet.SelectedIndex=1;if(raw.SheetName!="架空別シート"||!raw.SelectAddress("E12")||raw.SelectedValue!="架空欄外")throw new InvalidOperationException("sheet raw outside");
                     sheet.SelectedIndex=0;included.Add(0);
                     grade.SelectedValue=source.Grades[0].Id;cls.SelectedValue=source.Classes[0].Id;Analyze();
