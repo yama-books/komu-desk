@@ -101,7 +101,7 @@ internal sealed partial class DeskWindow
                 "timetable"=>BuildTimetablePage(Modal),
                 "counts"=>BuildCountsPage(Modal),
                 "lesson-days"=>BuildLessonDaysPage(Modal),
-                "attendance"=>SimplePage("授業出欠","担当授業を選び、授業日・生徒別に出欠を記録します。",("spreadsheet","出欠簿を開く",()=>Modal(()=>OpenAttendance())),("classes","生徒名列へ",()=>Select("roster"))),
+                "attendance"=>BuildAttendanceHub(Modal,()=>Select("roster")),
                 "roster"=>BuildRosterHub(Modal),
                 "exams"=>BuildExamHub(Modal),
                 "tasks"=>BuildTasksPage(Modal),
@@ -118,12 +118,34 @@ internal sealed partial class DeskWindow
         refreshManagement=Refresh;
         Refresh();return root;
     }
+    private string rosterClassFilter="";
     private FrameworkElement BuildRosterHub(Action<Action> modal)
     {
-        var p=new StackPanel();Add(p,Text("生徒名列",24,true),Text("名列の登録・確認はこの画面から。データはローカルの暗号化領域に保存します。",12,false,Muted));
-        var bar=new WrapPanel();Add(bar,Tool("spreadsheet","名列取り込み",()=>modal(GenericRosterPreview)),Tool("classes","登録済み名列",()=>modal(RosterSettings)));p.Children.Add(bar);
-        p.Children.Add(new Expander{Header="詳細",Content=Tool("spreadsheet","従来の名列貼り付け",()=>modal(()=>RosterSettings(true)))});
+        var p=new StackPanel();Add(p,Text("生徒名列",24,true),Text("名列の確認・取り込み。氏名は専用画面でのみ表示します。",12,false,Muted));
+        var classes=new ComboBox{ItemsSource=new[]{new Choice("","全クラス")}.Concat(data.Classes.Select(c=>new Choice(c.Id,(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=data.Classes.Any(c=>c.Id==rosterClassFilter)?rosterClassFilter:"",MinWidth=180};
+        System.Windows.Automation.AutomationProperties.SetName(classes,"名列対象クラス");
+        classes.SelectionChanged+=(_,_)=>rosterClassFilter=classes.SelectedValue as string??"";
+        var actions=new WrapPanel();Add(actions,Primary("classes","名列を開く",()=>modal(()=>RosterSettings(false,classes.SelectedValue as string))),Tool("spreadsheet","名列取り込み",()=>modal(GenericRosterPreview)));
+        Add(p,Text("対象クラス",13,true),classes,actions,Text("年度 "+data.YearFrom+" ～ "+data.YearTo,12,false,Muted));
+        p.Children.Add(new Expander{Header="詳細",Content=Tool("spreadsheet","従来の名列貼り付け",()=>modal(()=>RosterSettings(true,classes.SelectedValue as string)))});
         return PageScroll(p);
+    }
+    private FrameworkElement BuildAttendanceHub(Action<Action> modal,Action roster)
+    {
+        var p=new StackPanel();Add(p,Text("授業出欠",24,true),Text("担当授業と期間を選択します。氏名・出欠は専用画面内で扱います。",12,false,Muted));
+        var groups=new ComboBox{ItemsSource=GroupChoices(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=ValidLessonGroup(),MinWidth=180};
+        System.Windows.Automation.AutomationProperties.SetName(groups,"出欠対象授業");
+        var first=SchoolData.ParseDate(data.YearFrom);var last=SchoolData.ParseDate(data.YearTo);
+        var from=new DatePicker{SelectedDate=countFrom is DateTime a&&a>=first&&a<=last?a:first};
+        var to=new DatePicker{SelectedDate=countTo is DateTime b&&b>=first&&b<=last?b:last};
+        System.Windows.Automation.AutomationProperties.SetName(from,"出欠開始日");System.Windows.Automation.AutomationProperties.SetName(to,"出欠終了日");
+        var note=Text("",12,false,Muted);
+        bool Valid()=>groups.SelectedValue is string id&&data.Groups.Any(g=>g.Id==id)&&from.SelectedDate is DateTime a&&to.SelectedDate is DateTime b&&a>=first&&a<=b&&b<=last;
+        var open=Primary("spreadsheet","出欠簿を開く",()=>{if(!Valid())return;lessonGroupFilter=(string)groups.SelectedValue;countFrom=from.SelectedDate;countTo=to.SelectedDate;modal(()=>OpenAttendance(groupId:lessonGroupFilter,rangeFrom:countFrom,rangeTo:countTo));});
+        void Check(){open.IsEnabled=Valid();note.Text=open.IsEnabled?"未入力と出席確定は区別します。":"対象授業と年度内の期間を選択してください。";}
+        groups.SelectionChanged+=(_,_)=>{lessonGroupFilter=groups.SelectedValue as string??"";Check();};from.SelectedDateChanged+=(_,_)=>Check();to.SelectedDateChanged+=(_,_)=>Check();
+        var dates=new WrapPanel();Add(dates,from,Text("～"),to,Tool("calendar","年度全体",()=>{from.SelectedDate=first;to.SelectedDate=last;}));
+        var actions=new WrapPanel();Add(actions,open,Tool("classes","生徒名列へ",roster));Add(p,Text("担当授業",13,true),groups,Text("期間",13,true),dates,actions,note);Check();return PageScroll(p);
     }
     private FrameworkElement BuildExamHub(Action<Action> modal)
     {
@@ -316,7 +338,14 @@ internal sealed partial class DeskWindow
         Click("授業管理");if(managementPage!="timetable")throw new InvalidOperationException("lesson group");
         Click("授業数");if(managementPage!="counts")throw new InvalidOperationException("lesson tab");
         Click("生徒・出欠");if(managementPage!="attendance")throw new InvalidOperationException("student group");
+        var selector=Walk(this).OfType<ComboBox>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="出欠対象授業");selector.SelectedValue=data.Groups.First().Id;UpdateLayout();
+        if(!Find("出欠簿を開く").IsEnabled)throw new InvalidOperationException("attendance hub selection");
         Click("生徒名列");if(managementPage!="roster")throw new InvalidOperationException("roster tab");
+        Find("名列を開く");Find("名列取り込み");
+        var rosterSelector=Walk(this).OfType<ComboBox>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="名列対象クラス");rosterSelector.SelectedValue=data.Classes.First().Id;UpdateLayout();
+        Click("授業出欠");if((string?)Walk(this).OfType<ComboBox>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="出欠対象授業").SelectedValue!=data.Groups.First().Id)throw new InvalidOperationException("attendance group memory");
+        Click("生徒名列");if((string?)Walk(this).OfType<ComboBox>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="名列対象クラス").SelectedValue!=data.Classes.First().Id)throw new InvalidOperationException("roster class memory");
+        CheckRosterWorkspace(Find("名列を開く"),data.Classes.First().Id);
         Click("考査管理");if(managementPage!="exams")throw new InvalidOperationException("exam group");
         Click("授業管理");if(managementPage!="counts")throw new InvalidOperationException("group tab memory");
         Click("設定");if(managementPage!="settings")throw new InvalidOperationException("settings group");
