@@ -101,7 +101,8 @@ internal sealed partial class DeskWindow
         {from.SelectedDate=rf;to.SelectedDate=rt;term.SelectedIndex=term.Items.Count-1;}
         var dateLabel=Text("授業を選択",15,true);
         var status=Text("未入力は出席ではありません。",12,false,Muted);
-        var lessonSummary=Text("",12,false,Muted);
+        var lessonSummary=Text("",12,false,Muted);var periodSummary=Text("",12,false,Muted);
+        AutomationProperties.SetName(periodSummary,"出欠期間集計");
         var search=new TextBox{MinHeight=32,MaxWidth=520,HorizontalAlignment=HorizontalAlignment.Left,MinWidth=260};
         var candidates=new ListBox{DisplayMemberPath="Label",MaxHeight=110,MaxWidth=520,MinWidth=260,HorizontalAlignment=HorizontalAlignment.Left,Visibility=Visibility.Collapsed};
         var grid=Table();grid.IsReadOnly=true;grid.CanUserAddRows=false;grid.CanUserDeleteRows=false;grid.SelectionUnit=DataGridSelectionUnit.Cell;
@@ -181,6 +182,7 @@ internal sealed partial class DeskWindow
                     return new AttendanceRow(s,s.Number,s.Name,cells,t.Absent,t.Special,t.Late,t.Early,t.Present,t.Unentered);
                 }).ToArray();
                 grid.ItemsSource=rows;
+                periodSummary.Text=$"期間合計（延べ人数・現行授業のみ） 出席 {rows.Sum(r=>r.Present)} / 欠席 {rows.Sum(r=>r.Absent)} / 特殊 {rows.Sum(r=>r.Special)} / 遅刻 {rows.Sum(r=>r.Late)} / 早退 {rows.Sum(r=>r.Early)} / 未入力 {rows.Sum(r=>r.Unentered)}";
                 if(focusId!=null&&focusColumn is int c&&c>=0&&c<grid.Columns.Count)
                 {
                     var row=rows.FirstOrDefault(r=>r.Student.Id==focusId);
@@ -195,7 +197,7 @@ internal sealed partial class DeskWindow
             if(!NoPending())return;
             try
             {
-                if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime b)return;
+                if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime b||a>b||a<SchoolData.ParseDate(data.YearFrom)||b>SchoolData.ParseDate(data.YearTo))throw new InvalidOperationException();
                 var gid=GroupId();var g=data.Groups.Find(x=>x.Id==gid);
                 var next=g==null?Array.Empty<AttendanceColumn>():Attendance.Columns(data,gid,a,b,DateTime.Now,saved);
                 pupils=g==null?Array.Empty<RosterStudent>():roster.Where(s=>s.Year==data.YearFrom&&s.ClassId==g.ClassId).OrderBy(s=>s.Number).ThenBy(s=>s.EnrolledFrom??s.Year).ToArray();
@@ -222,7 +224,12 @@ internal sealed partial class DeskWindow
                 if(active>=0)SelectDate(active);
                 status.Text=pupils.Length==0?"対象クラスに名列がありません。上部の「名列取り込み」から登録してください。":"保存済みデータを表示しています。";
             }
-            catch{status.Text="年度・期間または出欠データを確認してください。";}
+            catch{
+                // Never leave a stale editable table under a new invalid group or period.
+                refreshing=true;cols=Array.Empty<AttendanceColumn>();pupils=Array.Empty<RosterStudent>();rows=Array.Empty<AttendanceRow>();active=-1;undo=null;
+                grid.ItemsSource=null;grid.FrozenColumnCount=0;grid.Columns.Clear();search.Clear();FindCandidates();UpdateHeader();periodSummary.Text="";
+                status.Text="年度・期間または出欠データを確認してください。";
+            }
             finally{refreshing=false;}
         }
         void Stage(RosterStudent pupil,int? code,bool origin)
@@ -410,11 +417,12 @@ internal sealed partial class DeskWindow
         owner.Closing+=(_,e)=>{if(pendingKey!=null&&MessageBox.Show(owner,"未確定の入力を破棄して閉じますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)e.Cancel=true;};
         var previousButton=Btn("前の授業",()=>Move(-1));var nextButton=Btn("次の授業",()=>Move(1));
         AutomationProperties.SetName(previousButton,"出欠前の授業");AutomationProperties.SetName(nextButton,"出欠次の授業");
-        Add(bar,group,Tool("classes","名列取り込み",()=>{if(!NoPending())return;GenericRosterPreview();try{roster=ReadRoster();Reload(Current()?.Key);}catch{status.Text="名列を再読込できませんでした。";}}),term,Btn("学期設定",ConfigureTerms),from,Text("～"),to,Btn("期間を適用",()=>{if(!NoPending())return;refreshing=true;term.SelectedIndex=term.Items.Count-1;refreshing=false;Reload(Current()?.Key);}),previousButton,nextButton);
+        Add(bar,group,Tool("classes","名列取り込み",()=>{if(!NoPending())return;GenericRosterPreview(owner);try{roster=ReadRoster();Reload(Current()?.Key);}catch{status.Text="名列を再読込できませんでした。";}}),term,from,Text("～"),to,Btn("期間を適用",()=>{if(!NoPending())return;refreshing=true;term.SelectedIndex=term.Items.Count-1;refreshing=false;Reload(Current()?.Key);}),previousButton,nextButton);
         Add(top,Text("出欠簿",23,true),bar,dateLabel,Text("生徒検索 · 漢字・かな・出席番号",12,false,Muted),search,candidates);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
-        var footer=new StackPanel();var buttons=new WrapPanel();var undoButton=Btn("直前の取消",Undo);AutomationProperties.SetName(undoButton,"出欠取消");Add(buttons,Btn("出欠確認完了",ConfirmAll),undoButton,Btn("Excel出力",Export),Btn("印刷",PrintAttendance),Btn("閉じる",owner.Close));
-        Add(footer,Text("0 出席   1 欠席   2 特殊欠席   3 遅刻   4 早退  /  灰色：未入力・対象外",12,false,Muted),lessonSummary,status,buttons);
+        var footer=new StackPanel();var buttons=new WrapPanel();var undoButton=Btn("直前の取消",Undo);AutomationProperties.SetName(undoButton,"出欠取消");Add(buttons,Primary("check","出欠確認完了",ConfirmAll),undoButton,Tool("spreadsheet","Excel出力",Export),Tool("close","閉じる",owner.Close));
+        var advanced=new WrapPanel();Add(advanced,Tool("printer","印刷",PrintAttendance),Tool("calendar","学期設定",ConfigureTerms));
+        Add(footer,Text("0 出席   1 欠席   2 特殊欠席   3 遅刻   4 早退  /  灰色：未入力・対象外",12,false,Muted),lessonSummary,periodSummary,status,buttons,new Expander{Header="詳細",Content=advanced});
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);root.Children.Add(grid);
         var preferred=initial==null?null:new AttendanceKey(data.YearFrom,initial.Date,initial.Period,initial.GroupId);
         Reload(preferred);
@@ -472,6 +480,7 @@ internal sealed partial class DeskWindow
         if(Code(p3)!=4)throw new Exception("attendance undo restore");
         var lesson=LessonEngine.Day(data,SchoolData.ParseDate(key.Date),DateTime.Now).Lessons.Single(l=>l.GroupId==key.GroupId&&l.Period==key.Period);
         if(AttendanceStatus(lesson)!="出欠確認済み")throw new Exception("attendance confirmation cache");
+        if(!Find<TextBlock>("出欠期間集計").Text.Contains("未入力"))throw new Exception("attendance summary missing");
         var term=Find<ComboBox>("出欠期間");int all=grid.Columns.Count;term.SelectedIndex=1;UpdateLayout();if(grid.Columns.Count>=all||grid.Columns.Count<=8)throw new Exception("attendance term range");term.SelectedIndex=0;UpdateLayout();if(grid.Columns.Count!=all)throw new Exception("attendance whole year range");
     }
     internal void CheckAttendanceVault()

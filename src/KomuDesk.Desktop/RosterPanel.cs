@@ -11,36 +11,42 @@ internal sealed partial class DeskWindow
     private sealed record RosterDisplay(string Id,string Class,int Number,string Name,string SurnameKana,string GivenKana,string Enrollment);
     private sealed record RosterDisplayPreview(int Row,string ClassCode,string Class,int Number,string Name,string Status);
     private void RosterSettings()=>RosterSettings(false);
-    private void RosterSettings(bool wizard)
+    private void RosterSettings(bool wizard,string? initialClass=null)
     {
         if(updateBusy){MessageBox.Show(management??this,"更新処理中です。終了後に名列を開いてください。");return;}
         bool previous=privateRosterOpen;privateRosterOpen=true;
-        try{RosterSettingsCore(wizard);}finally{privateRosterOpen=previous;}
+        try{RosterSettingsCore(wizard,initialClass);}finally{privateRosterOpen=previous;}
     }
-    private void RosterSettingsCore(bool wizard)
+    private void RosterSettingsCore(bool wizard,string? initialClass)
     {
         if(data.Classes.Count==0){MessageBox.Show(management??this,"先に学年とクラスを登録してください。");return;}
         try
         {
             var existing=ReadRoster();var w=Dialog("生徒名列",880,690);
-            var tabs=new TabControl{Margin=new Thickness(12)};var roster=new TabItem{Header="登録済み名列"};var paste=new TabItem{Header="Excelから貼り付け"};tabs.Items.Add(roster);tabs.Items.Add(paste);
+            var tabs=new TabControl{Margin=new Thickness(12)};var roster=new TabItem{Header="名列"};var paste=new TabItem{Header="従来の貼り付け"};tabs.Items.Add(roster);tabs.Items.Add(paste);
             var list=new DockPanel();var top=new StackPanel();
-            var filter=new ComboBox{ItemsSource=new[]{new Choice("","全クラス")}.Concat(data.Classes.Select(c=>new Choice(c.Id,(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=0};
-            var status=Text("",12,false,Muted);Add(top,Text("登録済み名列",20,true),Text("年度 "+data.YearFrom+" ～ "+data.YearTo+" · この画面だけで氏名を表示",12,false,Muted),filter,status);DockPanel.SetDock(top,Dock.Top);list.Children.Add(top);
-            var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Extended;
+            var filter=new ComboBox{ItemsSource=new[]{new Choice("","全クラス")}.Concat(data.Classes.Select(c=>new Choice(c.Id,(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=data.Classes.Any(c=>c.Id==initialClass)?initialClass:"",MinWidth=160};
+            var query=new TextBox{MinWidth=200,MinHeight=30};var currentOnly=new CheckBox{Content="本日在籍中のみ",Margin=new Thickness(4)};
+            System.Windows.Automation.AutomationProperties.SetName(query,"名列氏名検索");System.Windows.Automation.AutomationProperties.SetName(filter,"名列クラス選択");
+            var filters=new WrapPanel();Add(filters,filter,Text("氏名・かな・番号"),query,currentOnly);
+            var status=Text("",12,false,Muted);Add(top,Text("登録済み名列",20,true),Text("年度 "+data.YearFrom+" ～ "+data.YearTo+" · この画面だけで氏名を表示",12,false,Muted),filters,status);DockPanel.SetDock(top,Dock.Top);list.Children.Add(top);
+            var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Extended;grid.ClipboardCopyMode=DataGridClipboardCopyMode.None;grid.EnableRowVirtualization=true;
             foreach(var (label,key) in new[]{("組","Class"),("番","Number"),("氏名","Name"),("姓カナ","SurnameKana"),("名カナ","GivenKana"),("在籍期間","Enrollment")})grid.Columns.Add(Col(label,key));
             void Refresh()
             {
                 var id=filter.SelectedValue as string??"";
-                var rows=existing.Where(r=>r.Year==data.YearFrom&&(id==""||r.ClassId==id)).OrderBy(r=>r.ClassId).ThenBy(r=>r.Number).Select(r=>new RosterDisplay(r.Id,data.Classes.Find(c=>c.Id==r.ClassId)?.Name??"未登録クラス",r.Number,r.Name,r.SurnameKana,r.GivenKana,(r.EnrolledFrom??r.Year)+" ～ "+(r.EnrolledTo??"在籍中"))).ToArray();
-                grid.ItemsSource=rows;status.Text=rows.Length+"人";
+                var scoped=existing.Where(r=>r.Year==data.YearFrom&&(id==""||r.ClassId==id)&&(currentOnly.IsChecked!=true||r.ActiveOn(SchoolData.Iso(DateTime.Today)))).ToArray();
+                var matches=string.IsNullOrWhiteSpace(query.Text)?scoped:scoped.GroupBy(r=>r.ClassId).SelectMany(g=>Attendance.Search(g,data.YearFrom,g.Key,query.Text)).ToArray();
+                string ClassLabel(string cid){var c=data.Classes.Find(x=>x.Id==cid);return c==null?"未登録クラス":(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name;}
+                var rows=matches.OrderBy(r=>ClassLabel(r.ClassId),StringComparer.CurrentCulture).ThenBy(r=>r.Number).Select(r=>new RosterDisplay(r.Id,ClassLabel(r.ClassId),r.Number,r.Name,r.SurnameKana,r.GivenKana,(r.EnrolledFrom??r.Year)+" ～ "+(r.EnrolledTo??"在籍中"))).ToArray();
+                grid.ItemsSource=rows;status.Text=rows.Length+" / "+scoped.Length+"人（在籍履歴を含む場合は同一人物の複数所属あり）";
             }
-            filter.SelectionChanged+=(_,_)=>Refresh();
-            var bar=new WrapPanel();Add(bar,Tool("trash","選択した名列を削除",()=>{
+            filter.SelectionChanged+=(_,_)=>Refresh();query.TextChanged+=(_,_)=>Refresh();currentOnly.Checked+=(_,_)=>Refresh();currentOnly.Unchecked+=(_,_)=>Refresh();
+            var bar=new WrapPanel();var delete=Tool("trash","選択した名列を削除",()=>{
                 var ids=grid.SelectedItems.Cast<RosterDisplay>().Select(r=>r.Id).ToHashSet();if(ids.Count==0)return;
                 if(MessageBox.Show(w,ids.Count+"件の名列を削除しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
                 try{if(ReadAttendance().Any(s=>ids.Any(id=>Attendance.ReferencesStudent(new[]{s},id)))||existing.Any(p=>ids.Contains(p.Id)&&existing.Any(other=>other.Id!=p.Id&&other.StablePersonId==p.StablePersonId))){MessageBox.Show(w,"出欠履歴または転籍履歴のある生徒は削除できません。在籍終了として管理してください。");return;}var next=existing.Where(r=>!ids.Contains(r.Id)).ToList();SaveRoster(next);existing=next;Refresh();}catch{MessageBox.Show(w,"名列の保存に失敗しました。既存データを確認してください。");}
-            }),Tool("edit","在籍終了・氏名番号修正",()=>{
+            });var edit=Tool("edit","名列を修正",()=>{
                 if(grid.SelectedItems.Count!=1||grid.SelectedItem is not RosterDisplay selected)return;
                 var pupil=existing.Single(s=>s.Id==selected.Id);var editor=Dialog("名列の修正",470,600);var form=new StackPanel{Margin=new Thickness(12)};
                 var number=new TextBox{Text=pupil.Number.ToString()};var name=new TextBox{Text=pupil.Name};var surname=new TextBox{Text=pupil.SurnameKana};var given=new TextBox{Text=pupil.GivenKana};
@@ -61,7 +67,7 @@ internal sealed partial class DeskWindow
                     }
                     catch{MessageBox.Show(editor,"名列・在籍期間または既存出欠記録と競合しています。元データは変更していません。");}
                 }));editor.Content=PageScroll(form);editor.Owner=w;editor.ShowDialog();
-            }),Tool("classes","転籍",()=>{
+            });var transfer=Tool("classes","転籍",()=>{
                 if(grid.SelectedItems.Count!=1||grid.SelectedItem is not RosterDisplay selected)return;
                 var pupil=existing.Single(s=>s.Id==selected.Id);var editor=Dialog("転籍・クラス変更",470,390);editor.Owner=w;var form=new StackPanel{Margin=new Thickness(12)};
                 var cls=new ComboBox{ItemsSource=data.Classes.Where(c=>c.Id!=pupil.ClassId).Select(c=>new Choice(c.Id,(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name)).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id"};
@@ -75,8 +81,14 @@ internal sealed partial class DeskWindow
                         SaveRoster(next);existing=next;Refresh();editor.Close();}
                     catch{MessageBox.Show(editor,"転籍先・番号・日付または既存出欠との競合を確認してください。変更していません。");}
                 }));editor.Content=PageScroll(form);editor.ShowDialog();
-            }),Tool("spreadsheet","汎用名列取り込み",()=>{GenericRosterPreview(w);existing=ReadRoster();Refresh();}),Tool("spreadsheet","貼り付けへ",()=>tabs.SelectedItem=paste),Tool("close","閉じる",w.Close));
-            DockPanel.SetDock(bar,Dock.Bottom);list.Children.Add(bar);list.Children.Add(grid);roster.Content=list;
+            });
+            var advanced=new WrapPanel();Add(advanced,transfer,delete);
+            var footer=new StackPanel();Add(bar,Primary("spreadsheet","名列取り込み",()=>{GenericRosterPreview(w);existing=ReadRoster();Refresh();}),edit,Tool("close","閉じる",w.Close));
+            Add(footer,bar,new Expander{Header="詳細・在籍履歴の操作",Content=advanced});
+            void Selection(){edit.IsEnabled=transfer.IsEnabled=grid.SelectedItems.Count==1;delete.IsEnabled=grid.SelectedItems.Count>0;}
+            grid.SelectionChanged+=(_,_)=>Selection();Selection();
+            grid.MouseDoubleClick+=(_,_)=>{if(edit.IsEnabled&&grid.SelectedItem is RosterDisplay&&grid.CurrentCell.Column!=null)edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));};
+            DockPanel.SetDock(footer,Dock.Bottom);list.Children.Add(footer);list.Children.Add(grid);roster.Content=list;
             paste.Content=RosterPasteView(w,()=>existing,rows=>{SaveRoster(rows);existing=rows;Refresh();tabs.SelectedItem=roster;});
             Refresh();if(wizard)tabs.SelectedItem=paste;w.Content=tabs;w.ShowDialog();
         }

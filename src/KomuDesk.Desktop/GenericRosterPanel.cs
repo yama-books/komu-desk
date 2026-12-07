@@ -45,7 +45,7 @@ internal sealed partial class DeskWindow
         var regions=new Dictionary<int,RosterRegion[]>();
         var root=new DockPanel{Margin=new Thickness(12)};
         var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
-        Add(top,Text("汎用名列取り込み",22,true),Text("原本は変更しません。確定した名列だけをこのPCで暗号化保存します。外部送信は行いません。実データは校内規則に従って扱ってください。",12,false,Muted));
+        Add(top,Text("名列取り込み",22,true),Text("原本は変更しません。確定した名列だけをこのPCで暗号化保存します。外部送信は行いません。実データは校内規則に従って扱ってください。",12,false,Muted));
         var status=Text("Excel・CSV・TSVを選択してください。",12,false,Muted);status.TextWrapping=TextWrapping.Wrap;
         var sheet=new TabControl{MinHeight=34,TabStripPlacement=Dock.Bottom,Padding=new Thickness(0)};
         var sheetIndices=new List<int>();var showHidden=new CheckBox{Content="補助・非表示シートも表示"};
@@ -81,7 +81,7 @@ internal sealed partial class DeskWindow
             if(reset){decisions.Clear();overrides.Clear();analyzed=Array.Empty<RosterRowCandidate>();}
             try
             {
-                if(Current()<0){grid.ItemsSource=null;status.Text="表示するシートを詳細設定から選択してください。";return;}
+                if(Current()<0){analyzed=Array.Empty<RosterRowCandidate>();grid.ItemsSource=null;detail.Text="";status.Text="表示するシートを詳細設定から選択してください。";return;}
                 var rows=new List<RosterRowCandidate>();int count=0;
                 for(int i=0;i<sheets.Length;i++)
                 {
