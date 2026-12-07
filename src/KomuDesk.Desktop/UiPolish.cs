@@ -67,11 +67,12 @@ internal sealed partial class DeskWindow
         {
             var d=dates[i];var select=WidgetButton(DayText(d),DayText(d),()=>{agendaDate=d;refresh();});select.Margin=new Thickness(2);if(d==agendaDate){select.BorderBrush=Ink;select.Background=Soft;}select.ContextMenu=CalendarDayMenu(d,modal);Put(select,0,i+1);
             var floating=new StackPanel{Margin=new Thickness(2)};
-            foreach(var r in rows[i].Where(r=>!r.StartMinute.HasValue)){var b=WidgetButton(Text(r.Time+" "+r.Title,11),r.Title+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)));b.ContextMenu=AgendaContextMenu(r,modal);PaintAgenda(b,ToneFor(r));b.Margin=new Thickness(0,1,0,1);floating.Children.Add(b);}
+            var lessons=rows[i].Where(r=>r.Source=="lesson").ToArray();if(lessons.Length>0)floating.Children.Add(LessonBadges(lessons,modal));
+            foreach(var r in rows[i].Where(r=>r.Source!="lesson"&&!r.StartMinute.HasValue)){var b=WidgetButton(Text(r.Time+" "+r.Title,11),r.Title+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)));b.ContextMenu=AgendaContextMenu(r,modal);PaintAgenda(b,ToneFor(r));b.Margin=new Thickness(0,1,0,1);floating.Children.Add(b);}
             Put(floating,1,i+1);
-            var canvas=new Canvas{Height=(hi-lo)*hour,Width=dayWidth,Background=d==DateTime.Today?Soft:White,ClipToBounds=true};
+            var canvas=new Canvas{Height=(hi-lo)*hour,Width=dayWidth,Background=d==DateTime.Today?Soft:White,ClipToBounds=true,ContextMenu=CalendarDayMenu(d,modal)};
             for(int h=lo;h<hi;h++){var line=new Border{Width=dayWidth,Height=1,Background=Line};Canvas.SetTop(line,(h-lo)*hour);canvas.Children.Add(line);}
-            foreach(var item in Agenda.Place(rows[i]))
+            foreach(var item in Agenda.Place(rows[i].Where(r=>r.Source!="lesson")))
             {
                 var r=item.Row;double width=(dayWidth-4)/item.Lanes;
                 var p=new StackPanel();var time=r.Time+(r.EndMinute.HasValue?"":" 開始");var t=Text(time,10,true);t.TextWrapping=TextWrapping.NoWrap;Add(p,t,Text(r.Title,11));

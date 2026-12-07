@@ -52,7 +52,7 @@ internal sealed partial class DeskWindow
         root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){FocusSearch(search);e.Handled=true;}};
         bool compact=false;bool? manualCompact=null;
         bool ShouldCompact()=>root.ActualWidth<760||(manualCompact??managementPage=="calendar");
-        var items=new (string Id,string Icon,string Label)[]{("home","home","ホーム"),("calendar","calendar","カレンダー"),("timetable","timetable","時間割"),("counts","lesson-count","授業数"),("attendance","spreadsheet","出欠簿"),("tasks","tasks","タスク"),("timer","clock","タイマー"),("reports","printer","帳票"),("google","connection","Google連携"),("settings","settings","設定"),("updates","update","アップデート")};
+        var items=new (string Id,string Icon,string Label)[]{("home","home","ホーム"),("calendar","calendar","カレンダー"),("timetable","timetable","時間割"),("counts","lesson-count","授業数"),("lesson-days","calendar","授業日"),("attendance","spreadsheet","出欠簿"),("tasks","tasks","タスク"),("timer","clock","タイマー"),("reports","printer","帳票"),("google","connection","Google連携"),("settings","settings","設定"),("updates","update","アップデート")};
         void Select(string id){managementPage=id;Refresh();}
         void Nav()
         {
@@ -76,7 +76,8 @@ internal sealed partial class DeskWindow
                 "calendar"=>BuildAgenda(()=>Refresh(),Modal),
                 "timetable"=>BuildTimetablePage(Modal),
                 "counts"=>BuildCountsPage(Modal),
-                "attendance"=>SimplePage("出欠簿","担当授業を選び、授業日・生徒別に出欠を記録します。",("spreadsheet","出欠簿を開く",()=>Modal(()=>OpenAttendance()))),
+                "lesson-days"=>BuildLessonDaysPage(Modal),
+                "attendance"=>SimplePage("出欠簿","担当授業を選び、授業日・生徒別に出欠を記録します。",("spreadsheet","出欠簿を開く",()=>Modal(()=>OpenAttendance())),("classes","生徒名列を貼り付ける",()=>Modal(()=>RosterSettings(true))),("classes","登録済み名列を見る",()=>Modal(RosterSettings))),
                 "tasks"=>BuildTasksPage(Modal),
                 "timer"=>SimplePage("タイマー","指定時刻・逆算・作業時間計測を小さな独立ウィンドウで利用できます。",("clock","タイマーを開く",OpenFocus),("settings","新しいタイマー",()=>{OpenFocus();ShowFocusSetup();}),("notebook","作業記録",()=>{OpenFocus();ShowFocusHistory();})),
                 "reports"=>BuildReportsHub(management??this),
@@ -172,7 +173,11 @@ internal sealed partial class DeskWindow
             if(closed.IsChecked==true||choices.SelectedIndex>0||reason.Text.Trim()!=""||profile.SelectedIndex>0||limit.SelectedIndex>0)draft.Days.Add(new DayChange{Date=date,Closed=closed.IsChecked==true,Weekday=choices.SelectedIndex>0?choices.SelectedIndex-1:null,UseNormalBells=(string?)profile.SelectedValue=="__normal__",ProfileId=(string?)profile.SelectedValue=="__normal__"?"":(string?)profile.SelectedValue??"",MaxPeriod=limit.SelectedIndex>0?limit.SelectedIndex:null,Reason=reason.Text.Trim()});
             if(Commit(draft))w.Close();
         }),Tool("close","取消",w.Close),Tool("edit","個別時限・一括変更",()=>{w.Close();DayChanges();}));
-        Add(p,Text(DayText(d),18,true),Text("曜日を変更する場合だけ選択してください。既存確定実績は変更しません。",12,false,Muted),closed,Text("適用曜日"),choices,Text("時程"),profile,Text("上限時限"),limit,Text("理由"),reason,actions);
+        var modes=new WrapPanel();var details=new StackPanel();
+        void Choose(string mode){details.Children.Clear();if(mode=="closed")details.Children.Add(closed);else if(mode=="weekday"){details.Children.Add(Text("変更先の曜日",13,true));details.Children.Add(choices);}else if(mode=="profile"){details.Children.Add(Text("変更先の時程",13,true));details.Children.Add(profile);}else if(mode=="limit"){details.Children.Add(Text("上限時限",13,true));details.Children.Add(limit);}else if(mode=="slots"){foreach(var period in data.Bells.Select(b=>b.Number).Order()){int n=period;var l=LessonEngine.Day(data,d,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);details.Children.Add(Btn(n+"限　"+(l==null?"空き":data.GroupName(l.GroupId)),()=>{w.Close();EditLedgerSlot(d,n);}));}}}
+        foreach(var m in new[]{("calendar","通常・全休","closed"),("calendar-week","曜日変更","weekday"),("bell","特別時程","profile"),("clock","短縮・上限","limit"),("timetable","個別時限","slots")}){var mode=m.Item3;modes.Children.Add(Tile(m.Item1,m.Item2,"選択して設定",()=>Choose(mode)));}
+        var state=Text("",12,false,Muted);void State()=>state.Text=$"全休 {(closed.IsChecked==true?"あり":"なし")} · 曜日 {choices.SelectedItem} · 時程 {(profile.SelectedItem as Choice)?.Label} · {limit.SelectedItem}";closed.Click+=(_,_)=>State();choices.SelectionChanged+=(_,_)=>State();profile.SelectionChanged+=(_,_)=>State();limit.SelectionChanged+=(_,_)=>State();State();
+        Add(p,Text(DayText(d),18,true),Text("変更したい項目を選択。確定済み実績は保持します。",12,false,Muted),modes,state,details,Text("理由"),reason,actions);Choose(item?.Closed==true?"closed":item?.Weekday!=null?"weekday":item!=null&&item.ProfileId!=""?"profile":"closed");
         w.Content=PageScroll(p);w.ShowDialog();
     }
     private FrameworkElement DayDetail(DateTime d,Action<Action> modal)
@@ -182,7 +187,8 @@ internal sealed partial class DeskWindow
         if(!LessonEngine.Day(data,d,DateTime.Now).Configured)p.Children.Add(Text("この日の時間割は未設定です。",12,false,Muted));
         var rows=Rows(d);
         if(rows.Count==0)p.Children.Add(Text("表示する予定はありません。",13,false,Muted));
-        foreach(var r in rows)p.Children.Add(AgendaLine(r,modal));
+        var lessons=rows.Where(r=>r.Source=="lesson").ToArray();if(lessons.Length>0){p.Children.Add(Text("授業",14,true));p.Children.Add(LessonBadges(lessons,modal));}
+        foreach(var section in new[]{("予定",new[]{"local","google"}),("タスク",new[]{"task"})}){var list=rows.Where(r=>section.Item2.Contains(r.Source)).ToArray();if(list.Length==0)continue;p.Children.Add(Text(section.Item1,14,true));foreach(var r in list)p.Children.Add(AgendaLine(r,modal));}
         var actions=new WrapPanel();Add(actions,Tool("add","予定追加",()=>{if(managementPage=="calendar")StartCalendarDraft(false,d);else modal(()=>EditAgendaEvent(d));}),Tool("edit","日別変更",()=>modal(()=>EditDay(d))),Tool("add","タスク追加",()=>{if(managementPage=="calendar")StartCalendarDraft(true,d);else modal(()=>EditAgendaTask(null,d));}));p.Children.Add(actions);
         return CardBox(p);
     }
@@ -228,7 +234,8 @@ internal sealed partial class DeskWindow
         {
             var d=first.AddDays(i);var rows=Rows(d);var content=new StackPanel();
             var dateNumber=Text(d.Day.ToString(),15,d==agendaDate||d==DateTime.Today,d.Month!=agendaDate.Month?Muted:d.DayOfWeek==DayOfWeek.Sunday?LateTone.Accent:d.DayOfWeek==DayOfWeek.Saturday?LocalTone.Accent:Ink);dateNumber.TextAlignment=TextAlignment.Center;if(d==DateTime.Today)dateNumber.Foreground=White;content.Children.Add(new Border{Background=d==DateTime.Today?Ink:Brushes.Transparent,CornerRadius=new CornerRadius(13),Width=28,Height=28,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,0,0,4),Child=dateNumber});
-            if(rows.Count>0){foreach(var r in rows.Take(4))content.Children.Add(MonthEntry(r,modal));if(rows.Count>4)content.Children.Add(Text("ほか "+(rows.Count-4)+"件",11,false,Muted));}
+            var lessons=rows.Where(r=>r.Source=="lesson").ToArray();if(lessons.Length>0)content.Children.Add(LessonBadges(lessons,modal));
+            var ordinary=rows.Where(r=>r.Source!="lesson").ToArray();foreach(var r in ordinary.Take(4))content.Children.Add(MonthEntry(r,modal));if(ordinary.Length>4)content.Children.Add(Text("ほか "+(ordinary.Length-4)+"件",11,false,Muted));
             var b=WidgetButton(content,DayText(d)+" "+rows.Count+"件",()=>{agendaDate=d;refresh();});b.MinHeight=138;b.Padding=new Thickness(6,5,6,5);b.Margin=new Thickness(2);b.HorizontalContentAlignment=HorizontalAlignment.Stretch;b.VerticalContentAlignment=VerticalAlignment.Top;
             if(d==agendaDate){b.Background=Soft;b.BorderBrush=Ink;b.BorderThickness=new Thickness(2);}else if(d==DateTime.Today)b.BorderBrush=Muted;else if(d.Month!=agendaDate.Month)b.Background=Paper;
             b.ContextMenu=CalendarDayMenu(d,modal);
@@ -284,12 +291,13 @@ internal sealed partial class DeskWindow
         var tasks=new StackPanel();Add(tasks,Text("期限超過・今日のタスク",16,true));
         foreach(var t in data.Tasks.Where(t=>!t.Done&&t.Due!=""&&string.CompareOrdinal(t.Due,SchoolData.Iso(DateTime.Today))<=0).OrderBy(t=>t.Due))tasks.Children.Add(Btn(t.Due+"  "+t.Title,()=>modal(()=>EditAgendaTask(t.Id))));
         tasks.Children.Add(Tool("tasks","タスク一覧",()=>select("tasks")));p.Children.Add(CardBox(tasks));
-        var tools=new WrapPanel();Add(tools,Tool("calendar","カレンダー",()=>select("calendar")),Tool("timetable","時間割",()=>select("timetable")),Tool("lesson-count","授業数",()=>select("counts")));p.Children.Add(tools);return PageScroll(p);
+        var tools=new WrapPanel();Add(tools,Tool("calendar","カレンダー",()=>select("calendar")),Tool("timetable","時間割",()=>select("timetable")),Tool("lesson-count","授業数",()=>select("counts")),Tool("calendar","授業日",()=>select("lesson-days")),Tool("classes","生徒名列を貼り付ける",()=>modal(()=>RosterSettings(true))));p.Children.Add(tools);return PageScroll(p);
     }
     private FrameworkElement BuildTimetablePage(Action<Action> modal)
     {
         var p=new StackPanel();Add(p,Text("時間割",24,true));
-        var bar=new WrapPanel();Add(bar,Tool("edit","かんたん時間割入力",()=>modal(PaintWeekly)),Tool("spreadsheet","元Excel時間割",()=>modal(ImportWeeklyFile)),Tool("classes","担当授業登録",()=>modal(RegisterGroups)),Tool("bell","特別時程",()=>modal(SpecialProfiles)),Tool("timetable","時間割の版",()=>modal(Versions)),Tool("bell","時程",()=>modal(Bells)),Tool("edit","日別変更",()=>modal(DayChanges)));p.Children.Add(bar);
+        var bar=new WrapPanel();Add(bar,Tool("edit","時間割を編集",()=>modal(PaintWeekly)),Tool("spreadsheet","写真・AI転記テキスト",()=>modal(()=>PaintWeekly(true))),Tool("spreadsheet","Excel時間割を取り込む",()=>modal(ImportWeeklyFile)),Tool("calendar","授業なし日を一括設定",()=>modal(BulkClosedDays)),Tool("edit","日別時間割を変更",()=>modal(()=>EditDay(agendaDate))));p.Children.Add(bar);
+        var advanced=new WrapPanel();Add(advanced,Tool("classes","担当授業登録",()=>modal(RegisterGroups)),Tool("bell","特別時程",()=>modal(SpecialProfiles)),Tool("timetable","時間割の版",()=>modal(Versions)),Tool("bell","時程",()=>modal(Bells)),Tool("edit","従来の一括表",()=>modal(DayChanges)));p.Children.Add(new Expander{Header="詳細設定",Content=advanced});
         var start=Agenda.WeekStart(agendaDate);var grid=new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(78)});
         for(int i=0;i<7;i++)grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(112)});
@@ -299,7 +307,7 @@ internal sealed partial class DeskWindow
         for(int i=0;i<=periods.Length;i++)grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         void Put(UIElement element,int r,int c){Grid.SetRow(element,r);Grid.SetColumn(element,c);grid.Children.Add(element);}
         Put(Text("時限",12,true,Muted),0,0);
-        for(int j=0;j<7;j++)Put(Text(DayText(dates[j])+(days[j].Configured?"":" · 未設定"),11,true),0,j+1);
+        for(int j=0;j<7;j++){var d=dates[j];var head=WidgetButton(Text(DayText(d)+(days[j].Configured?"":" · 未設定"),11,true),"日別変更 "+DayText(d),()=>modal(()=>EditDay(d)),false);head.ContextMenu=CalendarDayMenu(d,modal);Put(head,0,j+1);}
         for(int i=0;i<periods.Length;i++)
         {
             int n=periods[i];var bell=data.Bells.Find(b=>b.Number==n);var label=new StackPanel();
@@ -307,11 +315,11 @@ internal sealed partial class DeskWindow
             for(int j=0;j<7;j++)
             {
                 var d=dates[j];var l=days[j].Lessons.FirstOrDefault(l=>l.Period==n);
-                if(l==null){var empty=Text(days[j].Configured?"—":"未設定",11,false,Muted);empty.TextAlignment=TextAlignment.Center;Put(new Border{Margin=new Thickness(2),MinHeight=64,Background=White,CornerRadius=new CornerRadius(6),Child=empty},i+1,j+1);continue;}
+                if(l==null){var empty=WidgetButton(Text(days[j].Configured?"＋":"未設定",11,false,Muted),"時限変更 "+DayText(d)+" "+n+"限",()=>modal(()=>EditLedgerSlot(d,n)),false);empty.Margin=new Thickness(2);empty.MinHeight=64;Put(empty,i+1,j+1);continue;}
                 var labels=new WrapPanel();AddGroupLabels(labels,l.GroupId);
                 var cell=new StackPanel();Add(cell,labels,Text(l.Start+"–"+l.End,10,false,Muted),Text(StateText(new AgendaRow(d,"lesson","",data.GroupName(l.GroupId),l.Start,2,l.State,l)),10,false,Muted));
-                var button=WidgetButton(cell,"授業詳細 "+DayText(d)+" "+n+"限",()=>modal(()=>LessonDetail(l)));button.Margin=new Thickness(2);button.MinHeight=64;button.HorizontalContentAlignment=HorizontalAlignment.Left;
-                if(l.State is "confirmed" or "estimated" or "remaining"){cell.Children.Add(Text(AttendanceStatus(l),10,false,Muted));button.ContextMenu=AttendanceMenu(l,modal);}
+                var button=WidgetButton(cell,"授業詳細 "+DayText(d)+" "+n+"限",()=>modal(()=>EditLedgerSlot(d,n)));button.Margin=new Thickness(2);button.MinHeight=64;button.HorizontalContentAlignment=HorizontalAlignment.Left;
+                if(l.State is "confirmed" or "estimated" or "remaining"){cell.Children.Add(Text(AttendanceStatus(l),10,false,Muted));button.ContextMenu=AgendaContextMenu(new AgendaRow(d,"lesson","",data.GroupName(l.GroupId),l.Start,2,l.State,l),modal);}
                 Put(button,i+1,j+1);
             }
         }

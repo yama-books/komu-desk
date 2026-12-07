@@ -57,7 +57,7 @@ internal sealed partial class DeskWindow
         var menu=new ContextMenu();
         MenuAction(menu,"この日に予定を追加",()=>StartCalendarDraft(false,date));
         MenuAction(menu,"この日にタスクを追加",()=>StartCalendarDraft(true,date));
-        MenuAction(menu,"日別時間割の変更",()=>modal(()=>EditDay(date)));return menu;
+        MenuAction(menu,"日別時間割の変更",()=>modal(()=>EditDay(date)));MenuAction(menu,"授業なし日を一括設定",()=>modal(BulkClosedDays));return menu;
     }
     private ContextMenu AgendaContextMenu(AgendaRow row,Action<Action> modal)
     {
@@ -75,7 +75,7 @@ internal sealed partial class DeskWindow
         }
         else if(row.Source=="google")
         {
-            MenuAction(menu,"詳細・Googleで開く（読み取り専用）",()=>modal(()=>OpenAgendaRow(row)));
+            MenuAction(menu,"Googleカレンダーで編集",()=>OpenGoogleDay(row.Day));MenuAction(menu,"予定詳細（読み取り専用）",()=>modal(()=>OpenAgendaRow(row)));
         }
         else if(row.Lesson is Lesson lesson)
         {
@@ -84,6 +84,6 @@ internal sealed partial class DeskWindow
             if(lesson.State is "confirmed" or "estimated" or "remaining")MenuAction(menu,"この授業の出欠簿を開く",()=>modal(()=>OpenAttendance(lesson)));
         }
         if(row.StartMinute.HasValue&&row.Source!="task")MenuAction(menu,"この時刻までのタイマー",()=>OpenFocusForRow(row));
-        return menu;
+        menu.Items.Add(new Separator());MenuAction(menu,"この日に予定を追加",()=>{OpenManagement("calendar",row.Day);StartCalendarDraft(false,row.Day);});MenuAction(menu,"日別時間割の変更",()=>modal(()=>EditDay(row.Day)));return menu;
     }
 }

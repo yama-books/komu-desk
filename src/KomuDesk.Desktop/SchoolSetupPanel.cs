@@ -40,7 +40,8 @@ internal sealed partial class DeskWindow
         }
         catch(Exception ex){Error(ex);}
     }
-    private void PaintWeekly()
+    private void PaintWeekly()=>PaintWeekly(false);
+    private void PaintWeekly(bool textImport)
     {
         if(data.Timetables.Count==0){Versions();if(data.Timetables.Count==0)return;}
         if(data.Groups.Count==0){RegisterGroups();if(data.Groups.Count==0)return;}
@@ -89,7 +90,10 @@ internal sealed partial class DeskWindow
         Add(actions,Primary("save","保存",()=>{if(version==null)return;var draft=data.Clone();draft.Timetables.Single(t=>t.Id==version).Slots=slots.Select(k=>new Slot{Day=k.Key.Day,Period=k.Key.Period,GroupId=k.Value}).ToList();if(Commit(draft))done();}),
             Tool("spreadsheet","Excelのマスを貼り付け",()=>{try{var parsed=SchoolSetup.PasteSlots(data,System.Windows.Clipboard.GetText(),periods);if(MessageBox.Show(w,"貼り付け内容で選択中の週間配置を置換します。保存前に確認できます。","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;slots=parsed.ToDictionary(x=>(x.Day,x.Period),x=>x.GroupId);Draw();}catch(Exception ex){Error(ex);}}),
             Tool("close","取消",w.Close));
-        Add(top,Text("授業を選んでマスをクリック",20,true),select,palette,hint);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);
+        Add(top,Text("授業を選んでマスをクリック",20,true),select,palette,hint);
+        var pastePanel=new StackPanel();var raw=new TextBox{AcceptsReturn=true,AcceptsTab=true,Height=90,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};var message=Text("",12,false,Muted);
+        Add(pastePanel,Text("AIで文字起こしした3列のテキストを貼り付けます。既存の担当授業名と一致させます。アプリからAIへの送信は行いません。",12,false,Muted),Tool("spreadsheet","AIへの指示をコピー",()=>{if(!demo)System.Windows.Clipboard.SetText("画像の時間割を曜日・時限・授業の3列のTSV（タブ区切り）に転記してください。見出しは曜日、時限、授業。曜日は月〜日、時限は数字、授業名は原文のまま。空きは省略。曖昧な箇所を推測しない。Markdown表や説明を混ぜない。");}),raw,Tool("spreadsheet","配置をプレビュー",()=>{try{var parsed=SchoolSetup.PasteSlotRows(data,raw.Text,periods);slots=parsed.ToDictionary(x=>(x.Day,x.Period),x=>x.GroupId);Draw();message.Text=parsed.Count+"コマの置換プレビュー。下の時間割を確認して保存してください。";}catch(Exception ex){message.Text=ex.Message;}}),message);
+        top.Children.Add(new Expander{Header="写真・AI転記テキストの取り込み",Content=pastePanel,IsExpanded=textImport});DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);
         root.Children.Add(new ScrollViewer{Content=grid,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         select.SelectedValue=data.Timetables.FirstOrDefault(t=>SchoolData.ParseDate(t.From)<=day&&SchoolData.ParseDate(t.To)>=day)?.Id??data.Timetables[0].Id;brush=data.Groups[0].Id;Palette();w.Content=root;w.ShowDialog();
     }
