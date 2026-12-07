@@ -12,3 +12,6 @@ User approved direction to revise read-only rule on 2026-12-07. AGENTS permits o
 - https://developers.google.com/workspace/calendar/api/guides/version-resources — retrieve event etag and If-Match; 412 conflict requires reload and explicit user review, never overwrite blindly.
 - https://developers.google.com/workspace/calendar/api/v3/reference/events/patch — patch only user-edited allowed event fields; preserve unrelated properties. For initial release, normal single events owned by user, no attendees/recurrence/deletion/bulk; do not silently suppress notifications or change event ownership.
 - https://developers.google.com/workspace/calendar/api/v3/reference/events — use event ID/calendar ID and validated htmlLink for browser fallback; never parse a display title as a remote identifier.
+
+## M22 名列取り込みとの共通設定
+学年・組の安定ID、名称/別名、学年ごとの組規則、登録不足の同画面解消を [ROSTER_IMPORT_M22.md](ROSTER_IMPORT_M22.md) と共用する。M19では基本設定画面の責務を確定し、個人名列解析・暗号化書込みはM22に分離。Google連携への個人情報送信禁止は維持。
