@@ -137,6 +137,12 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/m10-calendar.png","--m10-interaction") -PassThru
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw "M10 smoke timed out" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/m10-calendar.png")) { throw "M10 smoke failed" }
+      - name: Verify floating timer, overrun, deferred stage, hide and archive
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/m13-timer.png","--m13-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "M13 smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/m13-timer.png")) { throw "M13 smoke failed" }
       - name: Display fictional smoke diagnostics
         if: failure()
         shell: pwsh

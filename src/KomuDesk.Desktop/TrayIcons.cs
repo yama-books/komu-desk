@@ -78,6 +78,7 @@ internal sealed partial class DeskWindow
             }
             Item("表示する",()=>{});
             Item("設定・管理",Menu);
+            Item("タイマー",OpenFocus);
             Item("アイコンを選ぶ",TraySettings);
             Item("アップデート",Updates);
             trayMenu.Items.Add(new Forms.ToolStripSeparator());

@@ -64,7 +64,7 @@ internal sealed partial class DeskWindow : Window
         BuildWidget();
         if(data.Display.Mini)Height=260;
         timer.Tick+=(_,_)=>Tick(); timer.Start();
-        Closing+=OnClosing; Closed+=(_,_)=>DisposeTray(); InitGoogle(); InitUpdates(); Render(); Tick(); InitTray();
+        Closing+=OnClosing; Closed+=(_,_)=>DisposeTray(); InitFocus(); InitGoogle(); InitUpdates(); Render(); Tick(); InitTray();
     }
     private void Error(Exception e) => MessageBox.Show(this, e is InvalidDataException or ArgumentException or InvalidOperationException or FormatException ? e.Message : "処理に失敗しました。元データは維持されています。", "KOMU DESK");
     private bool Commit(SchoolData candidate,bool renderWidget=true)
@@ -76,9 +76,9 @@ internal sealed partial class DeskWindow : Window
     {
         if(updateOperation!=null){CancelInlineUpdate();e.Cancel=true;return;}
         if(!ConfirmCalendarDraftClose()){e.Cancel=true;return;}
-        timer.Stop(); if(demo||closing) return;
+        timer.Stop(); if(demo||closing){ShutdownFocus();return;}
         var d=data.Clone(); d.Display.Left=Left; d.Display.Top=Top; d.Display.Width=Width; if(!data.Display.Mini)d.Display.Height=Height;
-        try { store.Save(d); closing=true; }
+        try { store.Save(d); closing=true; ShutdownFocus(); }
         catch(Exception ex) { Error(ex); e.Cancel=true; timer.Start(); }
     }
     private void ToggleTop() { var d=data.Clone(); d.Display.Topmost=!Topmost; if(Commit(d)) Topmost=d.Display.Topmost; }
