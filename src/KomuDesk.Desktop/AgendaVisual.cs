@@ -62,7 +62,7 @@ internal sealed partial class DeskWindow
         if(!SystemParameters.HighContrast)button.Template=Flat;button.Content=Glyph("calendar",21);
         button.Background=White;button.BorderBrush=Brushes.Transparent;button.BorderThickness=new Thickness(0);
         button.Padding=new Thickness(3);button.MinWidth=32;button.MinHeight=32;button.Focusable=false;
-        if(!SystemParameters.HighContrast&&SystemParameters.WorkArea.Height>=480&&picker.Tag is not string s){picker.Tag="rounded-calendar";var calendarStyle=new Style(typeof(System.Windows.Controls.Calendar),picker.CalendarStyle);calendarStyle.Setters.Add(new Setter(FrameworkElement.LayoutTransformProperty,new ScaleTransform(1.28,1.28)));picker.CalendarStyle=calendarStyle;}
+        if(!SystemParameters.HighContrast&&SystemParameters.WorkArea.Height>=480&&!Equals(picker.Tag,"rounded-calendar")){picker.Tag="rounded-calendar";var calendarStyle=new Style(typeof(System.Windows.Controls.Calendar),picker.CalendarStyle);calendarStyle.Setters.Add(new Setter(FrameworkElement.LayoutTransformProperty,new ScaleTransform(1.28,1.28)));picker.CalendarStyle=calendarStyle;}
         button.ToolTip="カレンダーを開く";
         System.Windows.Automation.AutomationProperties.SetName(button,"カレンダーを開く");
     }

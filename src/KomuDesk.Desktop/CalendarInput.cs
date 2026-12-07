@@ -9,7 +9,7 @@ internal sealed partial class DeskWindow
 {
     private static ComboBox TimeField(string text)
     {
-        var box=new ComboBox{IsEditable=true,IsTextSearchEnabled=false,StaysOpenOnEdit=true,Text=text,MaxDropDownHeight=260,MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center,ItemsSource=Enumerable.Range(0,96).Select(i=>FormattableString.Invariant($"{i/4:00}:{i%4*15:00}")).ToArray()};
+        var box=new ComboBox{IsEditable=true,IsTextSearchEnabled=false,StaysOpenOnEdit=true,MaxDropDownHeight=260,MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center,ItemsSource=Enumerable.Range(0,96).Select(i=>FormattableString.Invariant($"{i/4:00}:{i%4*15:00}")).ToArray(),Text=text};
         box.Loaded+=(_,_)=>{box.ApplyTemplate();if(box.Template.FindName("PART_EditableTextBox",box) is TextBox edit){edit.MaxLength=5;edit.VerticalContentAlignment=VerticalAlignment.Center;}};
         box.LostKeyboardFocus+=(_,_)=>{if(!box.IsKeyboardFocusWithin&&Agenda.NormalizeTime(box.Text) is string normalized)box.Text=normalized;};
         return box;
@@ -28,7 +28,7 @@ internal sealed partial class DeskWindow
                 <DatePickerTextBox.Template>
                   <ControlTemplate TargetType="DatePickerTextBox">
                     <Grid Background="Transparent" VerticalAlignment="Stretch">
-                      <ScrollViewer x:Name="PART_ContentHost" Margin="0" VerticalAlignment="Center" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+                      <ScrollViewer x:Name="PART_ContentHost" Margin="0" VerticalAlignment="Center" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" Focusable="False"/>
                       <ContentControl x:Name="PART_Watermark" Foreground="#777773" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" Focusable="False" Opacity="0"/>
                       <VisualStateManager.VisualStateGroups>
                         <VisualStateGroup x:Name="WatermarkStates"><VisualState x:Name="Unwatermarked"/><VisualState x:Name="Watermarked"><Storyboard><DoubleAnimation Storyboard.TargetName="PART_Watermark" Storyboard.TargetProperty="Opacity" To="1" Duration="0"/></Storyboard></VisualState></VisualStateGroup>
