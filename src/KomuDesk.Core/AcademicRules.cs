@@ -88,6 +88,8 @@ public static class AcademicRules
         {
             var t=terms[i];var start=starts[i];
             var next=i+1<terms.Count?starts[i+1]:null;
+            var later=starts.Skip(i+1).FirstOrDefault(x=>x.HasValue);
+            var earlier=starts.Take(i).LastOrDefault(x=>x.HasValue);
             if(start!=null)
             {
                 Need(priorStart==null||start>priorStart,"学期開始の順序が不正です。");
@@ -98,7 +100,9 @@ public static class AcademicRules
             (DateTime A,DateTime? Z)? final=t.Final==null?null:Window(t.Final,true);
             if(final is {} f)
             {
-                Need(start==null||f.A>=resumed,"授業開始と期末考査の順序が不正です。");
+                Need(start==null||f.A>start&&f.A>=resumed,"授業開始と期末考査の順序が不正です。");
+                Need(earlier==null||f.A>earlier,"前学期との順序が不正です。");
+                Need(later==null||f.A<later&&(!f.Z.HasValue||f.Z.Value<later.Value),"期末考査と後続学期が重複しています。");
                 Need(next==null||f.A<next&&(!f.Z.HasValue||f.Z.Value<next.Value),"期末考査と次学期が重複しています。");
             }
             if(start==null||final==null||final.Value.Z==null)
@@ -116,7 +120,9 @@ public static class AcademicRules
             foreach(var mid in t.Midterms)
             {
                 var m=Window(mid,false);
-                Need(start==null||m.A>=resumed,"中間考査が学期開始前です。");
+                Need(start==null||m.A>start&&m.A>=resumed,"中間考査が学期開始前です。");
+                Need(earlier==null||m.A>earlier,"中間考査と前学期の順序が不正です。");
+                Need(later==null||m.A<later&&(!m.Z.HasValue||m.Z.Value<later.Value),"中間考査が後続学期に重複しています。");
                 Need(final==null||m.A<final.Value.A&&(m.Z==null||m.Z.Value<final.Value.A),"中間考査と期末考査が重複しています。");
                 Need(next==null||m.A<next&&(m.Z==null||m.Z.Value<next.Value),"中間考査が次学期に重複しています。");
                 if(m.Z==null||resumed==null){issues.Add($"学期 {i+1}：中間考査境界未確定");continue;}
