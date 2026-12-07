@@ -69,24 +69,24 @@ internal sealed partial class DeskWindow
         int affected=relevant.Count(s=>Signature(data,s.Key)!=Signature(candidate,s.Key));
         return affected==0||MessageBox.Show(management??this,$"出欠記録のある授業 {affected}件に時程・授業変更の影響があります。出欠記録は消去せず、変更後の履歴として保持します。適用しますか？","出欠記録との競合",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
     }
-    private void OpenAttendance(Lesson? initial=null,string? groupId=null)
+    private void OpenAttendance(Lesson? initial=null,string? groupId=null,DateTime? rangeFrom=null,DateTime? rangeTo=null)
     {
         if(updateBusy){MessageBox.Show(management??this,"更新処理中です。終了後に出欠簿を開いてください。");return;}
         bool previous=privateRosterOpen;privateRosterOpen=true;
-        try{OpenAttendanceCore(initial,groupId);}finally{privateRosterOpen=previous;}
+        try{OpenAttendanceCore(initial,groupId,rangeFrom,rangeTo);}finally{privateRosterOpen=previous;}
     }
-    private void OpenAttendanceCore(Lesson? initial,string? groupId)
+    private void OpenAttendanceCore(Lesson? initial,string? groupId,DateTime? rangeFrom,DateTime? rangeTo)
     {
         try
         {
             var w=Dialog("出欠簿",1180,760);
             var saved=ReadAttendance();CacheAttendanceStatus(saved);
-            w.Content=BuildAttendanceContent(w,ReadRoster(),saved,initial,groupId);
+            w.Content=BuildAttendanceContent(w,ReadRoster(),saved,initial,groupId,rangeFrom,rangeTo);
             w.ShowDialog();Render();refreshManagement?.Invoke();
         }
         catch{MessageBox.Show(management??this,"出欠簿を読み込めません。既存データは上書きしていません。");}
     }
-    private FrameworkElement BuildAttendanceContent(Window owner,List<RosterStudent> roster,List<AttendanceSession> saved,Lesson? initial,string? initialGroup)
+    private FrameworkElement BuildAttendanceContent(Window owner,List<RosterStudent> roster,List<AttendanceSession> saved,Lesson? initial,string? initialGroup,DateTime? rangeFrom=null,DateTime? rangeTo=null)
     {
         var root=new DockPanel{Margin=new Thickness(12)};
         var top=new StackPanel();var bar=new WrapPanel();
@@ -97,6 +97,8 @@ internal sealed partial class DeskWindow
         var term=new ComboBox{DisplayMemberPath="Name",MinWidth=100};
         void LoadTerms(){term.ItemsSource=new[]{new SchoolTerm{Name="年度全体",From=data.YearFrom,To=data.YearTo}}.Concat(data.Terms.OrderBy(t=>t.From)).Concat(new[]{new SchoolTerm{Name="任意期間"}}).ToArray();term.SelectedIndex=0;}
         LoadTerms();
+        if(rangeFrom is DateTime rf&&rangeTo is DateTime rt&&rf<=rt&&rf>=SchoolData.ParseDate(data.YearFrom)&&rt<=SchoolData.ParseDate(data.YearTo))
+        {from.SelectedDate=rf;to.SelectedDate=rt;term.SelectedIndex=term.Items.Count-1;}
         var dateLabel=Text("授業を選択",15,true);
         var status=Text("未入力は出席ではありません。",12,false,Muted);
         var lessonSummary=Text("",12,false,Muted);

@@ -7,7 +7,7 @@ namespace KomuDesk.Desktop;
 internal sealed partial class DeskWindow
 {
     private sealed record LedgerRow(DateTime Date,string DateLabel,string Weekday,string Events,string[] Cells,Brush[] Fills,int Confirmed,int Estimated,int Remaining);
-    private LedgerRow[] LedgerRows(DateTime from,DateTime to,int[] periods,DateTime now)
+    private LedgerRow[] LedgerRows(DateTime from,DateTime to,int[] periods,DateTime now,string group="")
     {
         // Validate the same range and counting policy as the existing totals.
         LessonEngine.Count(data,from,to,now);
@@ -17,15 +17,15 @@ internal sealed partial class DeskWindow
             for(int j=0;j<periods.Length;j++)
             {
                 var l=dayResult.Lessons.FirstOrDefault(x=>x.Period==periods[j]);
-                if(l==null){cells[j]=dayResult.Configured?"":"未設定";fills[j]=White;continue;}
+                if(l==null||group!=""&&l.GroupId!=group){cells[j]=group==""&&!dayResult.Configured?"未設定":"";fills[j]=White;continue;}
                 var state=l.State switch{"confirmed"=>"確定","estimated"=>"推定","remaining"=>"予定","cancelled"=>"休講",_=>"要確認"};
                 cells[j]=data.GroupName(l.GroupId)+"\n"+state+(l.Kind=="exam"?(LessonEngine.CountsLesson(data,l)?" · 考査":" · 考査（除外）"):!l.Countable?" · 計上外":"");
                 fills[j]=ToneFor(new AgendaRow(date,"lesson","",data.GroupName(l.GroupId),l.Start,2,l.State,l)).Fill;
             }
-            var relevant=dayResult.Lessons.Where(l=>l.State=="unresolved"||LessonEngine.CountsLesson(data,l)).ToArray();
+            var relevant=dayResult.Lessons.Where(l=>(group==""||l.GroupId==group)&&(l.State=="unresolved"||LessonEngine.CountsLesson(data,l))).ToArray();
             var change=DayScheduleLabel(date);var events=string.Join(" / ",Rows(date,false).Where(r=>r.Source is "local" or "google").Select(r=>r.Title));
             return new LedgerRow(date,SchoolData.Iso(date),new[]{"日","月","火","水","木","金","土"}[(int)date.DayOfWeek],string.Join(" / ",new[]{change,events}.Where(x=>x!="")),cells,fills,relevant.Count(l=>l.State=="confirmed"),relevant.Count(l=>l.State=="estimated"),relevant.Count(l=>l.State=="remaining"));
-        }).ToArray();
+        }).Where(row=>group==""||row.Cells.Any(cell=>cell!="")).ToArray();
     }
     private void LessonLedger()
     {
@@ -37,6 +37,8 @@ internal sealed partial class DeskWindow
         var top=new StackPanel();Add(top,Text("実施授業一覧",22,true),Text("日付×時限で確認。授業セルをダブルクリックして詳細、選択セルから時限変更。確定実績は保持します。",12,false,Muted));
         var from=new DatePicker{SelectedDate=countFrom??SchoolData.ParseDate(data.YearFrom)};
         var to=new DatePicker{SelectedDate=countTo??SchoolData.ParseDate(data.YearTo)};
+        var groups=new ComboBox{ItemsSource=new[]{new Choice("","すべての授業")}.Concat(GroupChoices()).ToArray(),SelectedValuePath="Id",DisplayMemberPath="Label",SelectedValue=ValidLessonGroup(),MinWidth=160};
+        System.Windows.Automation.AutomationProperties.SetName(groups,"授業日対象授業");
         var summary=Text("",12,true);var grid=Table();grid.IsReadOnly=true;grid.SelectionUnit=DataGridSelectionUnit.Cell;grid.SelectionMode=DataGridSelectionMode.Single;grid.CanUserReorderColumns=false;
         grid.EnableRowVirtualization=true;grid.EnableColumnVirtualization=true;
         int[] periods=Array.Empty<int>();
@@ -46,7 +48,7 @@ internal sealed partial class DeskWindow
             {
                 if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime b)return;
                 periods=data.Bells.Select(x=>x.Number).Concat(data.Actuals.Select(x=>x.Period)).Concat(data.Changes.Select(x=>x.Period)).Distinct().Order().ToArray();
-                var rows=LedgerRows(a,b,periods,DateTime.Now);
+                var group=groups.SelectedValue as string??"";var rows=LedgerRows(a,b,periods,DateTime.Now,group);lessonGroupFilter=group;
                 grid.FrozenColumnCount=0;grid.Columns.Clear();
                 DataGridTextColumn Column(string label,string path,double width)
                 {
@@ -59,12 +61,12 @@ internal sealed partial class DeskWindow
                 }
                 grid.Columns.Add(Column("確定","Confirmed",58));grid.Columns.Add(Column("推定","Estimated",58));grid.Columns.Add(Column("残","Remaining",58));grid.FrozenColumnCount=2;grid.ItemsSource=rows;
                 countFrom=a;countTo=b;summary.Text=$"確定 {rows.Sum(r=>r.Confirmed)} / 推定 {rows.Sum(r=>r.Estimated)} / 残予定 {rows.Sum(r=>r.Remaining)} / 合計見込み {rows.Sum(r=>r.Confirmed+r.Estimated+r.Remaining)}";
-            }catch(Exception ex){Error(ex);}
+            }catch(Exception){grid.ItemsSource=null;summary.Text="期間を確認してください。";}
         }
         (LedgerRow? row,int period) Selected()
         {
             var row=grid.CurrentCell.Item as LedgerRow;
-            int col=grid.CurrentCell.Column?.DisplayIndex??-1;return(row,col>=3&&col<3+periods.Length?periods[col-3]:0);
+            int col=grid.CurrentCell.Column?.DisplayIndex??-1;int period=col>=3&&col<3+periods.Length?periods[col-3]:0;if(row!=null&&period>0&&ValidLessonGroup()!=""&&row.Cells[col-3]=="")return(null,0);return(row,period);
         }
         void Detail()
         {
@@ -73,11 +75,11 @@ internal sealed partial class DeskWindow
             var l=LessonEngine.Day(data,row.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==period);
             if(l!=null)LessonDetail(l);else EditLedgerSlot(row.Date,period);Refresh();
         }
-        var bar=new WrapPanel();Add(bar,Text("1  期間"),from,Text("～"),to,Primary("calendar","表示",Refresh));
+        var bar=new WrapPanel();Add(bar,Text("期間"),from,Text("～"),to,groups,Primary("calendar","表示",Refresh));
         var selection=Text("2  表の日付または授業を選択してください。",12,true);var actions=new WrapPanel();var dayButton=Tool("edit","日別変更",()=>{var(r,_)=Selected();if(r!=null){EditDay(r.Date);Refresh();}});var slotButton=Tool("edit","時限変更",()=>{var(r,n)=Selected();if(r!=null&&n>0){EditLedgerSlot(r.Date,n);Refresh();}});var detailButton=Tool("check","授業詳細",Detail);var attendanceButton=Tool("spreadsheet","出欠簿",()=>{var(row,n)=Selected();if(row==null||n<=0)return;var l=LessonEngine.Day(data,row.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);if(l!=null)OpenAttendance(l);});Add(actions,dayButton,slotButton,detailButton,attendanceButton);
         void SelectionChanged(){var(r,n)=Selected();var lesson=r==null||n==0?null:LessonEngine.Day(data,r.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);selection.Text=r==null?"2  表の日付または授業を選択してください。":DayText(r.Date)+(n>0?" · "+n+"限"+(lesson!=null?" · "+data.GroupName(lesson.GroupId):" · 空き"):" · 日別");dayButton.IsEnabled=r!=null;slotButton.IsEnabled=r!=null&&n>0;detailButton.IsEnabled=lesson!=null;attendanceButton.IsEnabled=lesson!=null&&lesson.State is "confirmed" or "estimated" or "remaining";}grid.CurrentCellChanged+=(_,_)=>SelectionChanged();SelectionChanged();
         Add(top,bar,summary,selection,actions);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);root.Children.Add(grid);grid.MouseDoubleClick+=(_,_)=>Detail();
-        Refresh();return root;
+        groups.SelectionChanged+=(_,_)=>Refresh();Refresh();return root;
     }
     private void EditLedgerSlot(DateTime date,int period)
     {
@@ -107,6 +109,11 @@ internal sealed partial class DeskWindow
         var a=SchoolData.ParseDate(data.YearFrom);var b=SchoolData.ParseDate(data.YearTo);var now=DateTime.Now;
         var rows=LedgerRows(a,b,data.Bells.Select(x=>x.Number).Order().ToArray(),now);var counts=LessonEngine.Count(data,a,b,now);
         if(rows.Sum(r=>r.Confirmed)!=counts.Sum(c=>c.Confirmed)||rows.Sum(r=>r.Estimated)!=counts.Sum(c=>c.Estimated)||rows.Sum(r=>r.Remaining)!=counts.Sum(c=>c.Remaining))throw new Exception("ledger total mismatch");
+        foreach(var count in counts)
+        {
+            var selected=LedgerRows(a,b,data.Bells.Select(x=>x.Number).Order().ToArray(),now,count.GroupId);
+            if(selected.Sum(r=>r.Confirmed)!=count.Confirmed||selected.Sum(r=>r.Estimated)!=count.Estimated||selected.Sum(r=>r.Remaining)!=count.Remaining||selected.Any(r=>r.Cells.All(c=>c=="")))throw new Exception("filtered ledger total mismatch");
+        }
         RenderWidget();UpdateLayout();
         int FindHeading(string title)=>body.Children.Cast<UIElement>().ToList().FindIndex(x=>x is DockPanel p&&p.Children.OfType<TextBlock>().Any(t=>t.Text.StartsWith(title,StringComparison.Ordinal)));
         if(!(FindHeading("予定 · ")>=0&&FindHeading("予定 · ")<FindHeading("タスク")&&FindHeading("タスク")<FindHeading("時間割")))throw new Exception("widget order");
