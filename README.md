@@ -20,6 +20,8 @@ Local-first Windows desktop planner for teachers: timetable, calendar, lesson co
 - [開発・安全規則](AGENTS.md)
 
 ## 状態
+2026-12-08：v0.1.28-preview 更新候補を準備中。S0–S5統合候補はCI合格済み。配布用ZIPの検証と校務端末の安全受入を区別する。通常のGoogle連携は読み取り専用。現行公開版はv0.1.26-preview。詳細：[更新候補・実機検収](docs/RELEASE_V028_ACCEPTANCE.md)。
+
 2026-11-24：App Factory [Issue #23](https://github.com/moyashimisosoup/app-factory/issues/23) からPublicリポジトリを生成し、初期設計を保存。実装、CI、配布、Windows実機確認は未実施。ソース公開とアプリ配布は別工程。
 
 次はWindows上の軽量なオフライン常駐技術の比較試作。公開Repoに実データを保存しない。

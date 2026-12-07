@@ -39,9 +39,26 @@ internal static class Program
         }
         finally{Directory.Delete(root,true);}
     }
+    private static int VerifyReleasePackage(string[] args)
+    {
+        // Explicit offline diagnostic. No user store, network, pointer, or update folder access.
+        try
+        {
+            if(args.Length!=5||Path.GetFileName(args[1])!=UpdatePackage.AssetName)throw new InvalidDataException("package arguments");
+            var version=UpdatePackage.ParseTag(args[3])??throw new InvalidDataException("package tag");
+            var expected=UpdatePackage.ParseChecksum(File.ReadAllText(args[2]));
+            if(new FileInfo(args[1]).Length>200_000_000)throw new InvalidDataException("package too large");
+            UpdatePackage.Verify(args[1],expected);UpdatePackage.Extract(args[1],args[4]);
+            var info=System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(args[4],"KOMU-DESK.dll")).Version;
+            if(info==null||info.Major!=version.Major||info.Minor!=version.Minor||info.Build!=version.Build||version!=UpdateInstall.Current)throw new InvalidDataException("package version");
+            return 0;
+        }
+        catch{return 1;}
+    }
     [STAThread]
     public static int Main(string[] args)
     {
+        if(args.Length>0&&args[0]=="--verify-update-package")return VerifyReleasePackage(args);
         bool smoke=args.Contains("--smoke");
         bool updating=args.Length>0&&args[0]=="--update-wait";
         try{if(updating)UpdateInstall.WaitForOld(args);else if(UpdateInstall.Redirect(args))return 0;}catch{MessageBox.Show("更新版の起動に失敗しました。旧版を起動してください。","KOMU DESK");return 1;}
