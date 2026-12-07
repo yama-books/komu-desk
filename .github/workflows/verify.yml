@@ -218,10 +218,23 @@ jobs:
           $rule = 'KOMU DESK synthetic package offline test'
           try {
             New-NetFirewallRule -DisplayName $rule -Direction Outbound -Action Block -Program $exe -Profile Any -Enabled True | Out-Null
-            if (!(Get-NetFirewallRule -DisplayName $rule -Enabled True -Action Block -Direction Outbound)) { throw 'Outbound block missing' }
+            $checked = Get-NetFirewallRule -DisplayName $rule -PolicyStore ActiveStore | Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Block' -and $_.Direction -eq 'Outbound' }
+            if (!$checked) { throw 'Outbound block missing' }
+            $filter = $checked | Get-NetFirewallApplicationFilter
+            if ($filter.Program -ne $exe) { throw 'Outbound block executable mismatch' }
+            $profiles = Get-NetFirewallProfile -PolicyStore ActiveStore
+            $connections = Get-NetConnectionProfile
+            foreach ($connection in $connections) {
+              $profile = if ($connection.NetworkCategory -eq 'DomainAuthenticated') { 'Domain' } else { [string]$connection.NetworkCategory }
+              if (!($profiles | Where-Object { $_.Name -eq $profile -and $_.Enabled -eq 'True' })) { throw 'Active network profile firewall is disabled' }
+            }
+            Write-Host 'Application-specific outbound block verified in ActiveStore'
             $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-offline.png','--roster-test','--generic-roster-test','--setup-interaction','--master-interaction','--academic-interaction') -PassThru
             if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Offline package smoke timed out' }
-            if ($p.ExitCode -ne 0 -or !(Test-Path package-offline.png)) { throw 'Offline package smoke failed' }
+            if ($p.ExitCode -ne 0 -or !(Test-Path package-offline.png)) { if (Test-Path package-offline.png.error.txt) { Get-Content package-offline.png.error.txt }; throw 'Offline package smoke failed' }
+            $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-attendance.png','--attendance-preview') -PassThru
+            if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Offline attendance timed out' }
+            if ($p.ExitCode -ne 0 -or !(Test-Path package-attendance.png)) { if (Test-Path package-attendance.png.error.txt) { Get-Content package-attendance.png.error.txt }; throw 'Offline attendance failed' }
           } finally {
             Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
           }
