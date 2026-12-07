@@ -29,9 +29,9 @@ public static class Attendance
     public static AttendanceColumn[] Columns(SchoolData data,string groupId,DateTime from,DateTime to,DateTime now,IReadOnlyList<AttendanceSession> saved)
     {
         if(from.Date>to.Date||from.Date<SchoolData.ParseDate(data.YearFrom)||to.Date>SchoolData.ParseDate(data.YearTo))throw new ArgumentException("年度内の期間を選んでください。");
-        var live=new HashSet<AttendanceKey>();
+        var live=new HashSet<AttendanceKey>();var preview=AcademicSchedule.Derive(data);
         for(var day=from.Date;day<=to.Date;day=day.AddDays(1))
-            foreach(var lesson in LessonEngine.Day(data,day,now).Lessons)
+            foreach(var lesson in LessonEngine.Day(data,day,now,preview).Lessons)
                 if(lesson.GroupId==groupId&&lesson.State is "confirmed" or "estimated" or "remaining")
                     live.Add(new(data.YearFrom,lesson.Date,lesson.Period,groupId));
         var historical=saved.Select(s=>s.Key).Where(k=>k.Year==data.YearFrom&&k.GroupId==groupId&&

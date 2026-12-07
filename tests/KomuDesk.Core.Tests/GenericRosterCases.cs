@@ -1,4 +1,5 @@
 using System.Text;
+using System.IO.Compression;
 using KomuDesk.Core;
 internal static class GenericRosterCases
 {
@@ -20,6 +21,11 @@ internal static class GenericRosterCases
         var side=GenericRoster.ReadDelimited("出席番号\t氏名\t\t出席番号\t氏名\n1\t架空甲\t\t2\t架空乙", '\t');
         var sides=GenericRoster.Analyze(d,side,null,d.Grades[0].Id,d.Classes[0].Id);
         Check(sides.Regions.Length==2&&sides.Rows.Count(x=>x.Status=="candidate")==2,"generic roster side by side");
+        var distinct=sides.Regions.Select((x,i)=>x with{GradeId=d.Grades[0].Id,ClassId=d.Classes[i].Id}).ToArray();
+        Check(GenericRoster.Analyze(d,side,distinct).Rows.Where(x=>x.Status=="candidate").Select(x=>x.ClassId).Distinct().Count()==2,"generic roster per-region classes");
+        var transposed=GenericRoster.Transpose(GenericRoster.ReadDelimited("番号\t1\t2\n氏名\t架空甲\t架空乙", '\t'));
+        Check(GenericRoster.Analyze(d,transposed,null,d.Grades[0].Id,d.Classes[0].Id).Rows.Count(x=>x.Status=="candidate")==2&&transposed.Cells.Any(c=>c.OriginalRow==2&&c.OriginalColumn==3&&c.Row==3&&c.Column==2),"generic roster explicit transpose preserves source coordinates");
+        Check(!GenericRoster.Transpose(transposed).Transposed&&GenericRoster.Transpose(transposed).Cells.All(c=>!c.OriginalRow.HasValue),"generic roster transpose reversible");
         var split=GenericRoster.ReadDelimited("学年番号\t組番号\t組名\t出席番号\t姓\t名\n1\t2\tA\t1\t架空\t甲", '\t');
         Check(GenericRoster.Analyze(d,split).Rows.Any(x=>x.Status=="review"&&x.Reason.Contains("不一致")),"generic roster conflicting number and label refused");
         var missing=GenericRoster.ReadDelimited("番号\t氏名\n1\t架空甲\n1\t架空乙", '\t');
@@ -39,9 +45,32 @@ internal static class GenericRosterCases
         var extraRow=GenericRoster.Analyze(d,csv,new[]{extras},d.Grades[0].Id,d.Classes[0].Id).Rows.Single(x=>x.Status=="candidate");
         Check(extraRow.Extra!["備考"]=="行1\r\n行2","generic explicit extra column preserved");
         var dir=Path.Combine(Path.GetTempPath(),"roster-fictional-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
-        try{var path=Path.Combine(dir,"sample.csv");File.WriteAllText(path,"番号,氏名\n1,架空甲",new UTF8Encoding(true));var old=File.ReadAllBytes(path);Check(GenericRoster.ReadFile(path)[0].Cells.Length==4&&File.ReadAllBytes(path).SequenceEqual(old),"generic roster source unchanged");}
+        try
+        {
+            var path=Path.Combine(dir,"sample.csv");File.WriteAllText(path,"番号,氏名\n1,架空甲",new UTF8Encoding(true));var old=File.ReadAllBytes(path);Check(GenericRoster.ReadFile(path)[0].Cells.Length==4&&File.ReadAllBytes(path).SequenceEqual(old),"generic roster source unchanged");
+            var cp=Path.Combine(dir,"cp932.csv");File.WriteAllText(cp,"番号,氏名\n1,架空甲",GenericRoster.Cp932());Check(GenericRoster.ReadFile(cp,GenericRoster.Cp932())[0].Cells.Any(c=>c.Value=="架空甲"),"generic CP932 actual file");
+            var xlsx=Path.Combine(dir,"fixture.xlsx");BuildWorkbook(xlsx,false);
+            var bytes=File.ReadAllBytes(xlsx);var book=GenericRoster.ReadFile(xlsx).Single();
+            Check(book.Hidden&&book.HiddenRows!.Contains(3)&&book.HiddenColumns!.Contains(4)&&book.Merges!.Contains("A4:B4"),"generic xlsx visibility and merges");
+            var id=book.Cells.Single(c=>c.Row==2&&c.Column==3);Check(id.Value=="00012"&&id.RawValue=="12","generic xlsx simple zero format raw/display");
+            Check(book.Cells.Any(c=>c.Row==3&&c.Column==2&&c.Formula&&c.Invalid),"generic xlsx missing cache flagged");
+            Check(File.ReadAllBytes(xlsx).SequenceEqual(bytes),"generic xlsx source unchanged");
+            BuildWorkbook(xlsx,true);Reject(()=>GenericRoster.ReadFile(xlsx),"generic xlsx inconsistent coordinates refused");
+        }
         finally{Directory.Delete(dir,true);}
         Check(GenericRoster.Cp932().GetString(GenericRoster.Cp932().GetBytes("架空名列"))=="架空名列","generic CP932 roundtrip");
         return passed;
+    }
+    private static void BuildWorkbook(string path,bool broken)
+    {
+        const string ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main",rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        using var file=File.Create(path);using var zip=new ZipArchive(file,ZipArchiveMode.Create);
+        void Put(string name,string xml){using var writer=new StreamWriter(zip.CreateEntry(name).Open(),new UTF8Encoding(false));writer.Write(xml);}
+        Put("xl/workbook.xml",$"<workbook xmlns='{ns}' xmlns:r='{rel}'><sheets><sheet name='架空' sheetId='1' state='hidden' r:id='rId1'/></sheets></workbook>");
+        Put("xl/_rels/workbook.xml.rels",$"<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='{rel}/worksheet' Target='worksheets/sheet1.xml'/></Relationships>");
+        Put("xl/styles.xml",$"<styleSheet xmlns='{ns}'><numFmts count='1'><numFmt numFmtId='164' formatCode='00000'/></numFmts><cellXfs count='2'><xf numFmtId='0'/><xf numFmtId='164'/></cellXfs></styleSheet>");
+        string Cell(string id,string text)=>$"<c r='{id}' t='inlineStr'><is><t>{text}</t></is></c>";
+        string row2=broken?"A7":"A2";
+        Put("xl/worksheets/sheet1.xml",$"<worksheet xmlns='{ns}'><cols><col min='4' max='4' hidden='1'/></cols><sheetData><row r='1'>{Cell("A1","番号")}{Cell("B1","氏名")}{Cell("C1","学籍番号")}</row><row r='2'><c r='{row2}'><v>1</v></c>{Cell("B2","架空甲")}<c r='C2' s='1'><v>12</v></c></row><row r='3' hidden='1'><c r='A3'><v>2</v></c><c r='B3'><f>NA()</f></c></row><row r='4'>{Cell("A4","架空注記")}</row></sheetData><mergeCells count='1'><mergeCell ref='A4:B4'/></mergeCells></worksheet>");
     }
 }

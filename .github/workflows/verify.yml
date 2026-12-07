@@ -25,6 +25,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet publish src/KomuDesk.Desktop/KomuDesk.Desktop.csproj -c Release -r win-x64 --self-contained true -o publish
+      - name: Verify publish contains no personal data files
+        shell: pwsh
+        run: |
+          $bad = Get-ChildItem publish -Recurse -File | Where-Object { $_.Name -match "^(roster|attendance|calendar-state)\\.bin(\\.previous)?$|^data\\.json(\\.previous)?$" -or $_.FullName -match "[/\\\\]PrivateData[/\\\\]" }
+          if ($bad) { throw "Private data path found in publish" }
       - name: Verify executable
         shell: pwsh
         run: |

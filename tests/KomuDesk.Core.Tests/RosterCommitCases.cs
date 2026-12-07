@@ -27,6 +27,8 @@ internal static class RosterCommitCases
         Check(held.Held==1&&held.Students.Count==0,"roster commit held not persisted");
         Reject(()=>RosterCommit.Prepare(d,Array.Empty<RosterStudent>(),selections,"2026-03-31"),"roster commit enrollment out of year");
         Check(RosterCommit.Prepare(d,plan.Students,new[]{new RosterSelection(row,"exclude")},d.YearFrom).Students.Single().Id==plan.Students.Single().Id,"roster commit exclusion does not delete existing");
+        var removed=d.Clone();removed.Classes.RemoveAll(x=>x.Id==cls);Reject(()=>RosterCommit.GuardMaster(d,removed,plan.Students),"roster master referenced class deletion blocked");
+        var renamed=d.Clone();renamed.Classes.Single(x=>x.Id==cls).Name="改称";RosterCommit.GuardMaster(d,renamed,plan.Students);Check(true,"roster master rename retains identity");
         return passed;
     }
 }
