@@ -340,7 +340,7 @@ internal sealed partial class DeskWindow
                 var details=new StackPanel{Margin=new Thickness(8,4,8,8),Visibility=ReferenceEquals(expandedStage,st)?Visibility.Visible:Visibility.Collapsed};
                 detailsByStage[st]=(details,arrow,toggle);
                 var raw=rawStageInputs.TryGetValue(st,out var saved)?saved:(st.Title,st.TargetMinutes.ToString());
-                var titleBox=new TextBox{Text=raw.Item1,MaxLength=200,MinHeight=32};System.Windows.Automation.AutomationProperties.SetName(titleBox,"工程名 "+(pos+1));Field(details,"作業名",titleBox);
+                var titleBox=new TextBox{Text=raw.Item1,MaxLength=200,MinHeight=32};Field(details,"作業名",titleBox);System.Windows.Automation.AutomationProperties.SetName(titleBox,"工程名 "+(pos+1));
                 var duration=new TextBox{Text=raw.Item2,MaxLength=4,FontSize=16,MinHeight=32,TextAlignment=TextAlignment.Center};System.Windows.Automation.AutomationProperties.SetName(duration,"目標時間 "+(pos+1));details.Children.Add(Text("目標時間",12,true));
                 stageInputs.Add((st,titleBox,duration));NumberRow(details,duration,5,10,15,20,30,45,60);
                 var tools=new WrapPanel();
