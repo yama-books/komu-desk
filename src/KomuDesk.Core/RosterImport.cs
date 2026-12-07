@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 namespace KomuDesk.Core;
-public sealed record RosterStudent(string Id,string Year,string ClassId,int Number,string Name,string SurnameKana,string GivenKana,string SourceCode,string? EnrolledFrom=null,string? EnrolledTo=null,string? PersonId=null,RosterIdentityChange[]? IdentityHistory=null)
+public sealed record RosterStudent(string Id,string Year,string ClassId,int Number,string Name,string SurnameKana,string GivenKana,string SourceCode,string? EnrolledFrom=null,string? EnrolledTo=null,string? PersonId=null,RosterIdentityChange[]? IdentityHistory=null,string? FullReading=null,Dictionary<string,string>? Extra=null)
 {
     public string StablePersonId=>PersonId??Id;
     public bool ActiveOn(string date)=>string.CompareOrdinal(date,EnrolledFrom??Year)>=0&&(EnrolledTo==null||string.CompareOrdinal(date,EnrolledTo)<=0);
@@ -67,13 +67,13 @@ public static class RosterImport
         var date=SchoolData.ParseDate(start);var from=SchoolData.ParseDate(pupil.EnrolledFrom??pupil.Year);
         if(pupil.EnrolledTo!=null||targetClass==pupil.ClassId||date<=from||attendance.Any(s=>string.CompareOrdinal(s.Key.Date,start)>=0&&Attendance.ReferencesStudent(new[]{s},id)))throw new InvalidDataException("転籍日・既存出欠と競合しています。");
         var next=existing.Select(s=>s.Id==id?s with{EnrolledTo=SchoolData.Iso(date.AddDays(-1))}:s).ToList();
-        next.Add(new RosterStudent(Guid.NewGuid().ToString("N"),pupil.Year,targetClass,number,pupil.Name,pupil.SurnameKana,pupil.GivenKana,"",start,null,pupil.StablePersonId));
+        next.Add(new RosterStudent(Guid.NewGuid().ToString("N"),pupil.Year,targetClass,number,pupil.Name,pupil.SurnameKana,pupil.GivenKana,"",start,null,pupil.StablePersonId,FullReading:pupil.FullReading,Extra:pupil.Extra));
         Validate(next);return next;
     }
     public static void Validate(IReadOnlyList<RosterStudent> students)
     {
         if(students.Count>20000||students.Select(s=>s.Id).Distinct().Count()!=students.Count||
-           students.Any(s=>!Guid.TryParseExact(s.Id,"N",out _)||!Guid.TryParseExact(s.StablePersonId,"N",out _)||s.IdentityHistory is {} history&&(history.Length>1000||history.Any(h=>h.Number is <1 or >9999||string.IsNullOrWhiteSpace(h.Name)||h.Name.Length>100||h.SurnameKana.Length>100||h.GivenKana.Length>100))||string.IsNullOrWhiteSpace(s.ClassId)||s.Number is <1 or >9999||string.IsNullOrWhiteSpace(s.Name)||s.Name.Length>100||s.SurnameKana.Length>100||s.GivenKana.Length>100||s.SourceCode.Length>80||
+           students.Any(s=>!Guid.TryParseExact(s.Id,"N",out _)||!Guid.TryParseExact(s.StablePersonId,"N",out _)||s.IdentityHistory is {} history&&(history.Length>1000||history.Any(h=>h.Number is <1 or >9999||string.IsNullOrWhiteSpace(h.Name)||h.Name.Length>100||h.SurnameKana.Length>100||h.GivenKana.Length>100))||string.IsNullOrWhiteSpace(s.ClassId)||s.Number is <1 or >9999||string.IsNullOrWhiteSpace(s.Name)||s.Name.Length>100||s.SurnameKana.Length>100||s.GivenKana.Length>100||s.SourceCode.Length>80||(s.FullReading?.Length??0)>200||s.Extra is {} extra&&(extra.Count>40||extra.Any(x=>string.IsNullOrWhiteSpace(x.Key)||x.Key.Length>100||x.Value==null||x.Value.Length>2000))||
               !DateTime.TryParseExact(s.Year,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _)))throw new InvalidDataException("名列データの形式が不正です。");
         foreach(var s in students)
         {

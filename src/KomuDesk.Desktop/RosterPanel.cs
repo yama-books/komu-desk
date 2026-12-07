@@ -13,6 +13,12 @@ internal sealed partial class DeskWindow
     private void RosterSettings()=>RosterSettings(false);
     private void RosterSettings(bool wizard)
     {
+        if(updateBusy){MessageBox.Show(management??this,"更新処理中です。終了後に名列を開いてください。");return;}
+        bool previous=privateRosterOpen;privateRosterOpen=true;
+        try{RosterSettingsCore(wizard);}finally{privateRosterOpen=previous;}
+    }
+    private void RosterSettingsCore(bool wizard)
+    {
         if(data.Classes.Count==0){MessageBox.Show(management??this,"先に学年とクラスを登録してください。");return;}
         try
         {
@@ -36,9 +42,10 @@ internal sealed partial class DeskWindow
                 try{if(ReadAttendance().Any(s=>ids.Any(id=>Attendance.ReferencesStudent(new[]{s},id)))||existing.Any(p=>ids.Contains(p.Id)&&existing.Any(other=>other.Id!=p.Id&&other.StablePersonId==p.StablePersonId))){MessageBox.Show(w,"出欠履歴または転籍履歴のある生徒は削除できません。在籍終了として管理してください。");return;}var next=existing.Where(r=>!ids.Contains(r.Id)).ToList();SaveRoster(next);existing=next;Refresh();}catch{MessageBox.Show(w,"名列の保存に失敗しました。既存データを確認してください。");}
             }),Tool("edit","在籍終了・氏名番号修正",()=>{
                 if(grid.SelectedItems.Count!=1||grid.SelectedItem is not RosterDisplay selected)return;
-                var pupil=existing.Single(s=>s.Id==selected.Id);var editor=Dialog("名列の修正",470,470);var form=new StackPanel{Margin=new Thickness(12)};
+                var pupil=existing.Single(s=>s.Id==selected.Id);var editor=Dialog("名列の修正",470,600);var form=new StackPanel{Margin=new Thickness(12)};
                 var number=new TextBox{Text=pupil.Number.ToString()};var name=new TextBox{Text=pupil.Name};var surname=new TextBox{Text=pupil.SurnameKana};var given=new TextBox{Text=pupil.GivenKana};
                 var end=new DatePicker{SelectedDate=pupil.EnrolledTo==null?null:SchoolData.ParseDate(pupil.EnrolledTo)};
+                var reading=new TextBox{Text=pupil.FullReading??""};Field(form,"読み（分割なし・任意）",reading);if(pupil.Extra is {Count:>0} extra){var fields=new StackPanel();foreach(var x in extra)fields.Children.Add(Text(x.Key+"："+x.Value,12));form.Children.Add(new Expander{Header="取り込み済み備考",Content=fields});}
                 Field(form,"出席番号",number);Field(form,"氏名",name);Field(form,"姓カナ",surname);Field(form,"名カナ",given);Field(form,"在籍終了日（最終在籍日、空欄＝在籍中）",end);
                 if(pupil.IdentityHistory is {Length:>0} history)form.Children.Add(new Expander{Header="氏名・出席番号の変更履歴",Content=Text(string.Join("\n",history.Reverse().Select(h=>h.ChangedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+"  "+h.Number+"番 "+h.Name)),12,false,Muted)});
                 form.Children.Add(Btn("保存",()=>{
@@ -48,7 +55,7 @@ internal sealed partial class DeskWindow
                         var until=end.SelectedDate is DateTime z?SchoolData.Iso(z):null;
                         if(until!=null&&string.CompareOrdinal(until,data.YearTo)>0)throw new InvalidDataException();
                         if(until!=null&&ReadAttendance().Any(s=>string.CompareOrdinal(s.Key.Date,until)>0&&Attendance.ReferencesStudent(new[]{s},pupil.Id)))throw new InvalidDataException();
-                        var updated=RosterImport.ReviseIdentity(pupil,n,name.Text.Trim(),surname.Text.Trim(),given.Text.Trim(),DateTimeOffset.Now) with{EnrolledTo=until};
+                        var updated=RosterImport.ReviseIdentity(pupil,n,name.Text.Trim(),surname.Text.Trim(),given.Text.Trim(),DateTimeOffset.Now) with{EnrolledTo=until,FullReading=reading.Text.Trim()==""?null:reading.Text.Trim()};
                         var next=existing.Select(s=>s.Id==pupil.Id?updated:s).ToList();SaveRoster(next);existing=next;Refresh();editor.Close();
                     }
                     catch{MessageBox.Show(editor,"名列・在籍期間または既存出欠記録と競合しています。元データは変更していません。");}
@@ -67,7 +74,7 @@ internal sealed partial class DeskWindow
                         SaveRoster(next);existing=next;Refresh();editor.Close();}
                     catch{MessageBox.Show(editor,"転籍先・番号・日付または既存出欠との競合を確認してください。変更していません。");}
                 }));editor.Content=PageScroll(form);editor.ShowDialog();
-            }),Tool("spreadsheet","汎用名列プレビュー",()=>GenericRosterPreview(w)),Tool("spreadsheet","貼り付けへ",()=>tabs.SelectedItem=paste),Tool("close","閉じる",w.Close));
+            }),Tool("spreadsheet","汎用名列取り込み",()=>{GenericRosterPreview(w);existing=ReadRoster();Refresh();}),Tool("spreadsheet","貼り付けへ",()=>tabs.SelectedItem=paste),Tool("close","閉じる",w.Close));
             DockPanel.SetDock(bar,Dock.Bottom);list.Children.Add(bar);list.Children.Add(grid);roster.Content=list;
             paste.Content=RosterPasteView(w,()=>existing,rows=>{SaveRoster(rows);existing=rows;Refresh();tabs.SelectedItem=roster;});
             Refresh();if(wizard)tabs.SelectedItem=paste;w.Content=tabs;w.ShowDialog();
@@ -183,6 +190,13 @@ internal sealed partial class DeskWindow
             var list=new List<RosterStudent>{new(Guid.NewGuid().ToString("N"),"2026-04-01","fictional-class",1,"架空名列テスト","カクウ","テスト","101")};
             RosterVault.Save(path,list);if(!RosterVault.Load(path).SequenceEqual(list))throw new Exception("roster roundtrip");
             if(System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains(list[0].Name))throw new Exception("plaintext roster");
+            string moved=PrivateVaultLocation.Resolve(root,"roster.bin",p=>{_=RosterVault.Load(p);});
+            if(!File.Exists(path)||!RosterVault.Load(moved).SequenceEqual(list)||Path.GetDirectoryName(moved)==root)throw new Exception("private directory migration");
+            PrivateVaultLocation.VerifyDirectory(Path.GetDirectoryName(moved)!);
+            var rich=list.Select(s=>s with{FullReading="架空読みカナリア",Extra=new(){{"架空項目","架空備考カナリア"}}}).ToList();RosterVault.Save(path,rich);
+            var loaded=RosterVault.Load(path).Single();if(loaded.FullReading!=rich[0].FullReading||loaded.Extra?["架空項目"]!="架空備考カナリア"||!File.Exists(path+".previous"))throw new Exception("private fields roundtrip");
+            if(System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains("架空備考カナリア"))throw new Exception("plaintext extra");
+            File.WriteAllText(path,"invalid-fictional-vault");try{RosterVault.Save(path,rich);throw new Exception("unreadable vault overwritten");}catch(System.Security.Cryptography.CryptographicException){}if(File.ReadAllText(path)!="invalid-fictional-vault")throw new Exception("vault changed on failure");
         }
         finally{if(Directory.Exists(root))Directory.Delete(root,true);}
     }

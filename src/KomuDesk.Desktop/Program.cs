@@ -86,6 +86,7 @@ internal static class Program
                         if(args.Contains("--setup-interaction"))window.CheckSchoolSetupInteractions();
                         if(args.Contains("--master-interaction"))window.CheckSchoolMasterUi();
                         if(args.Contains("--academic-interaction"))window.CheckAcademicUi();
+                        if(args.Contains("--generic-roster-test"))window.CheckGenericRosterUi();
                         if(!window.IsLoaded||window.ActualWidth<200||window.ActualHeight<150)throw new InvalidOperationException();
                         int i=Array.IndexOf(args,"--smoke");
                         if(i+1<args.Length)
