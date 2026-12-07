@@ -251,3 +251,46 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+
+  draft-update-preview:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/app034-v028-update-candidate'
+    needs: package-preview
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: komu-desk-v0.1.28-update-candidate
+          path: dist
+      - name: Prepare unpublished release with verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          tag=v0.1.28-preview
+          cd dist
+          sha256sum --check SHA256SUMS.txt
+          if gh release view "$tag" --json isDraft --jq .isDraft >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite or publish it.'
+            exit 1
+          fi
+          cat > /tmp/komu-release-notes.md <<'EOF'
+          Windows x64 自己完結型・未署名評価版の配布候補。
+          - 共通学年・組マスタ、学期・考査、授業日・授業数管理を統合。
+          - Excel/CSV/TSV名列取り込み、採否確認、暗号化保存と出欠簿連携。
+          - Google連携は通常ビルドで読み取り専用。限定編集は無効。
+          - 個人データはDPAPIと専用フォルダACLで保護。同一ユーザーのプロセスからの強制隔離ではない。
+          - 旧データの互換は保証しない。通常バックアップに名列・出欠は含まれない。
+          - 校務端末での通信・保存・実機検収が公開前に必要。架空データのみで試用し、実際の生徒情報は投入しない。
+          - 更新機能付き旧版からの切替は、正式な公開後に実機検収する。
+          EOF
+          printf '\nSource: %s\nVerified CI: %s\n' "$SOURCE_SHA" "$RUN_URL" >> /tmp/komu-release-notes.md
+          gh release create "$tag" komu-desk-windows-x64-preview.zip SHA256SUMS.txt \
+            --target "$SOURCE_SHA" --draft --prerelease \
+            --title 'KOMU DESK v0.1.28-preview (acceptance pending)' \
+            --notes-file /tmp/komu-release-notes.md
+          gh release view "$tag" --json isDraft,isPrerelease,tagName,targetCommitish,assets --jq '{draft:.isDraft,prerelease:.isPrerelease,tag:.tagName,target:.targetCommitish,assets:[.assets[].name]}'
