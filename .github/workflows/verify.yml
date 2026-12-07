@@ -92,7 +92,7 @@ jobs:
       - name: Check roster encrypted local storage
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/roster-vault.png","--roster-test") -PassThru
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/roster-vault.png","--roster-test","--generic-roster-test") -PassThru
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Roster vault timed out" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/roster-vault.png")) { throw "Roster vault failed" }
       - name: Render fictional attendance ledger and verify encrypted vault

@@ -5,6 +5,16 @@ public sealed record RosterCommitPlan(List<RosterStudent> Students,int Added,int
 public static class RosterCommit
 {
     private static void Need(bool ok,string message){if(!ok)throw new InvalidDataException(message);}
+    private static string? FullReading(RosterRowCandidate row)=>string.IsNullOrEmpty(row.Reading)||row.Reading==row.SurnameKana+row.GivenKana?null:row.Reading;
+    private static bool ExtraEqual(Dictionary<string,string>? a,Dictionary<string,string>? b)=>(a?.Count??0)==(b?.Count??0)&&(a??new()).All(x=>b!=null&&b.TryGetValue(x.Key,out string? value)&&value==x.Value);
+    private static bool Same(RosterStudent old,RosterRowCandidate row)=>old.Name==row.Name&&old.SurnameKana==row.SurnameKana&&old.GivenKana==row.GivenKana&&old.FullReading==FullReading(row)&&old.SourceCode==row.StudentCode&&ExtraEqual(old.Extra,row.Extra);
+    public static RosterRowCandidate[] Classify(SchoolData school,IReadOnlyList<RosterStudent> existing,IEnumerable<RosterRowCandidate> rows)
+    {
+        var active=existing.Where(s=>s.Year==school.YearFrom&&s.EnrolledTo==null).ToDictionary(s=>(s.ClassId,s.Number));
+        return rows.Select(r=>r.Status=="candidate"&&r.Number.HasValue&&active.TryGetValue((r.ClassId,r.Number.Value),out var old)
+            ?Same(old,r)?r with{Reason="登録済み・変更なし"}:r with{Status="review",Reason="登録済み名列と差異あり"}
+            :r).ToArray();
+    }
     // No network, file IO, or master mutation. Only accepted rows enter the private vault.
     public static RosterCommitPlan Prepare(SchoolData school,IReadOnlyList<RosterStudent> existing,IReadOnlyList<RosterSelection> selections,string enrolledFrom)
     {
@@ -18,15 +28,14 @@ public static class RosterCommit
         Need(accepted.Select(r=>(r.ClassId,r.Number)).Distinct().Count()==accepted.Length,"採用行の出席番号が重複しています。");
         var next=existing.ToList();int added=0,same=0;
         var active=existing.Where(s=>s.Year==school.YearFrom&&s.EnrolledTo==null).ToDictionary(s=>(s.ClassId,s.Number));
-        bool ExtraEqual(Dictionary<string,string>? a,Dictionary<string,string>? b)=>(a?.Count??0)==(b?.Count??0)&&(a??new()).All(x=>b!=null&&b.TryGetValue(x.Key,out string? value)&&value==x.Value);
         foreach(var row in accepted)
         {
-            var full=string.IsNullOrEmpty(row.Reading)||row.Reading==row.SurnameKana+row.GivenKana?null:row.Reading;
+            var full=FullReading(row);
             var extra=row.Extra is {Count:>0}?new Dictionary<string,string>(row.Extra):null;
             var key=(row.ClassId,row.Number!.Value);
             if(active.TryGetValue(key,out var old))
             {
-                Need(old.Name==row.Name&&old.SurnameKana==row.SurnameKana&&old.GivenKana==row.GivenKana&&old.FullReading==full&&old.SourceCode==row.StudentCode&&ExtraEqual(old.Extra,extra),"既存名列と差異があります。該当行を保留し、名列管理で確認してください。");
+                Need(Same(old,row),"既存名列と差異があります。該当行を保留し、名列管理で確認してください。");
                 same++;continue;
             }
             next.Add(new RosterStudent(Guid.NewGuid().ToString("N"),school.YearFrom,row.ClassId,row.Number.Value,row.Name,row.SurnameKana,row.GivenKana,row.StudentCode,enrolledFrom==school.YearFrom?null:enrolledFrom,FullReading:full,Extra:extra));added++;

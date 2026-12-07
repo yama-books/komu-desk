@@ -16,6 +16,8 @@ internal static class RosterCommitCases
         var plan=RosterCommit.Prepare(d,Array.Empty<RosterStudent>(),selections,d.YearFrom);
         Check(plan.Added==1&&plan.LinkedClasses==1&&plan.Students.Single().Extra!["備考"]=="架空カナリア","roster commit explicit extras and group linkage");
         Check(Attendance.Search(plan.Students,d.YearFrom,cls,"かくうこう").Length==1,"roster commit full reading search");
+        Check(RosterCommit.Classify(d,plan.Students,new[]{row}).Single().Reason=="登録済み・変更なし","roster preview existing identical");
+        Check(RosterCommit.Classify(d,plan.Students,new[]{row with{Name="架空別人"}}).Single().Status=="review","roster preview existing difference");
         Check(RosterCommit.Prepare(d,plan.Students,selections,d.YearFrom).Existing==1,"roster commit idempotent");
         Check(System.Text.Json.JsonSerializer.Serialize(d)==before&&!before.Contains("架空カナリア"),"roster commit no school data leakage");
         Reject(()=>RosterCommit.Prepare(d,plan.Students,new[]{new RosterSelection(row with{Name="架空別人"},"adopt")},d.YearFrom),"roster commit existing difference refused");

@@ -49,6 +49,7 @@ internal sealed partial class DeskWindow
     }
     private void GoogleSettings()
     {
+        if(privateRosterOpen){MessageBox.Show(this,"名列の確認画面を閉じてから同期してください。");return;}
         if(demo||googleVault==null){MessageBox.Show(this,"デモモードでは外部通信を行いません。");return;}
         var w=Dialog("Googleカレンダー・読み取り専用",620,580);
         var p=new StackPanel{Margin=new Thickness(14)};

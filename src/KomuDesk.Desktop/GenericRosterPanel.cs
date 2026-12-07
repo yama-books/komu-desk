@@ -11,6 +11,18 @@ internal sealed partial class DeskWindow
     private sealed record GenericSheetOption(int Index,string Label);
     private sealed record GenericDisplay(RosterRowCandidate Candidate,string Position,string Grade,string Class,string Number,string Name,string Status,string Reason,string Decision);
     private void GenericRosterPreview()=>GenericRosterPreview(null);
+    internal void CheckGenericRosterUi()
+    {
+        if(!demo)throw new InvalidOperationException("demo only");
+        var original=data;var roster=demoRoster;
+        try
+        {
+            data=SchoolData.Empty(new DateTime(2026,4,1));SchoolSetup.Register(data,"架空学年","架空科目",new[]{"A"});demoRoster=new();
+            GenericRosterPreviewCore(null,true);
+            if(demoRoster.Count!=1||demoRoster[0].ClassId!=data.Classes[0].Id||data.Groups[0].ClassId!=demoRoster[0].ClassId)throw new InvalidOperationException("generic roster UI linkage");
+        }
+        finally{data=original;demoRoster=roster;}
+    }
     private bool privateRosterOpen;
     private void GenericRosterPreview(Window? owner)
     {
@@ -18,7 +30,7 @@ internal sealed partial class DeskWindow
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try{GenericRosterPreviewCore(owner);}catch{MessageBox.Show(owner??management??this,"名列を開けません。既存ファイルは上書きしていません。");}finally{privateRosterOpen=previous;}
     }
-    private void GenericRosterPreviewCore(Window? owner)
+    private void GenericRosterPreviewCore(Window? owner,bool smoke=false)
     {
         var w=Dialog("汎用名列取り込み・解析プレビュー",1180,820);if(owner!=null)w.Owner=owner;
         var source=data.Clone();var sourceGeneration=System.Text.Json.JsonSerializer.Serialize(source);
@@ -65,7 +77,7 @@ internal sealed partial class DeskWindow
                     var result=GenericRoster.Analyze(source,sheets[i],regions.GetValueOrDefault(i),fallback.Grade,fallback.Class);
                     rows.AddRange(result.Rows);count+=result.Regions.Length;
                 }
-                var all=GenericRoster.MarkCrossSheetDuplicates(rows);analyzed=all;var selected=sheets[Current()];
+                var all=RosterCommit.Classify(source,existing,GenericRoster.MarkCrossSheetDuplicates(rows));analyzed=all;var selected=sheets[Current()];
                 grid.ItemsSource=all.Where(r=>r.Sheet==selected.Name).Select(r=>new GenericDisplay(r,$"{r.Row}行 {LessonReports.ExcelColumn(r.FirstColumn)}:{LessonReports.ExcelColumn(r.LastColumn)}",source.Grades.Find(g=>g.Id==r.GradeId)?.Name??"",source.Classes.Find(c=>c.Id==r.ClassId)?.Name??"",r.Number?.ToString()??"",r.Name,Japanese(r.Status),r.Reason,DecisionLabel(Decision(r)))).ToArray();
                 status.Text=$"全{sheets.Length}シート / {count}領域 / 採用候補 {all.Count(x=>x.Status=="candidate")} / 要確認 {all.Count(x=>x.Status=="review")} / 領域外 {all.Count(x=>x.Status=="outside")} / 見出し・空欄 {all.Count(x=>x.Status is "header" or "blank")}";
                 status.Text+=" / 採用 "+all.Count(x=>Decision(x)=="adopt")+" / 保留 "+all.Count(x=>Decision(x)=="hold")+" / 未決定 "+all.Count(x=>Decision(x)=="unresolved");
@@ -171,13 +183,31 @@ internal sealed partial class DeskWindow
                 var plan=RosterCommit.Prepare(source,existing,analyzed.Select(r=>new RosterSelection(r,Decision(r))).ToArray(),SchoolData.Iso(start));
                 var summary=$"追加 {plan.Added}人 / 既存 {plan.Existing}人 / 保留 {plan.Held}行 / 除外 {plan.Excluded}行\n担当授業のある組 {plan.LinkedClasses}組 / 名列のみ {plan.UnlinkedClasses}組\n既存の名列・出欠は削除しません。保留行は保存されません。";
                 if(plan.Added==0){status.Text=summary;return;}
-                if(MessageBox.Show(w,summary+"\n暗号化して登録しますか？","名列確定",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                if(!smoke&&MessageBox.Show(w,summary+"\n暗号化して登録しますか？","名列確定",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
                 SaveRoster(plan.Students);w.Close();
             }
             catch(InvalidDataException ex){status.Text=ex.Message;}
             catch{status.Text="登録に失敗しました。名列ファイルと設定を確認してください。";}
         }
         var saveBar=new WrapPanel();Add(saveBar,Text("在籍開始日"),dateStart,Btn("採用行を確認して登録",Apply));top.Children.Add(saveBar);
-        w.Content=root;w.ShowDialog();grid.ItemsSource=null;sheets=Array.Empty<RosterSheet>();pasted.Clear();detail.Text="";
+        w.Content=root;
+        if(smoke)
+        {
+            Exception? failure=null;
+            w.Loaded+=(_,_)=>w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
+                try
+                {
+                    Load(new[]{GenericRoster.ReadDelimited("出席番号\t氏名\tフリガナ\n1\t架空取込甲\tカクウトリコミコウ",'\t')});
+                    grade.SelectedValue=source.Grades[0].Id;cls.SelectedValue=source.Classes[0].Id;Analyze();
+                    if(analyzed.Count(x=>x.Status=="candidate")!=1)throw new InvalidOperationException("generic roster UI candidate");
+                    Apply();
+                    if(!ReadRoster().Any(s=>s.Name=="架空取込甲"))throw new InvalidOperationException("generic roster UI save");
+                }
+                catch(Exception ex){failure=ex;w.Close();}
+            }));
+            w.ShowDialog();if(failure!=null)throw failure;
+        }
+        else w.ShowDialog();
+        grid.ItemsSource=null;sheets=Array.Empty<RosterSheet>();pasted.Clear();detail.Text="";
     }
 }
