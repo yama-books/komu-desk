@@ -136,7 +136,7 @@ internal sealed partial class DeskWindow : Window
     private void DayChanges()
     {
         var w=Dialog("日別変更",400,220);var p=new StackPanel{Margin=new Thickness(14)};
-        Add(p,Btn("一日単位・曜日変更",()=>{w.Close();Edit<DayChange>("日別変更","曜日：0=日、1=月…6=土、空欄は元の曜日。全休をチェックすると休講。",d=>d.Days,(d,l)=>d.Days=l,Col("日付","Date"),CheckCol("全休","Closed"),Col("曜日","Weekday"),Col("理由","Reason"));}),
+        Add(p,Btn("一日単位・曜日変更",()=>{w.Close();Edit<DayChange>("日別変更","曜日：0=日、1=月…6=土、空欄は元の曜日。全休をチェックすると休講。",d=>d.Days,(d,l)=>d.Days=l,Col("日付","Date"),CheckCol("全休","Closed"),CheckCol("通常指定","ForceNormalLessons"),Col("曜日","Weekday"),Col("理由","Reason"));}),
             Btn("個別の時限変更",()=>{w.Close();Edit<LessonChange>("個別変更","cancel=休講、replace=置換・追加。normal=通常、exam=考査。",d=>d.Changes,(d,l)=>d.Changes=l,Col("日付","Date"),Col("時限","Period"),Col("処理","Action"),ComboCol("授業","GroupId",GroupChoices(),"Id","Label"),Col("種別","Kind"),Col("理由","Reason"));}));
         w.Content=p;w.ShowDialog();
     }

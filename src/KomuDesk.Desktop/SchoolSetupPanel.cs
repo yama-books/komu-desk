@@ -241,7 +241,8 @@ internal sealed partial class DeskWindow
     }
     private string DayScheduleLabel(DateTime d)
     {
-        var change=data.Days.Find(x=>x.Date==SchoolData.Iso(d));if(change==null)return "";
-        return string.Join(" / ",new[]{change.Closed?"全休":"",change.Weekday.HasValue?new[]{"日","月","火","水","木","金","土"}[change.Weekday.Value]+"曜時間割":"",data.BellProfiles.Find(p=>p.Id==change.ProfileId)?.Name??"",change.MaxPeriod.HasValue?change.MaxPeriod+"限まで":""}.Where(x=>x!=""));
+        var change=data.Days.Find(x=>x.Date==SchoolData.Iso(d));var academic=AcademicSchedule.Derive(data)?.Days.FirstOrDefault(x=>x.Date==SchoolData.Iso(d));
+        var derived=change?.Closed==true||change?.ForceNormalLessons==true?"":academic?.State switch{"closed"=>"授業休止","exam"=>"考査期間","unresolved"=>"学期未判定（暫定）",_=>""};
+        return string.Join(" / ",new[]{change?.Closed==true?"全休":change?.ForceNormalLessons==true?"通常授業指定":"",change?.Weekday is int weekday?new[]{"日","月","火","水","木","金","土"}[weekday]+"曜時間割":"",data.BellProfiles.Find(p=>p.Id==change?.ProfileId)?.Name??"",change?.MaxPeriod is int max?max+"限まで":"",derived}.Where(x=>x!=""));
     }
 }

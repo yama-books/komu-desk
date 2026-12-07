@@ -15,7 +15,7 @@ internal sealed partial class DeskWindow
         Section("学年・組",data.Grades.Count+"学年 · "+data.Classes.Count+"組 · 番号未設定 "+(data.Grades.Count(g=>g.Number==null)+data.Classes.Count(c=>c.Number==null))+"件",("classes","学年・組をまとめて設定",SchoolMasterSettings));
         Section("担当授業",data.Groups.Count+"件登録",("classes","担当授業を登録",RegisterGroups),("notebook","科目を登録",Subjects));
         Section("時間割・時程",data.Timetables.Count+"版",("timetable","週間時間割",PaintWeekly),("bell","特別時程",SpecialProfiles),("spreadsheet","Excel時間割",ImportWeeklyFile));
-        Section("考査","現在は個別時限変更・考査時程で設定。学期自動判定は今後の工程。",("calendar","日別変更",()=>EditDay(agendaDate)));
+        Section("学期・考査",data.Academic==null?"未設定・従来の時間割を維持":"設定済み · 考査判断未設定 "+AcademicSchedule.MissingDecisions(data).Length+"件",("calendar","学期・考査の一括設定",AcademicSettings),("calendar","日別変更",()=>EditDay(agendaDate)));
         Section("生徒名列（任意）","既存の名列貼り付け。汎用ファイル取り込みは今後の工程。",("classes","名列貼り付け",()=>RosterSettings(true)));
         return PageScroll(p);
     }

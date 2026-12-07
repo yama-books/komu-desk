@@ -21,6 +21,7 @@ public sealed class LocalStore
         if(data.BellProfiles.Count>0||data.ScheduleRules.Count>0||data.Days.Any(d=>d.MaxPeriod.HasValue||d.ProfileId!=""))data.Schema=Math.Max(data.Schema,2);
         if(data.Terms.Count>0||data.WeekdayProfiles.Count>0||data.BellProfiles.Any(p=>p.ExamOnly||p.Bells.Any(b=>!b.Countable))||data.Bells.Any(b=>!b.Countable)||data.Days.Any(d=>d.UseNormalBells)||data.Actuals.Any(a=>!a.Countable))data.Schema=Math.Max(data.Schema,3);
         if(SchoolMaster.HasSettings(data))data.Schema=Math.Max(data.Schema,4);
+        if(AcademicSchedule.HasSettings(data))data.Schema=Math.Max(data.Schema,5);
         data.Validate();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

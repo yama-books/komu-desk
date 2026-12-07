@@ -13,9 +13,9 @@ public class Slot { public int Day { get; set; } = 1; public int Period { get; s
 public class Timetable { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Name { get; set; } = "通常"; public string From { get; set; } = ""; public string To { get; set; } = ""; public List<Slot> Slots { get; set; } = new(); }
 public class LocalEvent { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public string Time { get; set; } = ""; public string Title { get; set; } = ""; }
 public class Todo { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Title { get; set; } = ""; public string Due { get; set; } = ""; public bool Done { get; set; } }
-public class DayChange { public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public bool Closed { get; set; } public bool UseNormalBells { get; set; } public string ProfileId { get; set; } = ""; public int? MaxPeriod { get; set; } public int? Weekday { get; set; } public string Reason { get; set; } = ""; }
+public class DayChange { public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public bool Closed { get; set; } public bool ForceNormalLessons { get; set; } public bool UseNormalBells { get; set; } public string ProfileId { get; set; } = ""; public int? MaxPeriod { get; set; } public int? Weekday { get; set; } public string Reason { get; set; } = ""; }
 public class LessonChange { public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public int Period { get; set; } = 1; public string Action { get; set; } = "cancel"; public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Reason { get; set; } = ""; }
-public class ActualLesson { public string Date { get; set; } = ""; public int Period { get; set; } public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Start { get; set; } = ""; public string End { get; set; } = ""; public bool Held { get; set; } public bool Countable { get; set; } = true; public string Note { get; set; } = ""; }
+public class ActualLesson { public string Date { get; set; } = ""; public int Period { get; set; } public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Start { get; set; } = ""; public string End { get; set; } = ""; public bool Held { get; set; } public bool Countable { get; set; } = true; public bool? EffectiveCount { get; set; } public string Note { get; set; } = ""; }
 public class Preferences { public int UpdateKeepPrevious { get; set; } = 1; public int TrayIcon { get; set; } = 2; public bool Topmost { get; set; } public bool Mini { get; set; } public bool ShowFree { get; set; } = true; public double Left { get; set; } = -1; public double Top { get; set; } = -1; public double Width { get; set; } = 370; public double Height { get; set; } = 740; }
 public class SchoolTerm { public string Name { get; set; } = ""; public string From { get; set; } = ""; public string To { get; set; } = ""; }
 public class SchoolData
@@ -41,6 +41,7 @@ public class SchoolData
     public List<ActualLesson> Actuals { get; set; } = new();
     public Preferences Display { get; set; } = new();
     public bool CountExams { get; set; }
+    public AcademicPlan? Academic { get; set; }
     public static SchoolData Empty(DateTime today)
     {
         var start = new DateTime(today.Month >= 4 ? today.Year : today.Year - 1, 4, 1);
@@ -70,7 +71,7 @@ public class SchoolData
         bool Color(string s) => Regex.IsMatch(s ?? "", "^#[0-9a-fA-F]{6}$");
         bool Name(string s) => !string.IsNullOrWhiteSpace(s);
         var from = ParseDate(YearFrom); var to = ParseDate(YearTo);
-        Require(Schema is 1 or 2 or 3 or 4, "対応していない保存形式です。");
+        Require(Schema is 1 or 2 or 3 or 4 or 5, "対応していない保存形式です。");
         Require(from <= to && (to - from).TotalDays <= 730, "年度の期間を確認してください。");
         Unique(Terms.Select(t=>t.Name.Trim()),"学期名");
         DateTime? termEnd=null;
@@ -132,6 +133,7 @@ public class SchoolData
             Require(d >= from && d <= to && Bells.Any(b => b.Number == x.Period) && (x.Action == "cancel" || x.Action == "replace"), "個別変更を確認してください。");
             if (x.Action == "replace") Require(Groups.Any(g => g.Id == x.GroupId) && x.Kind is "normal" or "exam", "置換授業を確認してください。");
         }
+        AcademicSchedule.Validate(this);
         Unique(Actuals.Select(x => (x.Date, x.Period)), "確定実績");
         foreach (var a in Actuals)
         {

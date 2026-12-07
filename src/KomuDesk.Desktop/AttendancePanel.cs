@@ -44,9 +44,11 @@ internal sealed partial class DeskWindow
     private bool GuardAttendanceSchedule(SchoolData candidate)
     {
         if(!demo&&!File.Exists(AttendanceVault.PathName))return true;
-        string Fingerprint(SchoolData d)=>System.Text.Json.JsonSerializer.Serialize(new{d.YearFrom,d.YearTo,d.Groups,d.Bells,d.BellProfiles,d.WeekdayProfiles,d.Timetables,d.Days,d.Changes,d.Actuals,d.CountExams});
+        string Fingerprint(SchoolData d)=>System.Text.Json.JsonSerializer.Serialize(new{d.YearFrom,d.YearTo,d.Groups,d.Bells,d.BellProfiles,d.WeekdayProfiles,d.Timetables,d.Days,d.Changes,d.Actuals,d.CountExams,d.Academic});
         if(Fingerprint(data)==Fingerprint(candidate))return true;
         var saved=ReadAttendance();
+        if(System.Text.Json.JsonSerializer.Serialize(data.Academic)!=System.Text.Json.JsonSerializer.Serialize(candidate.Academic))
+            AcademicSchedule.GuardApproval(data,candidate,saved,DateTime.Now);
         var relevant=saved.Where(s=>s.Key.Year==data.YearFrom).ToArray();
         var now=DateTime.Now;
         if(candidate.YearFrom==data.YearFrom&&relevant.Any(s=>{
@@ -62,7 +64,7 @@ internal sealed partial class DeskWindow
             var d=SchoolData.ParseDate(k.Date);
             if(d<SchoolData.ParseDate(school.YearFrom)||d>SchoolData.ParseDate(school.YearTo))return "outside";
             var l=LessonEngine.Day(school,d,now).Lessons.SingleOrDefault(x=>x.Period==k.Period&&x.GroupId==k.GroupId);
-            return l==null?"missing":$"{l.Start}|{l.End}|{l.Kind}|{l.Countable}|{l.State is "confirmed" or "estimated" or "remaining"}";
+            return l==null?"missing":$"{l.Start}|{l.End}|{l.Kind}|{LessonEngine.CountsLesson(school,l)}|{l.State is "confirmed" or "estimated" or "remaining"}";
         }
         int affected=relevant.Count(s=>Signature(data,s.Key)!=Signature(candidate,s.Key));
         return affected==0||MessageBox.Show(management??this,$"出欠記録のある授業 {affected}件に時程・授業変更の影響があります。出欠記録は消去せず、変更後の履歴として保持します。適用しますか？","出欠記録との競合",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
