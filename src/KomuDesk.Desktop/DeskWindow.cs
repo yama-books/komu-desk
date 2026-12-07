@@ -69,7 +69,7 @@ internal sealed partial class DeskWindow : Window
     private void Error(Exception e) => MessageBox.Show(this, e is InvalidDataException or ArgumentException or InvalidOperationException or FormatException ? e.Message : "処理に失敗しました。元データは維持されています。", "KOMU DESK");
     private bool Commit(SchoolData candidate,bool renderWidget=true)
     {
-        try { candidate.Validate(); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); data=candidate; if(renderWidget)Render(); return true; }
+        try { candidate.Validate(); SchoolMaster.GuardTransition(data,candidate); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); data=candidate; if(renderWidget)Render(); return true; }
         catch(Exception e) { Error(e); return false; }
     }
     private void OnClosing(object? sender, CancelEventArgs e)
@@ -120,8 +120,8 @@ internal sealed partial class DeskWindow : Window
     }
     private record Choice(string Id,string Label);
     private Choice[] GroupChoices()=>data.Groups.Select(g=>new Choice(g.Id,data.GroupName(g.Id))).ToArray();
-    private void Grades()=>Edit<Grade>("学年","色は #RRGGBB 形式（例 #D9E8D8）。",d=>d.Grades,(d,l)=>d.Grades=l,Col("学年名","Name"),Col("色","Color"));
-    private void Classes()=>Edit<SchoolClass>("クラス","学年を選択してクラスを登録します。",d=>d.Classes,(d,l)=>d.Classes=l,ComboCol("学年","GradeId",data.Grades,"Id","Name"),Col("クラス","Name"),Col("色","Color"));
+    private void Grades()=>SchoolMasterSettings();
+    private void Classes()=>SchoolMasterSettings();
     private void Subjects()=>Edit<Subject>("科目","科目名を登録します。",d=>d.Subjects,(d,l)=>d.Subjects=l,Col("科目","Name"));
     private void Groups()=>Edit<TeachingGroup>("担当授業","クラスと科目を選択。補足名は任意です。",d=>d.Groups,(d,l)=>d.Groups=l,ComboCol("クラス","ClassId",data.Classes.Select(c=>new Choice(c.Id,(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name)).ToArray(),"Id","Label"),ComboCol("科目","SubjectId",data.Subjects,"Id","Name"),Col("補足名","Name"));
     private void Bells()=>Edit<Bell>("時程","時刻は HH:mm。時限は重複不可です。",d=>d.Bells,(d,l)=>{foreach(var b in l){b.Start=Agenda.NormalizeTime(b.Start)??b.Start;b.End=Agenda.NormalizeTime(b.End)??b.End;}d.Bells=l;},Col("時限","Number"),Col("開始","Start"),Col("終了","End"),CheckCol("時数算入","Countable"));

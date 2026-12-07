@@ -41,7 +41,7 @@ public static class SchoolSetup
         foreach(var name in names)
         {
             var c=d.Classes.SingleOrDefault(c=>c.GradeId==g.Id&&c.Name==name);
-            if(c==null){c=new SchoolClass{Name=name,GradeId=g.Id,Color=Colors[d.Classes.Count%Colors.Length]};d.Classes.Add(c);}
+            if(c==null){if(g.UseCommonClasses)throw new InvalidDataException("共通組設定にないクラスです。基本設定で組を追加するか個別設定にしてください。");c=new SchoolClass{Name=name,GradeId=g.Id,Color=Colors[d.Classes.Count%Colors.Length]};d.Classes.Add(c);}
             ids.Add(c.Id);
         }
         return ids;
@@ -58,7 +58,7 @@ public static class SchoolSetup
         foreach(var name in names)
         {
             var c=d.Classes.SingleOrDefault(c=>c.GradeId==g.Id&&c.Name==name);
-            if(c==null){c=new SchoolClass{Name=name,GradeId=g.Id,Color=Colors[d.Classes.Count%Colors.Length]};d.Classes.Add(c);}
+            if(c==null){if(g.UseCommonClasses)throw new InvalidDataException("共通組設定にないクラスです。基本設定で組を追加するか個別設定にしてください。");c=new SchoolClass{Name=name,GradeId=g.Id,Color=Colors[d.Classes.Count%Colors.Length]};d.Classes.Add(c);}
             if(!d.Groups.Any(x=>x.ClassId==c.Id&&x.SubjectId==s.Id)){d.Groups.Add(new TeachingGroup{ClassId=c.Id,SubjectId=s.Id});added++;}
         }
         return added;

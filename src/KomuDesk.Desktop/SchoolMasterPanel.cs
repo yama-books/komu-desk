@@ -1,0 +1,77 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Collections.ObjectModel;
+using System.Windows.Automation;
+using KomuDesk.Core;
+
+namespace KomuDesk.Desktop;
+internal sealed partial class DeskWindow
+{
+    private FrameworkElement BuildBasicSettingsPage(Action<Action> modal)
+    {
+        var p=new StackPanel();Add(p,Text("学校・年度の基本設定",24,true),Text("年度初めの登録をまとめて確認。必要な項目だけ設定できます。",12,false,Muted));
+        void Section(string title,string status,params (string Icon,string Label,Action Open)[] items){var body=new StackPanel();body.Children.Add(Text(status,12,false,Muted));var bar=new WrapPanel();foreach(var item in items)bar.Children.Add(Tool(item.Icon,item.Label,()=>modal(item.Open)));body.Children.Add(bar);p.Children.Add(new Expander{Header=title,Content=body,IsExpanded=true,Margin=new Thickness(2,5,2,5)});}
+        Section("年度・学期","年度 "+data.YearFrom+" ～ "+data.YearTo,("calendar","年度を設定",Year));
+        Section("学年・組",data.Grades.Count+"学年 · "+data.Classes.Count+"組 · 番号未設定 "+(data.Grades.Count(g=>g.Number==null)+data.Classes.Count(c=>c.Number==null))+"件",("classes","学年・組をまとめて設定",SchoolMasterSettings));
+        Section("担当授業",data.Groups.Count+"件登録",("classes","担当授業を登録",RegisterGroups),("notebook","科目を登録",Subjects));
+        Section("時間割・時程",data.Timetables.Count+"版",("timetable","週間時間割",PaintWeekly),("bell","特別時程",SpecialProfiles),("spreadsheet","Excel時間割",ImportWeeklyFile));
+        Section("考査","現在は個別時限変更・考査時程で設定。学期自動判定は今後の工程。",("calendar","日別変更",()=>EditDay(agendaDate)));
+        Section("生徒名列（任意）","既存の名列貼り付け。汎用ファイル取り込みは今後の工程。",("classes","名列貼り付け",()=>RosterSettings(true)));
+        return PageScroll(p);
+    }
+    private void SchoolMasterSettings()
+    {
+        var w=Dialog("学年・組の共通設定",1000,800);
+        w.Content=BuildSchoolMasterEditor(data,plan=>{
+            // Recheck the generation, not a silent overwrite of another editor's data.
+            if(MessageBox.Show(w,"表示した学年・組の変更を保存しますか？既存の授業・名列IDは維持します。","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return false;
+            return Commit(plan);
+        },out var dirty,out var accepted);
+        var finish=ProtectDraft(w,dirty);accepted.Changed+=(_,_)=>finish();w.ShowDialog();
+    }
+    private sealed class MasterAccepted { public event EventHandler? Changed;public void Raise()=>Changed?.Invoke(this,EventArgs.Empty); }
+    private FrameworkElement BuildSchoolMasterEditor(SchoolData source,Func<SchoolData,bool> save,out Func<bool> dirty,out MasterAccepted accepted)
+    {
+        var draft=source.Clone();
+        var grades=new ObservableCollection<Grade>(draft.Grades);
+        var templates=new ObservableCollection<ClassTemplate>(draft.CommonClasses);
+        var classes=new ObservableCollection<SchoolClass>(draft.Classes);
+        var notifier=new MasterAccepted();accepted=notifier;
+        var p=new StackPanel{Margin=new Thickness(12)};
+        Add(p,Text("学年・組の共通設定",22,true),Text("管理番号と名称は別項目です。既存IDは変更しません。共通組のチェックを外した学年は個別設定になります。",12,false,Muted));
+        DataGrid MakeGrid(string label,object rows,double height,params DataGridColumn[] columns){
+            var grid=new DataGrid{AutoGenerateColumns=false,CanUserAddRows=false,CanUserDeleteRows=false,ItemsSource=(System.Collections.IEnumerable)rows,Height=height,Margin=new Thickness(0,3,0,5),SelectionMode=DataGridSelectionMode.Single,SelectionUnit=DataGridSelectionUnit.FullRow};
+            AutomationProperties.SetName(grid,label);foreach(var c in columns)grid.Columns.Add(c);return grid;}
+        var gg=MakeGrid("学年一覧",grades,195,Col("学年番号","Number"),Col("学年名","Name"),Col("別名（読点区切り）","AliasText"),CheckCol("共通組","UseCommonClasses"),Col("色","Color"));
+        var tg=MakeGrid("共通組一覧",templates,150,Col("組番号","Number"),Col("組名称","Name"),Col("別名","AliasText"));
+        var cg=MakeGrid("個別組一覧",classes,195,Col("組番号","Number"),Col("組名称","Name"),Col("別名","AliasText"),Col("色","Color"));
+        var selected=Text("学年行を選択すると、下にその学年の組が表示されます。",12,false,Muted);
+        var output=Text("",12,false,Muted);output.TextWrapping=TextWrapping.Wrap;
+        SchoolData Snapshot(){var copy=draft.Clone();copy.Grades=grades.ToList();copy.CommonClasses=templates.ToList();copy.Classes=classes.ToList();return copy.Clone();}
+        bool End()=>new[]{gg,tg,cg}.All(g=>g.CommitEdit(DataGridEditingUnit.Cell,true)&&g.CommitEdit(DataGridEditingUnit.Row,true));
+        string Fingerprint()=>System.Text.Json.JsonSerializer.Serialize(Snapshot());var initial=Fingerprint();dirty=()=>{End();return initial!=Fingerprint();};
+        void RefreshClasses(){if(gg.SelectedItem is Grade g){selected.Text=g.Name+(g.UseCommonClasses?"（共通設定から生成。個別調整は共通組チェックを外します）":"（個別設定）");cg.ItemsSource=classes.Where(c=>c.GradeId==g.Id).ToArray();cg.IsReadOnly=g.UseCommonClasses;}else{cg.ItemsSource=Array.Empty<SchoolClass>();cg.IsReadOnly=true;}}
+        gg.SelectionChanged+=(_,_)=>RefreshClasses();gg.CellEditEnding+=(_,_)=>gg.Dispatcher.BeginInvoke(new Action(RefreshClasses));
+        int Next(IEnumerable<int?> numbers){var used=numbers.Where(n=>n.HasValue).Select(n=>n!.Value).ToHashSet();return Enumerable.Range(1,9999).First(n=>!used.Contains(n));}
+        void AddDefault(){if(!End())return;try{var s=Snapshot();SchoolMaster.AddDefaultGrades(s);foreach(var g in s.Grades)grades.Add(g);gg.SelectedIndex=0;}catch(Exception ex){output.Text=ex.Message;}}
+        void AddGrade(){if(!End())return;int n=Next(grades.Select(g=>g.Number));var g=new Grade{Number=n,Name=n+"年生",UseCommonClasses=templates.Count>0};grades.Add(g);gg.SelectedItem=g;gg.ScrollIntoView(g);}
+        void AddTemplate(){if(!End())return;int n=Next(templates.Select(t=>t.Number));var t=new ClassTemplate{Number=n,Name=n.ToString()};templates.Add(t);tg.SelectedItem=t;}
+        void Preset(string[] names){if(!End())return;if(templates.Count!=0){output.Text="既存の共通組を直接編集してください。初期候補は空のときだけ追加します。";return;}for(int i=0;i<names.Length;i++)templates.Add(new ClassTemplate{Number=i+1,Name=names[i]});}
+        void AddClass(){if(!End()||gg.SelectedItem is not Grade g)return;if(g.UseCommonClasses){output.Text="共通組に追加するか、学年の共通組チェックを外してください。";return;}int n=Next(classes.Where(c=>c.GradeId==g.Id).Select(c=>c.Number));var c=new SchoolClass{GradeId=g.Id,Number=n,Name=n+"組"};classes.Add(c);RefreshClasses();cg.SelectedItem=c;}
+        void RemoveTemplate(){if(!End()||tg.SelectedItem is not ClassTemplate t)return;templates.Remove(t);output.Text="既存組との対応がなくなる場合は保存前に停止します。";}
+        SchoolData? Preview(){if(!End())return null;try{var plan=SchoolMaster.Plan(Snapshot());SchoolMaster.GuardTransition(source,plan);var lines=new List<string>();foreach(var g in plan.Grades){var rows=plan.Classes.Where(c=>c.GradeId==g.Id).ToArray();lines.Add((g.Number?.ToString()??"未割当")+" "+g.Name+" · "+(g.UseCommonClasses?"共通":"個別")+" · "+string.Join(" / ",rows.Select(c=>(c.Number?.ToString()??"未割当")+":"+c.Name+(source.Classes.Any(x=>x.Id==c.Id)?"":"（追加）"))));}output.Text="保存候補："+plan.Grades.Count+"学年・"+plan.Classes.Count+"組\n"+string.Join("\n",lines);return plan;}catch(Exception ex){output.Text=ex.Message;return null;}}
+        var gradeBar=new WrapPanel();Add(gradeBar,Btn("初期6学年",AddDefault),Btn("学年追加",AddGrade),Btn("全学年を共通設定に",()=>{if(!End())return;foreach(var g in grades)g.UseCommonClasses=true;gg.Items.Refresh();RefreshClasses();}));
+        var tempBar=new WrapPanel();Add(tempBar,Btn("英字 A〜C",()=>Preset(new[]{"A","B","C"})),Btn("数字 1〜3",()=>Preset(new[]{"1","2","3"})),Btn("組追加",AddTemplate),Btn("選択した共通組を除く",RemoveTemplate));
+        Add(p,Text("1  学年一覧",15,true),gradeBar,gg,Text("2  全学年共通の組",15,true),Text("名称変更は同じ共通組IDに反映。既存組の自動削除はしません。",12,false,Muted),tempBar,tg,Text("3  学年別の組（必要な場合だけ）",15,true),selected,Btn("個別組を追加",AddClass),cg);
+        var footer=new WrapPanel();Add(footer,Btn("変更をプレビュー",()=>Preview()),Primary("save","確認して保存",()=>{var plan=Preview();if(plan!=null&&save(plan))notifier.Raise();}));Add(p,footer,output);gg.SelectedIndex=grades.Count>0?0:-1;RefreshClasses();return PageScroll(p);
+    }
+    internal void CheckSchoolMasterUi()
+    {
+        if(!demo)throw new InvalidOperationException("demo only");var d=SchoolData.Empty(DateTime.Today);SchoolData? saved=null;
+        Content=BuildSchoolMasterEditor(d,p=>{saved=p;return true;},out var dirty,out _);UpdateLayout();
+        IEnumerable<DependencyObject> Walk(DependencyObject node){yield return node;for(int i=0;i<System.Windows.Media.VisualTreeHelper.GetChildrenCount(node);i++)foreach(var child in Walk(System.Windows.Media.VisualTreeHelper.GetChild(node,i)))yield return child;}
+        void Click(string label){var b=Walk(this).OfType<Button>().First(x=>AutomationProperties.GetName(x)==label||x.Content as string==label);b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();}
+        Click("英字 A〜C");Click("初期6学年");Click("変更をプレビュー");if(!dirty()||d.Grades.Count!=0)throw new InvalidOperationException("master draft isolation");
+        Click("確認して保存");if(saved==null||saved.Schema!=4||saved.Grades.Count!=6||saved.Classes.Count!=18||saved.Classes.Select(c=>c.Id).Distinct().Count()!=18)throw new InvalidOperationException("master UI save");
+    }
+}

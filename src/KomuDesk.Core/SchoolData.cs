@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 
 namespace KomuDesk.Core;
 
-public class Grade { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Name { get; set; } = ""; public string Color { get; set; } = "#D9E8D8"; }
-public class SchoolClass { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string GradeId { get; set; } = ""; public string Name { get; set; } = ""; public string Color { get; set; } = "#DDE5EF"; }
+public class Grade : MasterNamed { public bool UseCommonClasses {get;set;} public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Name { get; set; } = ""; public string Color { get; set; } = "#D9E8D8"; }
+public class SchoolClass : MasterNamed { public string TemplateId {get;set;}=""; public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string GradeId { get; set; } = ""; public string Name { get; set; } = ""; public string Color { get; set; } = "#DDE5EF"; }
 public class Subject { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string Name { get; set; } = ""; }
 public class TeachingGroup { public string Id { get; set; } = Guid.NewGuid().ToString("N"); public string ClassId { get; set; } = ""; public string SubjectId { get; set; } = ""; public string Name { get; set; } = ""; }
 public class Bell { public int Number { get; set; } = 1; public string Start { get; set; } = "08:40"; public string End { get; set; } = "09:30"; public bool Countable { get; set; } = true; }
@@ -24,6 +24,7 @@ public class SchoolData
     public string YearFrom { get; set; } = "";
     public string YearTo { get; set; } = "";
     public List<SchoolTerm> Terms { get; set; } = new();
+    public List<ClassTemplate> CommonClasses {get;set;}=new();
     public List<Grade> Grades { get; set; } = new();
     public List<SchoolClass> Classes { get; set; } = new();
     public List<Subject> Subjects { get; set; } = new();
@@ -69,7 +70,7 @@ public class SchoolData
         bool Color(string s) => Regex.IsMatch(s ?? "", "^#[0-9a-fA-F]{6}$");
         bool Name(string s) => !string.IsNullOrWhiteSpace(s);
         var from = ParseDate(YearFrom); var to = ParseDate(YearTo);
-        Require(Schema is 1 or 2 or 3, "対応していない保存形式です。");
+        Require(Schema is 1 or 2 or 3 or 4, "対応していない保存形式です。");
         Require(from <= to && (to - from).TotalDays <= 730, "年度の期間を確認してください。");
         Unique(Terms.Select(t=>t.Name.Trim()),"学期名");
         DateTime? termEnd=null;
@@ -83,6 +84,7 @@ public class SchoolData
         Unique(Timetables.Select(x => x.Id), "時間割ID"); Unique(Tasks.Select(x => x.Id), "タスクID"); Unique(Events.Select(x => x.Id), "予定ID");
         foreach (var x in Grades) Require(Name(x.Name) && Color(x.Color), "学年名・色（#RRGGBB）を確認してください。");
         foreach (var x in Classes) Require(Name(x.Name) && Color(x.Color) && Grades.Any(g => g.Id == x.GradeId), "クラスの学年・名称・色を確認してください。");
+        SchoolMaster.Validate(this);
         foreach (var x in Subjects) Require(Name(x.Name), "科目名が必要です。");
         foreach (var x in Groups) Require(Classes.Any(c => c.Id == x.ClassId) && Subjects.Any(s => s.Id == x.SubjectId), "授業のクラス・科目を選択してください。");
         Unique(Bells.Select(x => x.Number), "時限");

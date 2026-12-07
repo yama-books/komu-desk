@@ -84,6 +84,7 @@ internal static class Program
                         if(args.Contains("--m13-interaction"))window.CheckFocusUi(Array.IndexOf(args,"--smoke")+1<args.Length?args[Array.IndexOf(args,"--smoke")+1]:null);
                         if(args.Contains("--attendance-preview"))window.CheckAttendanceInteractions();
                         if(args.Contains("--setup-interaction"))window.CheckSchoolSetupInteractions();
+                        if(args.Contains("--master-interaction"))window.CheckSchoolMasterUi();
                         if(!window.IsLoaded||window.ActualWidth<200||window.ActualHeight<150)throw new InvalidOperationException();
                         int i=Array.IndexOf(args,"--smoke");
                         if(i+1<args.Length)
