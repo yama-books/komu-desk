@@ -80,6 +80,7 @@ internal static class Program
                         if(args.Contains("--ledger-interaction"))window.CheckLedgerAndWidget();
                         if(args.Contains("--update-interaction"))window.CheckInlineUpdatePage();
                         if(args.Contains("--m9-interaction"))window.CheckM9Visuals();
+                        if(args.Contains("--m10-interaction"))window.CheckM10PracticalUi();
                         if(args.Contains("--attendance-preview"))window.CheckAttendanceInteractions();
                         if(args.Contains("--setup-interaction"))window.CheckSchoolSetupInteractions();
                         if(!window.IsLoaded||window.ActualWidth<200||window.ActualHeight<150)throw new InvalidOperationException();
