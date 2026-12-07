@@ -56,7 +56,7 @@ public static class SchoolMaster
     {
         Need(d.Grades.Count==0,"既存学年があるため初期6学年を上書きしません。");
         string[] names={"中学1年","中学2年","中学3年","高校1年","高校2年","高校3年"};
-        for(int i=0;i<names.Length;i++){int n=i%3+1;string prefix=i<3?"中":"高";string kanji=new[]{"一","二","三"}[i%3];d.Grades.Add(new Grade{Name=names[i],Number=i+1,UseCommonClasses=d.CommonClasses.Count>0,Aliases=new(){prefix+n,prefix+kanji,(i<3?"J":"H")+n}});}
+        for(int i=0;i<names.Length;i++){int n=i%3+1;string prefix=i<3?"中":"高";string kanji=new[]{"一","二","三"}[i%3];d.Grades.Add(new Grade{Name=names[i],Number=i+1,UseCommonClasses=true,Aliases=new(){prefix+n,prefix+kanji,(i<3?"J":"H")+n}});}
     }
     public static SchoolData Plan(SchoolData source)
     {
