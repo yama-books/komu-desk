@@ -85,7 +85,7 @@ internal sealed partial class DeskWindow
         if(Walk(this).OfType<Button>().Count(b=>b.MinHeight>=138&&b.Content is StackPanel)<42)throw new InvalidOperationException("large month");
         Click("新しい予定");Find<TextBox>("予定名").Text="架空の並行入力";var draft=calendarDraft;Click("次へ");if(!ReferenceEquals(draft,calendarDraft)||Find<TextBox>("予定名").Text!="架空の並行入力")throw new InvalidOperationException("draft lost while navigating");Click("閲覧中の日付を使う");Click("保存");if(calendarDraft!=null||!data.Events.Any(e=>e.Title=="架空の並行入力"&&e.Date==SchoolData.Iso(agendaDate)))throw new InvalidOperationException("inline event save");
         Click("新しいタスク");Find<TextBox>("タスク名").Text="架空タスク";Click("保存");if(calendarDraft!=null||!data.Tasks.Any(t=>t.Title=="架空タスク"))throw new InvalidOperationException("inline task save");
-        Click("帳票");Click("Excel・印刷用に出力する");Find<Button>("Excelに保存");Click("授業日を確認する");Find<Button>("授業詳細");
+        Click("授業管理");Click("帳票");Click("Excel・印刷用に出力する");Find<Button>("Excelに保存");Click("授業日を確認する");Find<Button>("授業詳細");
         Click("カレンダー");Click("新しい予定");UpdateLayout();
     }
 }
