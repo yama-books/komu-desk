@@ -14,7 +14,7 @@ internal sealed partial class DeskWindow
     private UpdateCheckState updateState=UpdateCheckState.Empty;
     private bool HasUpdateNotice=>!demo&&(availableUpdate!=null||updateState.HasNewer(UpdateInstall.Current));
     private static string HistoryPath=>Path.Combine(Path.GetDirectoryName(UpdateOptIn)!,"update-check.txt");
-    private void RefreshUpdateNotice(){if(updateBadge!=null){updateBadge.Visibility=HasUpdateNotice?Visibility.Visible:Visibility.Collapsed;footerStatus.Visibility=HasUpdateNotice?Visibility.Collapsed:Visibility.Visible;}}
+    private void RefreshUpdateNotice(){if(updateBadge!=null){updateBadge.Visibility=HasUpdateNotice?Visibility.Visible:Visibility.Collapsed;footerStatus.Visibility=HasUpdateNotice||!demo?Visibility.Collapsed:Visibility.Visible;UpdateGoogleBadge();}}
     private void SaveHistory(){try{Directory.CreateDirectory(Path.GetDirectoryName(HistoryPath)!);var tmp=HistoryPath+".tmp";File.WriteAllText(tmp,updateState.ToStorage());File.Move(tmp,HistoryPath,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
     private string HistoryLabel()=>"最終確認成功："+(updateState.Success?.ToLocalTime().ToString("yyyy/MM/dd HH:mm")??"未確認")+"\n最終確認試行："+(updateState.Attempt?.ToLocalTime().ToString("yyyy/MM/dd HH:mm")??"未確認");
     private static string UpdateOptIn=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK","update-enabled");

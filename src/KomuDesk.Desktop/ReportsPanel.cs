@@ -11,8 +11,7 @@ internal sealed partial class DeskWindow
 {
     private void Reports()
     {
-        var w=Dialog("授業日一覧・帳票",930,580);
-        w.Content=BuildReportsContent(w);w.ShowDialog();
+        reportView="export";OpenManagement("reports");
     }
     private FrameworkElement BuildReportsContent(Window w)
     {
@@ -21,10 +20,11 @@ internal sealed partial class DeskWindow
         var bar=new WrapPanel();var start=new DatePicker{SelectedDate=SchoolData.ParseDate(data.YearFrom)};var end=new DatePicker{SelectedDate=SchoolData.ParseDate(data.YearTo)};
         var groups=new ComboBox{ItemsSource=new[]{new Choice("","すべて")}.Concat(GroupChoices()).ToArray(),SelectedValuePath="Id",DisplayMemberPath="Label",SelectedIndex=0,MinWidth=160};
         var grid=Table();grid.IsReadOnly=true;
+        var summary=Text("",13,true);Button? exportButton=null,printButton=null;
         foreach(var (label,key) in new[]{("日付","Date"),("時限","Period"),("授業","Group"),("種別","Kind"),("状態","State"),("回次","Number"),("メモ・理由","Note")})grid.Columns.Add(Col(label,key));
         string? Group()=>groups.SelectedValue is string id&&id!=""?id:null;
         (DateTime,DateTime) Range()=>(start.SelectedDate??throw new InvalidOperationException("開始日を選択してください。"),end.SelectedDate??throw new InvalidOperationException("終了日を選択してください。"));
-        void Refresh(){try{var(a,b)=Range();grid.ItemsSource=LessonReports.Lines(data,a,b,DateTime.Now,Group());}catch(Exception ex){Error(ex);}}
+        void Refresh(){try{var(a,b)=Range();var rows=LessonReports.Lines(data,a,b,DateTime.Now,Group());grid.ItemsSource=rows;summary.Text=rows.Count==0?"該当する授業がありません。":$"{rows.Count}件 · 確定 {rows.Count(r=>r.State=="確定")} / 推定 {rows.Count(r=>r.State=="推定")} / 予定 {rows.Count(r=>r.State=="予定")}";if(exportButton!=null)exportButton.IsEnabled=rows.Count>0;if(printButton!=null)printButton.IsEnabled=rows.Count>0;}catch(Exception ex){grid.ItemsSource=null;summary.Text=ex is InvalidOperationException or ArgumentException?ex.Message:"期間を確認してください。";if(exportButton!=null)exportButton.IsEnabled=false;if(printButton!=null)printButton.IsEnabled=false;}}
         void Export()
         {
             try
@@ -59,8 +59,9 @@ internal sealed partial class DeskWindow
                 dlg.PrintDocument(((IDocumentPaginatorSource)doc).DocumentPaginator,"KOMU DESK 授業帳票");
             }catch(Exception ex){Error(ex);}
         }
-        Add(bar,start,Text(" ～ "),end,groups,Btn("表示",Refresh));Add(top,Text("授業日一覧・帳票",22,true),bar,Text("回次は選択期間内。考査計上設定に従います。印刷は選択したWindowsプリンターを使用します。",12,false,Muted));
-        var footer=new WrapPanel();DockPanel.SetDock(footer,Dock.Bottom);Add(footer,Tool("spreadsheet","Excel出力",Export),Tool("printer","印刷・PDFプリンター",Print));Add(p,top,footer,grid);Refresh();return p;
+        var presets=new WrapPanel();void SetRange(DateTime a,DateTime b){start.SelectedDate=a;end.SelectedDate=b;Refresh();}Add(presets,Tool("calendar","今月",()=>SetRange(DateTime.Today.AddDays(1-DateTime.Today.Day),DateTime.Today.AddDays(1-DateTime.Today.Day).AddMonths(1).AddDays(-1))),Tool("calendar","年度全体",()=>SetRange(SchoolData.ParseDate(data.YearFrom),SchoolData.ParseDate(data.YearTo))));
+        Add(bar,Text("開始"),start,Text("終了"),end,Text("授業"),groups);Add(top,Text("1  出力する期間と授業を選択",16,true),presets,bar,Text("2  一覧で内容を確認",16,true),summary,Text("回次は選択期間内。考査の扱いは授業数設定に従います。",12,false,Muted));
+        var footer=new StackPanel();var output=new WrapPanel();exportButton=Primary("spreadsheet","Excelに保存",Export);printButton=Tool("printer","印刷する",Print);Add(output,exportButton,printButton);Add(footer,Text("3  保存・印刷",16,true),output,Text("Excelには授業数と授業日・進度の2シートを出力します。PDFにする場合は印刷でPDFプリンターを選択してください。",12,false,Muted));DockPanel.SetDock(footer,Dock.Bottom);Add(p,top,footer,grid);start.SelectedDateChanged+=(_,_)=>Refresh();end.SelectedDateChanged+=(_,_)=>Refresh();groups.SelectionChanged+=(_,_)=>Refresh();Refresh();return p;
     }
     private void Restore()
     {

@@ -29,7 +29,10 @@ internal sealed partial class DeskWindow
     }
     private void LessonLedger()
     {
-        var w=Dialog("授業時数 · 実施授業一覧",1150,740);
+        var w=Dialog("授業時数 · 実施授業一覧",1150,740);w.Content=BuildLedgerContent();w.ShowDialog();
+    }
+    private FrameworkElement BuildLedgerContent()
+    {
         var root=new DockPanel{Margin=new Thickness(12)};
         var top=new StackPanel();Add(top,Text("実施授業一覧",22,true),Text("日付×時限で確認。授業セルをダブルクリックして詳細、選択セルから時限変更。確定実績は保持します。",12,false,Muted));
         var from=new DatePicker{SelectedDate=countFrom??SchoolData.ParseDate(data.YearFrom)};
@@ -70,9 +73,11 @@ internal sealed partial class DeskWindow
             var l=LessonEngine.Day(data,row.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==period);
             if(l!=null)LessonDetail(l);else EditLedgerSlot(row.Date,period);Refresh();
         }
-        var bar=new WrapPanel();Add(bar,from,Text("～"),to,Tool("lesson-count","再集計",Refresh),Tool("edit","日別変更",()=>{var(r,_)=Selected();if(r!=null){EditDay(r.Date);Refresh();}}),Tool("edit","選択時限を変更",()=>{var(r,n)=Selected();if(r!=null&&n>0){EditLedgerSlot(r.Date,n);Refresh();}}),Tool("check","授業詳細・実績確認",Detail),Tool("spreadsheet","出欠簿",()=>{var(row,n)=Selected();if(row==null||n<=0)return;var l=LessonEngine.Day(data,row.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);if(l!=null)OpenAttendance(l);}));
-        Add(top,bar,summary);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);root.Children.Add(grid);grid.MouseDoubleClick+=(_,_)=>Detail();
-        w.Content=root;Refresh();w.ShowDialog();
+        var bar=new WrapPanel();Add(bar,Text("1  期間"),from,Text("～"),to,Primary("calendar","表示",Refresh));
+        var selection=Text("2  表の日付または授業を選択してください。",12,true);var actions=new WrapPanel();var dayButton=Tool("edit","日別変更",()=>{var(r,_)=Selected();if(r!=null){EditDay(r.Date);Refresh();}});var slotButton=Tool("edit","時限変更",()=>{var(r,n)=Selected();if(r!=null&&n>0){EditLedgerSlot(r.Date,n);Refresh();}});var detailButton=Tool("check","授業詳細",Detail);var attendanceButton=Tool("spreadsheet","出欠簿",()=>{var(row,n)=Selected();if(row==null||n<=0)return;var l=LessonEngine.Day(data,row.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);if(l!=null)OpenAttendance(l);});Add(actions,dayButton,slotButton,detailButton,attendanceButton);
+        void SelectionChanged(){var(r,n)=Selected();var lesson=r==null||n==0?null:LessonEngine.Day(data,r.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);selection.Text=r==null?"2  表の日付または授業を選択してください。":DayText(r.Date)+(n>0?" · "+n+"限"+(lesson!=null?" · "+data.GroupName(lesson.GroupId):" · 空き"):" · 日別");dayButton.IsEnabled=r!=null;slotButton.IsEnabled=r!=null&&n>0;detailButton.IsEnabled=lesson!=null;attendanceButton.IsEnabled=lesson!=null&&lesson.State is "confirmed" or "estimated" or "remaining";}grid.CurrentCellChanged+=(_,_)=>SelectionChanged();SelectionChanged();
+        Add(top,bar,summary,selection,actions);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);root.Children.Add(grid);grid.MouseDoubleClick+=(_,_)=>Detail();
+        Refresh();return root;
     }
     private void EditLedgerSlot(DateTime date,int period)
     {

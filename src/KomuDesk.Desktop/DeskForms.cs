@@ -66,14 +66,14 @@ internal sealed partial class DeskWindow
         query.Text="存在しない架空検索";UpdateLayout();if(table.Items.Count!=0)throw new Exception("agenda empty search");
         query.Text="";UpdateLayout();
     }
-    private FrameworkElement EventEditor(DateTime day,string? id,Action close,Action<Func<bool>>? guard=null)
+    private FrameworkElement EventEditor(DateTime day,string? id,Action close,Action<Func<bool>>? guard=null,Action? cancelInline=null)
     {
         var original=id==null?new LocalEvent{Date=SchoolData.Iso(day)}:data.Events.Single(x=>x.Id==id);
         var title=new TextBox{Text=original.Title,FontSize=16,MinHeight=40};var date=new DatePicker{SelectedDate=SchoolData.ParseDate(original.Date)};
         var time=new TextBox{Text=original.Time,MaxLength=5};var allDay=new CheckBox{Content="終日",IsChecked=original.Time==""};
         time.IsEnabled=allDay.IsChecked!=true;allDay.Checked+=(_,_)=>time.IsEnabled=false;allDay.Unchecked+=(_,_)=>time.IsEnabled=true;
         var error=Text("",12,false,LateTone.Accent);var fields=new StackPanel();
-        var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,LocalTone.Accent);fields.Children.Add(FormPreview("calendar-day",LocalTone,previewTitle,previewDetail));Field(fields,"予定名",title);Field(fields,"日付",date);fields.Children.Add(DateShortcuts(date));fields.Children.Add(allDay);Field(fields,"開始時刻",time,"24時間表記（例 15:30）。終了時刻は登録しません。");var timeButtons=new WrapPanel();foreach(var value in new[]{"08:30","12:00","15:30","17:00"})timeButtons.Children.Add(WidgetButton(value,value,()=>{allDay.IsChecked=false;time.IsEnabled=true;time.Text=value;}));fields.Children.Add(timeButtons);fields.Children.Add(error);
+        var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,LocalTone.Accent);fields.Children.Add(FormPreview("calendar-day",LocalTone,previewTitle,previewDetail));Field(fields,"予定名",title);Field(fields,"日付",date);fields.Children.Add(DateShortcuts(date));if(cancelInline!=null)fields.Children.Add(CalendarDraftContext(date));fields.Children.Add(allDay);Field(fields,"開始時刻",time,"24時間表記（例 15:30）。終了時刻は登録しません。");var timeButtons=new WrapPanel();foreach(var value in new[]{"08:30","12:00","15:30","17:00"})timeButtons.Children.Add(WidgetButton(value,value,()=>{allDay.IsChecked=false;time.IsEnabled=true;time.Text=value;}));fields.Children.Add(timeButtons);fields.Children.Add(error);
         string CurrentTime()=>allDay.IsChecked==true?"":time.Text.Trim();
         void Preview(){previewTitle.Text=string.IsNullOrWhiteSpace(title.Text)?"新しい予定":title.Text.Trim();previewDetail.Text=(date.SelectedDate is DateTime x?DayText(x):"日付未選択")+" · "+(allDay.IsChecked==true?"終日":time.Text==""?"時刻未入力":time.Text);error.Text="";}
         title.TextChanged+=(_,_)=>Preview();date.SelectedDateChanged+=(_,_)=>Preview();time.TextChanged+=(_,_)=>Preview();allDay.Checked+=(_,_)=>Preview();allDay.Unchecked+=(_,_)=>Preview();Preview();
@@ -93,17 +93,17 @@ internal sealed partial class DeskWindow
         }
         var save=Primary("save","保存",Save);save.IsDefault=true;actions.Children.Add(save);
         if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(MessageBox.Show(management??this,"このローカル予定を削除しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var draft=data.Clone();draft.Events.RemoveAll(x=>x.Id==id);if(Commit(draft))close();}));
-        var cancel=Tool("close","取消",()=>{var owner=Window.GetWindow(fields);if(owner!=null&&owner!=this)owner.Close();});actions.Children.Add(cancel);
+        var cancel=Tool("close","取消",()=>{if(cancelInline!=null){cancelInline();return;}var owner=Window.GetWindow(fields);if(owner!=null&&owner!=this)owner.Close();});actions.Children.Add(cancel);
         return FormLayout(id==null?"予定を追加":"予定を編集","このPCだけに保存する予定です。",fields,actions);
     }
-    private FrameworkElement TaskEditor(string? id,DateTime? due,Action close,Action<Func<bool>>? guard=null)
+    private FrameworkElement TaskEditor(string? id,DateTime? due,Action close,Action<Func<bool>>? guard=null,Action? cancelInline=null)
     {
         var original=id==null?new Todo{Due=due.HasValue?SchoolData.Iso(due.Value):""}:data.Tasks.Single(x=>x.Id==id);
         var title=new TextBox{Text=original.Title,FontSize=16,MinHeight=40};var date=new DatePicker{SelectedDate=original.Due==""?null:SchoolData.ParseDate(original.Due)};
         var noDue=new CheckBox{Content="期限なし",IsChecked=original.Due==""};var done=new CheckBox{Content="完了",IsChecked=original.Done,Margin=new Thickness(0,9,0,0)};
         date.IsEnabled=noDue.IsChecked!=true;noDue.Checked+=(_,_)=>date.IsEnabled=false;noDue.Unchecked+=(_,_)=>date.IsEnabled=true;
         var fields=new StackPanel();var error=Text("",12,false,LateTone.Accent);
-        var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,TaskTone.Accent);fields.Children.Add(FormPreview("tasks",TaskTone,previewTitle,previewDetail));Field(fields,"タスク名",title);fields.Children.Add(noDue);Field(fields,"期限",date);fields.Children.Add(DateShortcuts(date,()=>{noDue.IsChecked=false;date.IsEnabled=true;}));Add(fields,done,error);
+        var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,TaskTone.Accent);fields.Children.Add(FormPreview("tasks",TaskTone,previewTitle,previewDetail));Field(fields,"タスク名",title);fields.Children.Add(noDue);Field(fields,"期限",date);fields.Children.Add(DateShortcuts(date,()=>{noDue.IsChecked=false;date.IsEnabled=true;}));if(cancelInline!=null)fields.Children.Add(CalendarDraftContext(date,noDue));Add(fields,done,error);
         string CurrentDue()=>noDue.IsChecked==true?"":date.SelectedDate.HasValue?SchoolData.Iso(date.SelectedDate.Value):"";
         void Preview(){previewTitle.Text=string.IsNullOrWhiteSpace(title.Text)?"新しいタスク":title.Text.Trim();previewDetail.Text=(noDue.IsChecked==true?"期限なし":date.SelectedDate is DateTime d?DayText(d):"期限未選択")+(done.IsChecked==true?" · 完了":" · 未完了");error.Text="";}
         title.TextChanged+=(_,_)=>Preview();date.SelectedDateChanged+=(_,_)=>Preview();noDue.Checked+=(_,_)=>Preview();noDue.Unchecked+=(_,_)=>Preview();done.Checked+=(_,_)=>Preview();done.Unchecked+=(_,_)=>Preview();Preview();
@@ -119,7 +119,7 @@ internal sealed partial class DeskWindow
         }
         var save=Primary("save","保存",Save);save.IsDefault=true;actions.Children.Add(save);
         if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(MessageBox.Show(management??this,"このタスクを削除しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var draft=data.Clone();draft.Tasks.RemoveAll(x=>x.Id==id);if(Commit(draft))close();}));
-        var cancel=Tool("close","取消",()=>{var owner=Window.GetWindow(fields);if(owner!=null&&owner!=this)owner.Close();});cancel.IsCancel=true;actions.Children.Add(cancel);
+        var cancel=Tool("close","取消",()=>{if(cancelInline!=null){cancelInline();return;}var owner=Window.GetWindow(fields);if(owner!=null&&owner!=this)owner.Close();});cancel.IsCancel=cancelInline==null;actions.Children.Add(cancel);
         return FormLayout(id==null?"タスクを追加":"タスクを編集","期限と完了状態はカレンダーにも反映します。",fields,actions);
     }
 }
