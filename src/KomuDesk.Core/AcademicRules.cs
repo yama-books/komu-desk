@@ -1,0 +1,130 @@
+using System.Text;
+
+namespace KomuDesk.Core;
+
+// S1a: pure preview. No mutation, persistence, network, or automatic application.
+// Inputs use the school's local calendar dates. Google normalization/selection is a caller responsibility.
+public sealed record AcademicEvent(string Source, string SourceId, string EventId, string Revision, string Date, string Title);
+public sealed record AcademicTitleRule(string Title, string Kind);
+public sealed record AcademicCandidate(string Date, string Kind, AcademicEvent[] Sources);
+public sealed record AcademicBoundary(string Date, string Kind, AcademicEvent[] Sources);
+public sealed record AcademicExamWindow(string Id, AcademicBoundary Start, AcademicBoundary? End, string ProfileId);
+public sealed record AcademicTermPlan(AcademicBoundary? Start, AcademicExamWindow? Final, AcademicExamWindow[] Midterms);
+public sealed record AcademicDay(string Date, string State, string Reason, string? ExamId = null, string? ProfileId = null);
+public sealed record AcademicPreview(AcademicDay[] Days, string[] Issues);
+
+public static class AcademicRules
+{
+    public static IReadOnlyList<AcademicTitleRule> DefaultTitles => new AcademicTitleRule[] {
+        new("授業開始","first-start"), new("始業式","term-start"),
+        new("期末考査開始","final-start"), new("期末考査終了","final-end"),
+        new("中間考査開始","mid-start"), new("中間考査終了","mid-end")
+    };
+    private static string Norm(string s) => string.Concat(s.Normalize(NormalizationForm.FormKC).Where(c=>!char.IsWhiteSpace(c)));
+    private static void Need(bool ok,string message) { if(!ok) throw new InvalidDataException(message); }
+    private static bool Known(string k) => DefaultTitles.Any(t=>t.Kind==k);
+    public static AcademicCandidate[] Candidates(SchoolData data, IEnumerable<AcademicEvent> events,
+        IReadOnlySet<string> selectedGoogle, IEnumerable<AcademicTitleRule>? rules=null)
+    {
+        var from=SchoolData.ParseDate(data.YearFrom);var to=SchoolData.ParseDate(data.YearTo);
+        var names=(rules??DefaultTitles).ToArray();
+        Need(names.All(r=>Norm(r.Title)!=""&&Known(r.Kind)), "行事名規則を確認してください。");
+        Need(names.Select(r=>Norm(r.Title)).Distinct().Count()==names.Length,"行事名規則が重複しています。");
+        var map=names.ToDictionary(r=>Norm(r.Title),r=>r.Kind,StringComparer.Ordinal);
+        return events.Where(e=>e.Source=="local"||e.Source=="google"&&selectedGoogle.Contains(e.SourceId))
+            .Where(e=>!string.IsNullOrWhiteSpace(e.EventId)&&map.ContainsKey(Norm(e.Title)))
+            .Where(e=>{var date=SchoolData.ParseDate(e.Date);return date>=from&&date<=to;})
+            .GroupBy(e=>(e.Date,Kind:map[Norm(e.Title)]))
+            .OrderBy(g=>g.Key.Date,StringComparer.Ordinal).ThenBy(g=>g.Key.Kind,StringComparer.Ordinal)
+            .Select(g=>new AcademicCandidate(g.Key.Date,g.Key.Kind,g.Distinct().ToArray())).ToArray();
+    }
+    public static AcademicBoundary Confirm(AcademicCandidate candidate) =>
+        new(candidate.Date,candidate.Kind,candidate.Sources.ToArray());
+
+    // The caller supplies ordered term plans for the current academic year, with only explicitly
+    // approved boundaries. Missing dates never manufacture a holiday. Midterms are separate windows.
+    // This intentionally does not write DayChange rows or call LessonEngine.
+    public static AcademicPreview Preview(SchoolData data,IReadOnlyList<AcademicTermPlan> terms,bool resumeNextDay=false)
+    {
+        var from=SchoolData.ParseDate(data.YearFrom);var to=SchoolData.ParseDate(data.YearTo);
+        Need(from<=to&&(to-from).TotalDays<=730,"年度範囲を確認してください。");
+        var days=new Dictionary<DateTime,AcademicDay>();
+        var issues=new List<string>();
+        for(var d=from;d<=to;d=d.AddDays(1))days[d]=new(SchoolData.Iso(d),"unresolved","境界未確定・従来計画を維持");
+        if(terms.Count==0)return new(days.Values.ToArray(),new[]{"学期境界を設定してください。"});
+        DateTime? Boundary(AcademicBoundary? b,string kind)
+        {
+            if(b==null)return null;
+            Need(b.Kind==kind,"境界の種類を確認してください。");
+            var date=SchoolData.ParseDate(b.Date);
+            Need(date>=from&&date<=to,"年度外の境界です。");
+            Need(b.Sources.All(s=>s.Date==b.Date),"境界と出所の日付が一致しません。");
+            return date;
+        }
+        var starts=terms.Select((t,i)=>Boundary(t.Start,i==0?"first-start":"term-start")).ToArray();
+        var windows=new HashSet<string>();
+        var allWindows=new List<(DateTime A,DateTime Z)>();
+        (DateTime A,DateTime? Z) Window(AcademicExamWindow w,bool final)
+        {
+            Need(!string.IsNullOrWhiteSpace(w.Id)&&windows.Add(w.Id),"考査回IDが重複しています。");
+            Need(data.BellProfiles.Any(p=>p.Id==w.ProfileId&&p.ExamOnly),"考査時程を選択してください。");
+            var a=Boundary(w.Start,final?"final-start":"mid-start")!.Value;
+            var z=Boundary(w.End,final?"final-end":"mid-end");
+            Need(z==null||a<=z,"考査開始・終了の順序が不正です。");
+            if(z!=null)allWindows.Add((a,z.Value));
+            return(a,z);
+        }
+        void Fill(DateTime a,DateTime z,string state,string reason,AcademicExamWindow? w=null)
+        {
+            for(var d=a;d<=z;d=d.AddDays(1))
+            {
+                if(!days.ContainsKey(d))continue;
+                days[d]=new(SchoolData.Iso(d),state,reason,w?.Id,w?.ProfileId);
+            }
+        }
+        if(starts[0] is DateTime first)Fill(from,first.AddDays(-1),"closed","第1学期授業開始前");
+        DateTime? priorStart=null;
+        for(int i=0;i<terms.Count;i++)
+        {
+            var t=terms[i];var start=starts[i];
+            var next=i+1<terms.Count?starts[i+1]:null;
+            if(start!=null)
+            {
+                Need(priorStart==null||start>priorStart,"学期開始の順序が不正です。");
+                priorStart=start;
+            }
+            if(start!=null&&next!=null)Need(start<next,"学期開始の順序が不正です。");
+            var resumed=start?.AddDays(i>0&&resumeNextDay?1:0);
+            (DateTime A,DateTime? Z)? final=t.Final==null?null:Window(t.Final,true);
+            if(final is {} f)
+            {
+                Need(start==null||f.A>=resumed,"授業開始と期末考査の順序が不正です。");
+                Need(next==null||f.A<next&&(!f.Z.HasValue||f.Z.Value<next.Value),"期末考査と次学期が重複しています。");
+            }
+            if(start==null||final==null||final.Value.Z==null)
+                issues.Add($"学期 {i+1}：授業開始または期末考査の境界が未確定");
+            if(resumed!=null&&final is {} known)
+                Fill(resumed.Value,known.A.AddDays(-1),"normal","確認済み授業実施期間");
+            // Only a complete, ordered term window authorizes exam and closure.
+            if(resumed!=null&&final is {} complete&&complete.Z is DateTime finish)
+            {
+                Fill(complete.A,finish,"exam","確認済み期末考査",t.Final);
+                if(i==terms.Count-1)Fill(finish.AddDays(1),to,"closed","最終期末考査終了後");
+                else if(next is DateTime n)Fill(finish.AddDays(1),n.AddDays(resumeNextDay?0:-1),"closed","次学期授業開始前");
+                else issues.Add($"学期 {i+1}：次学期開始未確定。休止範囲は推測しません。");
+            }
+            foreach(var mid in t.Midterms)
+            {
+                var m=Window(mid,false);
+                Need(start==null||m.A>=resumed,"中間考査が学期開始前です。");
+                Need(final==null||m.A<final.Value.A&&(m.Z==null||m.Z.Value<final.Value.A),"中間考査と期末考査が重複しています。");
+                Need(next==null||m.A<next&&(m.Z==null||m.Z.Value<next.Value),"中間考査が次学期に重複しています。");
+                if(m.Z==null||resumed==null){issues.Add($"学期 {i+1}：中間考査境界未確定");continue;}
+                Fill(m.A,m.Z.Value,"exam","確認済み中間考査",mid);
+            }
+        }
+        var ordered=allWindows.OrderBy(w=>w.A).ToArray();
+        for(int i=1;i<ordered.Length;i++)Need(ordered[i].A>ordered[i-1].Z,"考査期間が重複しています。");
+        return new(days.OrderBy(k=>k.Key).Select(k=>k.Value).ToArray(),issues.Distinct().ToArray());
+    }
+}
