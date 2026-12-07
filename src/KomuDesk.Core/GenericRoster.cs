@@ -5,7 +5,7 @@ namespace KomuDesk.Core;
 
 // Personal data stays in these ephemeral objects. No SchoolData persistence or network access.
 public sealed record RosterCell(int Row,int Column,string Value,bool Formula=false,bool Invalid=false,string? RawValue=null,int? OriginalRow=null,int? OriginalColumn=null);
-public sealed record RosterSheet(string Name,RosterCell[] Cells,bool Hidden=false,int[]? HiddenRows=null,int[]? HiddenColumns=null,string[]? Merges=null,bool Transposed=false);
+public sealed record RosterSheet(string Name,RosterCell[] Cells,bool Hidden=false,int[]? HiddenRows=null,int[]? HiddenColumns=null,string[]? Merges=null,bool Transposed=false,string? ReadError=null);
 public sealed record RosterRegion(int Header,int FirstRow,int LastRow,int FirstColumn,int LastColumn,Dictionary<string,int> Roles,string? GradeId=null,string? ClassId=null);
 public sealed record RosterRowCandidate(string Sheet,int Row,int FirstColumn,int LastColumn,string GradeId,string ClassId,int? Number,string Name,string Reading,string StudentCode,string Status,string Reason,RosterCell[] Raw,string SurnameKana="",string GivenKana="",Dictionary<string,string>? Extra=null);
 public sealed record RosterAnalysis(RosterRegion[] Regions,RosterRowCandidate[] Rows);
@@ -37,16 +37,24 @@ public static class GenericRoster
     }
     public static Encoding Cp932(){Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);return Encoding.GetEncoding(932,EncoderFallback.ExceptionFallback,DecoderFallback.ExceptionFallback);}
     public static string[] Roles=>Aliases.Values.Distinct().Order().ToArray();
-    public static RosterSheet[] ReadFile(string path,Encoding? csvEncoding=null)
+    public static RosterSheet[] ReadFile(string path,Encoding? csvEncoding=null,bool isolateSheets=false)
     {
         string ext=Path.GetExtension(path).ToLowerInvariant();
-        if(ext==".xlsx")
+        if(ext is ".xlsx" or ".xlsm")
         {
             using var wb=new LegacyWorkbook(path);var result=new List<RosterSheet>();int total=0;
             foreach(var sheet in wb.SheetNames)
             {
-                var cells=wb.Rows(sheet).SelectMany(r=>r.Value.Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),c.Value.Display??c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing,c.Value.Display==null?null:c.Value.Value))).ToArray();
-                total+=cells.Length;Need(total<=MaxCells,"名列セル数が上限を超えています。");var visibility=wb.SheetVisibility(sheet);result.Add(new(sheet,cells,visibility.Hidden,visibility.HiddenRows,visibility.HiddenColumns,visibility.Merges));
+                try
+                {
+                    var visibility=wb.SheetVisibility(sheet);
+                    // Ignore formatting-only empty cells, not cached formulas/errors or values.
+                    var cells=wb.Rows(sheet).SelectMany(r=>r.Value.Where(c=>c.Value.Value!=""||c.Value.HasFormula||c.Value.Error).Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),c.Value.Display??c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing,c.Value.Display==null?null:c.Value.Value))).ToArray();
+                    ValidateCells(new(sheet,cells));Need(total+cells.Length<=MaxCells,"名列セル数が上限を超えています。");total+=cells.Length;
+                    result.Add(new(sheet,cells,visibility.Hidden,visibility.HiddenRows,visibility.HiddenColumns,visibility.Merges));
+                }
+                catch(Exception ex) when(isolateSheets && ex is InvalidDataException or System.Xml.XmlException or ArgumentException or OverflowException or FormatException)
+                {result.Add(new(sheet,Array.Empty<RosterCell>(),wb.IsHidden(sheet),ReadError:"シートの構造・座標・サイズが非対応です。Excelで別名保存したコピーをお試しください。"));}
             }
             return result.ToArray();
         }
@@ -84,6 +92,13 @@ public static class GenericRoster
         Need(!quoted,"CSVの引用符が閉じていません。");
         if(field.Length>0||col>1||afterQuote)Cell();
         return new("テキスト",result.ToArray());
+    }
+    public static Dictionary<string,int> HeaderRoles(RosterSheet sheet,int header,int left,int right)
+    {
+        var roles=new Dictionary<string,int>();
+        foreach(var cell in sheet.Cells.Where(c=>c.Row==header&&c.Column>=left&&c.Column<=right&&!c.Formula&&!c.Invalid).OrderBy(c=>c.Column))
+            if(Aliases.TryGetValue(Header(cell.Value),out var role))roles.TryAdd(role,cell.Column);
+        return roles;
     }
     private static bool HasName(Dictionary<string,int> roles)=>roles.ContainsKey("name")||roles.ContainsKey("surname")&&roles.ContainsKey("given");
     public static RosterRegion[] Detect(RosterSheet sheet)

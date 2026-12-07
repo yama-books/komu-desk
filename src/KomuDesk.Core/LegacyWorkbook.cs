@@ -21,7 +21,7 @@ public sealed class LegacyWorkbook : IDisposable
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     public LegacyWorkbook(string path)
     {
-        file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         try
         {
             if (file.Length > 50_000_000) throw new InvalidDataException("Excelファイルが大きすぎます。");
@@ -57,6 +57,7 @@ public sealed class LegacyWorkbook : IDisposable
         catch { file.Dispose(); throw; }
     }
     public IReadOnlyCollection<string> SheetNames => sheets.Keys;
+    public bool IsHidden(string sheet)=>hiddenSheets.Contains(sheet);
     private XDocument Read(string name)
     {
         var entry=archive.GetEntry(name)??throw new InvalidDataException("Excelの必要な内部データがありません。");

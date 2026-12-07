@@ -4,8 +4,8 @@
 #ifndef OutputDirPath
   #error OutputDirPath must be supplied
 #endif
-#define AppVersion "0.1.29"
-#define AppLabel "0.1.29-preview"
+#define AppVersion "0.1.30"
+#define AppLabel "0.1.30-preview"
 
 [Setup]
 AppId={{6C9F8A23-AB71-462E-93FA-AB38A913167C}
@@ -216,7 +216,7 @@ begin
         Result := CustomMessage('NewerVersion');
         Exit;
       end;
-      if ComparePackedVersion(V, PackVersionComponents(0,1,29,0)) > 0 then begin
+      if ComparePackedVersion(V, PackVersionComponents(0,1,30,0)) > 0 then begin
         Result := CustomMessage('NewerVersion');
         Exit;
       end;

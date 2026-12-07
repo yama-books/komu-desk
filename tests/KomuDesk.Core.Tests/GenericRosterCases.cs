@@ -36,6 +36,7 @@ internal static class GenericRosterCases
         Check(GenericRoster.Analyze(d,noHeader).Rows.Single().Status=="outside","generic roster no header retained");
         var manual=new RosterRegion(0,1,1,1,2,new(){{"number",1},{"name",2}});
         Check(GenericRoster.Analyze(d,noHeader,new[]{manual},d.Grades[0].Id,d.Classes[0].Id).Rows.Single().Status=="candidate","generic roster manual mapping");
+        Check(GenericRoster.HeaderRoles(s,1,3,5).Count==2&&GenericRoster.HeaderRoles(s,1,3,5)["name"]==5,"selected range header mapping");
         var formula=new RosterSheet("架空",new[]{new RosterCell(1,1,"番号"),new RosterCell(1,2,"氏名"),new RosterCell(2,1,"1"),new RosterCell(2,2,"架空",true)});
         Check(GenericRoster.Analyze(d,formula,null,d.Grades[0].Id,d.Classes[0].Id).Rows.Any(x=>x.Status=="review"),"generic roster formula requires review");
         var hidden=s with{HiddenRows=new[]{2}};Check(GenericRoster.Analyze(d,hidden).Rows.Any(x=>x.Row==2&&x.Status=="review"&&x.Reason.Contains("非表示")),"generic roster hidden row review");
@@ -56,6 +57,8 @@ internal static class GenericRosterCases
             Check(book.Cells.Any(c=>c.Row==3&&c.Column==2&&c.Formula&&c.Invalid),"generic xlsx missing cache flagged");
             Check(File.ReadAllBytes(xlsx).SequenceEqual(bytes),"generic xlsx source unchanged");
             BuildWorkbook(xlsx,true);Reject(()=>GenericRoster.ReadFile(xlsx),"generic xlsx inconsistent coordinates refused");
+            Check(GenericRoster.ReadFile(xlsx,isolateSheets:true).Single().ReadError!=null,"generic malformed sheet isolated");
+            var macro=Path.Combine(dir,"fixture.xlsm");BuildWorkbook(macro,false);Check(GenericRoster.ReadFile(macro).Single().Cells.Any(c=>c.Value=="架空甲"),"generic xlsm cached worksheet read");
         }
         finally{Directory.Delete(dir,true);}
         Check(GenericRoster.Cp932().GetString(GenericRoster.Cp932().GetBytes("架空名列"))=="架空名列","generic CP932 roundtrip");
