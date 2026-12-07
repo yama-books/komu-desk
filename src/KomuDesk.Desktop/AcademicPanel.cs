@@ -31,7 +31,23 @@ internal sealed partial class DeskWindow
         public int? Period {get;set;}
         public string CountMode {get;set;}="default";
     }
-    private void AcademicSettings()
+    internal void CheckAcademicUi()
+    {
+        if(!demo)throw new InvalidOperationException("demo only");
+        var original=data;
+        try
+        {
+            var date=new DateTime(2026,4,1);data=SchoolData.Empty(date);
+            SchoolSetup.Register(data,"架空学年","架空科目",new[]{"A"});
+            data.Terms.Add(new SchoolTerm{Name="架空学期",From=data.YearFrom,To=data.YearTo});
+            data.BellProfiles.Add(new BellProfile{Name="架空考査",ExamOnly=true,Bells=new(){new Bell{Number=2,Start="09:30",End="10:20"}}});
+            data.Events.AddRange(new[]{new LocalEvent{Date="2026-04-07",Title="授業開始"},new LocalEvent{Date="2027-03-01",Title="期末考査開始"},new LocalEvent{Date="2027-03-05",Title="期末考査終了"}});
+            AcademicSettings(true);if(data.Academic!=null)throw new InvalidOperationException("academic preview mutated data");
+        }
+        finally{data=original;}
+    }
+    private void AcademicSettings()=>AcademicSettings(false);
+    private void AcademicSettings(bool smoke)
     {
         var w=Dialog("学期・考査の一括設定",1120,900);
         var source=data.Clone();string generation=JsonSerializer.Serialize(data);
@@ -74,39 +90,49 @@ internal sealed partial class DeskWindow
         void RefreshWindows()=>windowColumn.ItemsSource=windows.Where(x=>x.Start.Trim()!="").Select(x=>new Choice(x.Id,$"{x.Term}学期 {(x.Kind=="mid"?"中間":"期末")} {x.Start}")).ToArray();
         RefreshWindows();
         wg.CellEditEnding+=(_,_)=>wg.Dispatcher.BeginInvoke(new Action(RefreshWindows));
-        string Fingerprint()=>JsonSerializer.Serialize(new{terms,windows,exams,resume=resume.IsChecked});
+        var titleBox=new TextBox{Text=string.Join("\n",(prior?.TitleRules??AcademicRules.DefaultTitles.ToArray()).Select(r=>r.Title+"\t"+r.Kind)),AcceptsReturn=true,AcceptsTab=true,Height=125,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        string Fingerprint()=>JsonSerializer.Serialize(new{terms,windows,exams,resume=resume.IsChecked,rules=titleBox.Text});
         string initial=Fingerprint(),reviewed="";
         var finish=ProtectDraft(w,()=>{End();return initial!=Fingerprint();});
         var cached=googleState?.Snapshot;var selectedGoogle=googleState?.Session.SelectedIds.ToHashSet()??new HashSet<string>();
         var useGoogle=new CheckBox{Content="選択済みGoogleカレンダーの保存済み予定も候補に含める",IsEnabled=cached!=null&&selectedGoogle.Count>0,IsChecked=false};
         var candidateText=Text("",12,false,Muted);candidateText.TextWrapping=TextWrapping.Wrap;
         var candidates=Array.Empty<AcademicCandidate>();
+        bool candidatesValid=false;
         void RefreshCandidates()
         {
+            candidatesValid=false;var rules=AcademicRules.ParseTitles(titleBox.Text);
             var events=source.Events.Select(e=>new AcademicEvent("local","local",e.Id,e.Date+"|"+e.Time,e.Date,e.Title)).ToList();
             if(useGoogle.IsChecked==true&&cached!=null)
             {
                 foreach(var e in cached.Events.Where(e=>selectedGoogle.Contains(e.CalendarId)))
                 {
-                    var rule=AcademicRules.DefaultTitles.SingleOrDefault(r=>AcademicRules.NormalizeTitle(r.Title)==AcademicRules.NormalizeTitle(e.Title));
+                    var rule=rules.SingleOrDefault(r=>AcademicRules.NormalizeTitle(r.Title)==AcademicRules.NormalizeTitle(e.Title));
                     if(rule==null)continue;
                     string date=AcademicRules.EventDate(e.Start,e.End,e.AllDay,rule.Kind,TimeZoneInfo.Local);
                     if(string.CompareOrdinal(date,cached.From)<0||string.CompareOrdinal(date,cached.To)>0)continue;
                     events.Add(new("google",e.CalendarId,e.Id,e.Start+"|"+e.End+"|"+e.Title,date,e.Title));
                 }
             }
-            candidates=AcademicRules.Candidates(source,events,selectedGoogle);
+            candidates=AcademicRules.Candidates(source,events,selectedGoogle,rules);candidatesValid=true;
             candidateText.Text=(cached==null?"Google予定：未取得":$"Google保存済み範囲 {cached.From} ～ {cached.To} / {cached.LastSuccessUtc.ToLocalTime():yyyy-MM-dd HH:mm} / PC時刻帯 {TimeZoneInfo.Local.DisplayName}")
               +"\n"+(candidates.Length==0?"一致する候補がありません。手動設定できます。":string.Join("\n",candidates.Select(c=>c.Date+"  "+c.Sources[0].Title+" ["+string.Join(" / ",c.Sources.Select(s=>s.Source).Distinct())+"]")))
               +"\n同期範囲外・未取得を行事なしと判断しません。保存済み境界は自動変更されません。";
+            if(prior!=null){var boundaries=prior.Terms.SelectMany(t=>new[]{t.Start,t.Final?.Start,t.Final?.End}.Concat(t.Midterms.SelectMany(m=>new AcademicBoundary?[]{m.Start,m.End}))).OfType<AcademicBoundary>();
+                var diff=AcademicRules.CompareSources(boundaries,candidates,s=>s.Source=="local"||useGoogle.IsChecked==true&&cached!=null&&selectedGoogle.Contains(s.SourceId)&&string.CompareOrdinal(s.Date,cached.From)>=0&&string.CompareOrdinal(s.Date,cached.To)<=0);
+                if(diff.Length>0)candidateText.Text+="\n\n確定済み境界との差分（自動適用なし）\n"+string.Join("\n",diff.Select(x=>x.Kind+" "+x.ApprovedDate+" → "+(x.CurrentDate==""?"—":x.CurrentDate)+" "+x.Status));}
             reviewed="";
         }
         useGoogle.Click+=(_,_)=>{try{RefreshCandidates();}catch(Exception){candidateText.Text="保存済み予定を判定できません。Googleを含めずに再確認してください。";candidates=Array.Empty<AcademicCandidate>();reviewed="";}};
+        titleBox.TextChanged+=(_,_)=>{candidatesValid=false;reviewed="";};
+        var rulePanel=new StackPanel();Add(rulePanel,Text("行事名＋タブ＋種類。種類は first-start / term-start / final-start / final-end / mid-start / mid-end。別名は行を追加。",12,false,Muted),titleBox,Btn("候補を再抽出",()=>{try{RefreshCandidates();}catch(Exception ex){output.Text=ex is InvalidDataException?ex.Message:"候補を抽出できません。";}}));
+        root.Children.Add(new Expander{Header="行事名規則（詳細）",Content=rulePanel});
         RefreshCandidates();root.Children.Add(useGoogle);
         root.Children.Add(new Expander{Header="年間予定の境界候補",Content=candidateText,IsExpanded=true});
         void FillCandidates()
         {
             if(!End())return;
+            if(!candidatesValid){output.Text="行事名規則を確認し候補を再抽出してください。";return;}
             var first=candidates.Where(c=>c.Kind=="first-start").ToArray();
             var starts=candidates.Where(c=>c.Kind=="term-start"&&first.Length==1&&string.CompareOrdinal(c.Date,first[0].Date)>0).ToArray();
             var finalStarts=candidates.Where(c=>c.Kind=="final-start").ToArray();
@@ -144,7 +170,8 @@ internal sealed partial class DeskWindow
                 return candidate==null?new(date,kind,Array.Empty<AcademicEvent>()):AcademicRules.Confirm(candidate);
             }
             if(windows.Any(x=>x.Term<1||x.Term>terms.Count||x.Kind is not ("final" or "mid")))throw new InvalidDataException("考査回の学期番号・種類を確認してください。");
-            var result=new AcademicPlan{ResumeNextDay=resume.IsChecked==true};
+            if(!candidatesValid)RefreshCandidates();
+            var result=new AcademicPlan{ResumeNextDay=resume.IsChecked==true,TitleRules=AcademicRules.ParseTitles(titleBox.Text)};
             result.Terms=terms.Select(t=>{
                 var rows=windows.Where(x=>x.Term==t.Number).ToArray();
                 if(rows.Count(x=>x.Kind=="final")>1)throw new InvalidDataException("同じ学期に期末考査が複数あります。");
@@ -191,6 +218,16 @@ internal sealed partial class DeskWindow
         }
         var actions=new WrapPanel();Add(actions,Btn("プレビュー",Preview),Btn("確認して保存",Save),Btn("閉じる",w.Close));
         Add(root,actions,output);
-        w.Content=PageScroll(root);w.ShowDialog();
+        w.Content=PageScroll(root);
+        if(smoke)
+        {
+            Exception? failure=null;
+            w.Loaded+=(_,_)=>w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
+                try{FillCandidates();Preview();if(reviewed==""||!output.Text.Contains("未判定")||!output.Text.Contains("コマ"))throw new InvalidOperationException("academic UI preview failed");}
+                catch(Exception ex){failure=ex;}finally{finish();}
+            }));
+            w.ShowDialog();if(failure!=null)throw failure;
+        }
+        else w.ShowDialog();
     }
 }

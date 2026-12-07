@@ -45,6 +45,13 @@ internal static class AcademicCases
         Check(AcademicRules.EventDate("2026-07-01","2026-07-05",true,"final-end",TimeZoneInfo.Utc)=="2026-07-04","academic exclusive all-day end");
         var japan=TimeZoneInfo.CreateCustomTimeZone("JST-test",TimeSpan.FromHours(9),"JST","JST");
         Check(AcademicRules.EventDate("2026-04-06T23:00:00Z","2026-04-07T01:00:00Z",false,"first-start",japan)=="2026-04-07","academic timed event school date");
+        var custom=AcademicRules.ParseTitles("通常授業初日\tfirst-start");
+        Check(AcademicRules.Candidates(d,new[]{Event("2026-04-07","通常授業初日","z")},new HashSet<string>(),custom).Length==1,"academic custom title");
+        Reject(()=>AcademicRules.ParseTitles("授業開始\tfirst-start\n授業 開始\tterm-start"),"academic duplicate normalized title rejected");
+        var moved=AcademicRules.Candidates(d,new[]{Event("2026-04-08","授業開始","a")},new HashSet<string>());
+        var diffs=AcademicRules.CompareSources(new[]{first},moved,s=>s.Source=="local");
+        Check(diffs.Any(x=>x.CurrentDate=="2026-04-08"&&x.Status=="変更候補")&&diffs.Any(x=>x.Status=="未取得・対象外"),"academic moved source and unavailable source distinguished");
+        Check(AcademicRules.CompareSources(new[]{first},Array.Empty<AcademicCandidate>(),s=>false).All(x=>x.Status=="未取得・対象外"),"academic unavailable not deletion");
         Check(System.Text.Json.JsonSerializer.Serialize(d)==snapshot,"academic preview no school data mutation");
         return passed;
     }

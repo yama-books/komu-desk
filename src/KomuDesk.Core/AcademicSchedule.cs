@@ -5,6 +5,7 @@ public sealed class AcademicPlan
 {
     public AcademicTermPlan[] Terms {get;set;}=Array.Empty<AcademicTermPlan>();
     public bool ResumeNextDay {get;set;}
+    public AcademicTitleRule[] TitleRules {get;set;}=AcademicRules.DefaultTitles.ToArray();
     public List<ExamDecision> Exams {get;set;}=new();
 }
 public sealed class ExamDecision
@@ -28,6 +29,7 @@ public static class AcademicSchedule
         Need(d.Schema>=5,"学期自動判定の保存形式を確認してください。");
         var plan=d.Academic;
         Need(plan.Terms.Length is >=1 and <=12,"学期数を確認してください。");
+        AcademicRules.ValidateTitles(plan.TitleRules);
         var preview=Derive(d)!;
         var windows=plan.Terms.SelectMany(t=>t.Midterms.Concat(t.Final==null?Array.Empty<AcademicExamWindow>():new[]{t.Final!})).ToDictionary(w=>w.Id);
         var days=preview.Days.ToDictionary(x=>x.Date);

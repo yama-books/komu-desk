@@ -7,6 +7,7 @@ namespace KomuDesk.Core;
 public sealed record AcademicEvent(string Source, string SourceId, string EventId, string Revision, string Date, string Title);
 public sealed record AcademicTitleRule(string Title, string Kind);
 public sealed record AcademicCandidate(string Date, string Kind, AcademicEvent[] Sources);
+public sealed record AcademicSourceDiff(string Kind,string ApprovedDate,string CurrentDate,string Status);
 public sealed record AcademicBoundary(string Date, string Kind, AcademicEvent[] Sources);
 public sealed record AcademicExamWindow(string Id, AcademicBoundary Start, AcademicBoundary? End, string ProfileId);
 public sealed record AcademicTermPlan(AcademicBoundary? Start, AcademicExamWindow? Final, AcademicExamWindow[] Midterms);
@@ -23,13 +24,40 @@ public static class AcademicRules
     public static string NormalizeTitle(string s) => string.Concat(s.Normalize(NormalizationForm.FormKC).Where(c=>!char.IsWhiteSpace(c)));
     private static void Need(bool ok,string message) { if(!ok) throw new InvalidDataException(message); }
     private static bool Known(string k) => DefaultTitles.Any(t=>t.Kind==k);
+    public static AcademicTitleRule[] ParseTitles(string text)
+    {
+        if(text.Length>20000)throw new InvalidDataException("行事名規則が長すぎます。");
+        var rules=text.Replace("\r\n","\n").Split('\n',StringSplitOptions.RemoveEmptyEntries).Where(l=>!string.IsNullOrWhiteSpace(l)).Select(l=>{
+            var c=l.Split('\t');Need(c.Length==2,"行事名と種類をタブで区切ってください。");
+            return new AcademicTitleRule(c[0].Trim(),c[1].Trim());
+        }).ToArray();
+        ValidateTitles(rules);return rules;
+    }
+    public static void ValidateTitles(IReadOnlyList<AcademicTitleRule> rules)
+    {
+        Need(rules.Count is >0 and <=100&&rules.All(r=>NormalizeTitle(r.Title)!=""&&Known(r.Kind)),"行事名規則を確認してください。");
+        Need(rules.Select(r=>NormalizeTitle(r.Title)).Distinct().Count()==rules.Count,"行事名規則が重複しています。");
+    }
+    public static AcademicSourceDiff[] CompareSources(IEnumerable<AcademicBoundary> approved,IEnumerable<AcademicCandidate> current,Func<AcademicEvent,bool> covered)
+    {
+        var candidates=current.ToArray();var output=new List<AcademicSourceDiff>();
+        foreach(var b in approved)foreach(var old in b.Sources)
+        {
+            if(!covered(old)){output.Add(new(b.Kind,b.Date,"","未取得・対象外"));continue;}
+            var matches=candidates.Where(c=>c.Sources.Any(s=>s.Source==old.Source&&s.SourceId==old.SourceId&&s.EventId==old.EventId)).ToArray();
+            if(matches.Length==0){output.Add(new(b.Kind,b.Date,"","候補なし・削除または名称変更の可能性"));continue;}
+            if(matches.Length!=1){output.Add(new(b.Kind,b.Date,"","複数候補・要確認"));continue;}
+            var m=matches[0];var same=m.Sources.Any(s=>s.Source==old.Source&&s.SourceId==old.SourceId&&s.EventId==old.EventId&&s.Revision==old.Revision);
+            if(m.Date!=b.Date||m.Kind!=b.Kind||!same)output.Add(new(b.Kind,b.Date,m.Date,"変更候補"));
+        }
+        return output.Distinct().ToArray();
+    }
     public static AcademicCandidate[] Candidates(SchoolData data, IEnumerable<AcademicEvent> events,
         IReadOnlySet<string> selectedGoogle, IEnumerable<AcademicTitleRule>? rules=null)
     {
         var from=SchoolData.ParseDate(data.YearFrom);var to=SchoolData.ParseDate(data.YearTo);
         var names=(rules??DefaultTitles).ToArray();
-        Need(names.All(r=>NormalizeTitle(r.Title)!=""&&Known(r.Kind)), "行事名規則を確認してください。");
-        Need(names.Select(r=>NormalizeTitle(r.Title)).Distinct().Count()==names.Length,"行事名規則が重複しています。");
+        ValidateTitles(names);
         var map=names.ToDictionary(r=>NormalizeTitle(r.Title),r=>r.Kind,StringComparer.Ordinal);
         return events.Where(e=>e.Source=="local"||e.Source=="google"&&selectedGoogle.Contains(e.SourceId))
             .Where(e=>!string.IsNullOrWhiteSpace(e.EventId)&&map.ContainsKey(NormalizeTitle(e.Title)))

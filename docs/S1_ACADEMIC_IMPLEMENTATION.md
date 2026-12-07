@@ -10,3 +10,6 @@ Basic settings opens local-event candidate list, term/exam period rows, explicit
 
 ## S1d: selected cached Google candidates and day overrides
 The optional checkbox uses only already cached selected calendars and makes no network requests. All-day exclusive end and PC-local timezone conversion are explicit; the cached event revision surrogate is start/end/title, not a server etag. No automatic replacement of approved boundaries. Daily override distinguishes ordinary, closed, and derived states; day detail and widget indicate unresolved or exam/closure. Candidate autofill ignores the April opening ceremony before the first teaching day. Live Google edits are not part of S1. Editable title rules, synchronization diff UI, Windows academic-specific operation test, and final release remain open.
+
+## S1e: candidate rule editing and review
+Editable exact title aliases, persisted with approved plan; comparison against source identity and observed coverage, no automatic reapproval or deletion inference. Dedicated fictional WPF modal preview smoke added (no save); Windows physical device and actual sync remain unverified. Candidate revisions remain local start/end/title surrogates. UI test and latest CI pending.

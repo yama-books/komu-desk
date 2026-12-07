@@ -86,7 +86,7 @@ jobs:
       - name: Verify school setup registration, paint and approval
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/school-setup.png","--setup-interaction","--master-interaction") -PassThru
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/school-setup.png","--setup-interaction","--master-interaction","--academic-interaction") -PassThru
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw "School setup smoke timed out" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/school-setup.png")) { throw "School setup smoke failed" }
       - name: Check roster encrypted local storage
