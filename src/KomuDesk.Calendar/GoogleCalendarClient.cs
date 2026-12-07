@@ -47,7 +47,8 @@ public sealed record GoogleEvent(string CalendarId,string Id,string Title,string
     }
 }
 public sealed record CalendarSnapshot(string From,string To,DateTimeOffset LastSuccessUtc,List<GoogleEvent> Events);
-public sealed record CalendarSession(DesktopCredential Credential,string RefreshToken,List<CalendarChoice> Calendars,List<string> SelectedIds);
+public sealed record CalendarSession(DesktopCredential Credential,string RefreshToken,List<CalendarChoice> Calendars,List<string> SelectedIds,bool EditMode=false,string GrantedScopes="");
+public sealed record GoogleEditAccess(string Token,string Scopes);
 public sealed class GoogleCalendarClient : IDisposable
 {
     private const string AuthEndpoint="https://accounts.google.com/o/oauth2/v2/auth";
@@ -77,7 +78,7 @@ public sealed class GoogleCalendarClient : IDisposable
         if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Google認証を完了できませんでした。設定または再認証を確認してください。");
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
     }
-    public async Task<CalendarSession> LoginAsync(DesktopCredential credential,Action<string> openBrowser,CancellationToken token)
+    public async Task<CalendarSession> LoginAsync(DesktopCredential credential,Action<string> openBrowser,CancellationToken token,bool editMode=false)
     {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(TimeSpan.FromMinutes(3));
         var ct=timeout.Token;
@@ -92,18 +93,18 @@ public sealed class GoogleCalendarClient : IDisposable
             string redirect=$"http://127.0.0.1:{port}/";
             var url=AuthEndpoint+"?"+Query(new Dictionary<string,string>{
                 ["client_id"]=credential.ClientId,["redirect_uri"]=redirect,["response_type"]="code",
-                ["scope"]=CalendarListScope+" "+EventsScope,["state"]=state,["code_challenge"]=challenge,
+                ["scope"]=CalendarListScope+" "+EventsScope+(editMode?" "+OwnedCalendarEditClient.OwnedScope:""),["state"]=state,["code_challenge"]=challenge,
                 ["code_challenge_method"]="S256",["access_type"]="offline",["prompt"]="consent"});
             openBrowser(url);
             string code=await Receive(listener,state,ct);
             using var doc=await Token(new Dictionary<string,string>{
                 ["client_id"]=credential.ClientId,["client_secret"]=credential.ClientSecret,["code"]=code,
                 ["code_verifier"]=verifier,["redirect_uri"]=redirect,["grant_type"]="authorization_code"},ct);
-            CheckScopes(doc.RootElement);
+            var scopes=Value(doc.RootElement,"scope");if(editMode)OwnedCalendarEditClient.VerifyScopes(scopes);else CheckScopes(doc.RootElement);
             var refresh=Value(doc.RootElement,"refresh_token");var access=Value(doc.RootElement,"access_token");
             if(refresh==""||access=="")throw new InvalidOperationException("更新トークンを取得できませんでした。再認証してください。");
             var calendars=await ListAsync(access,ct);
-            return new CalendarSession(credential,refresh,calendars,new List<string>());
+            return new CalendarSession(credential,refresh,calendars,new List<string>(),editMode,scopes);
         }
         finally{listener.Stop();}
     }
@@ -151,9 +152,22 @@ public sealed class GoogleCalendarClient : IDisposable
         using var doc=await Token(new Dictionary<string,string>{
             ["client_id"]=session.Credential.ClientId,["client_secret"]=session.Credential.ClientSecret,
             ["refresh_token"]=session.RefreshToken,["grant_type"]="refresh_token"},ct);
-        CheckScopes(doc.RootElement);
+        var granted=Value(doc.RootElement,"scope");
+        if(session.EditMode){OwnedCalendarEditClient.VerifyScopes(session.GrantedScopes);if(granted!="")OwnedCalendarEditClient.VerifyScopes(granted);}else CheckScopes(doc.RootElement);
         var access=Value(doc.RootElement,"access_token");if(access=="")throw new InvalidOperationException("Google認証を更新できませんでした。");
         return access;
+    }
+    public async Task<GoogleEditAccess> EditAccessAsync(CalendarSession session,CancellationToken ct)
+    {
+        if(!session.EditMode)throw new InvalidOperationException("編集用の再認証が必要です。");
+        OwnedCalendarEditClient.VerifyScopes(session.GrantedScopes);
+        using var doc=await Token(new Dictionary<string,string>{
+            ["client_id"]=session.Credential.ClientId,["client_secret"]=session.Credential.ClientSecret,
+            ["refresh_token"]=session.RefreshToken,["grant_type"]="refresh_token"},ct);
+        // Fail closed if the edit refresh response does not explicitly confirm its scopes.
+        var granted=Value(doc.RootElement,"scope");OwnedCalendarEditClient.VerifyScopes(granted);
+        var token=Value(doc.RootElement,"access_token");if(token=="")throw new InvalidOperationException("編集用認証を更新できません。");
+        return new(token,granted);
     }
     private async Task<JsonDocument> Get(string relative,string access,Dictionary<string,string> query,CancellationToken ct)
     {

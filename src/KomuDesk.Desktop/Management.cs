@@ -145,9 +145,10 @@ internal sealed partial class DeskWindow
         if(r.Lesson!=null){LessonDetail(r.Lesson);return;}
         if(r.Source=="local"){EditAgendaEvent(r.Day,r.Key);return;}
         if(r.Source=="task"){EditAgendaTask(r.Key,r.Day);return;}
-        var w=Dialog("Google予定 · 読み取り専用",450,280);var p=new StackPanel{Margin=new Thickness(16)};
+        var w=Dialog("Google予定",450,340);var p=new StackPanel{Margin=new Thickness(16)};
         Add(p,Text(r.Title,20,true),Text(DayText(r.Day)+" "+r.Time),Text("Google予定は読み取り専用です。Googleカレンダーで該当日を開いて編集し、その後KOMU DESKで手動同期してください。",12,false,Muted));
-        var actions=new WrapPanel();Add(actions,Primary("calendar","Googleで該当日を開く",()=>{if(demo)return;try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://calendar.google.com/calendar/r/day/"+r.Day.ToString("yyyy/MM/dd",System.Globalization.CultureInfo.InvariantCulture)){UseShellExecute=true});}catch(Exception ex){Error(ex);}}),Tool("close","閉じる",w.Close));p.Children.Add(actions);w.Content=PageScroll(p);w.ShowDialog();
+        var actions=new WrapPanel();Add(actions,Primary("calendar","Googleで該当日を開く",()=>{if(demo)return;try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://calendar.google.com/calendar/r/day/"+r.Day.ToString("yyyy/MM/dd",System.Globalization.CultureInfo.InvariantCulture)){UseShellExecute=true});}catch(Exception ex){Error(ex);}}),Tool("close","閉じる",w.Close));if(GoogleEditBuildEnabled&&googleState?.Session.EditMode==true&&googleState.Snapshot is {} snapshot){var matches=snapshot.Events.Where(x=>x.CalendarId+":"+x.Id+":"+x.Start==r.Key&&googleState.Session.SelectedIds.Contains(x.CalendarId)).ToArray();if(matches.Length==1)actions.Children.Add(Btn("所有予定を限定編集",()=>GoogleOwnedEdit(matches[0],w)));}
+        p.Children.Add(actions);w.Content=PageScroll(p);w.ShowDialog();
     }
     private void EditAgendaEvent(DateTime d,string? id=null)
     {

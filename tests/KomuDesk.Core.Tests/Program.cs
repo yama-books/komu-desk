@@ -71,6 +71,7 @@ try
 finally{Directory.Delete(temp,true);}
 passed+=ImportCases.Run();
 passed+=await CalendarCases.Run();
+passed+=await GoogleEditCases.Run();
 passed+=ReportCases.Run();
 passed+=UpdateCases.Run();
 var leap=new DateTime(2028,2,29);
