@@ -21,7 +21,7 @@ public sealed class LegacyWorkbook : IDisposable
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     public LegacyWorkbook(string path)
     {
-        file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         try
         {
             if (file.Length > 50_000_000) throw new InvalidDataException("Excelファイルが大きすぎます。");
@@ -57,6 +57,7 @@ public sealed class LegacyWorkbook : IDisposable
         catch { file.Dispose(); throw; }
     }
     public IReadOnlyCollection<string> SheetNames => sheets.Keys;
+    public bool IsHidden(string sheet)=>hiddenSheets.Contains(sheet);
     private XDocument Read(string name)
     {
         var entry=archive.GetEntry(name)??throw new InvalidDataException("Excelの必要な内部データがありません。");
@@ -81,16 +82,21 @@ public sealed class LegacyWorkbook : IDisposable
         }
         return new(hiddenSheets.Contains(sheet),rows,cols.ToArray(),xml.Descendants(M+"mergeCell").Select(e=>(string?)e.Attribute("ref")??"").ToArray());
     }
-    public Dictionary<int,Dictionary<string,Cell>> Rows(string sheet)
+    public Dictionary<int,Dictionary<string,Cell>> Rows(string sheet,bool ignoreFormattingOnly=false)
     {
         if(!sheets.TryGetValue(sheet,out var target)) throw new InvalidDataException("選択したシートが見つかりません。");
         var result=new Dictionary<int,Dictionary<string,Cell>>();
         foreach(var row in Read(target).Descendants(M+"row"))
         {
-            if(!int.TryParse((string?)row.Attribute("r"),out int number)||number<1||number>100000) throw new InvalidDataException("行番号が不正です。");
+            // Some Excel templates style entire columns or thousands of otherwise empty rows.
+            // Ignore only cells with no value, inline string, formula or error marker.
+            bool Meaningful(XElement c)=>c.Element(M+"f")!=null||c.Element(M+"v")!=null||c.Element(M+"is")!=null||(string?)c.Attribute("t")=="e";
+            if(ignoreFormattingOnly&&!row.Elements(M+"c").Any(Meaningful))continue;
+            if(!int.TryParse((string?)row.Attribute("r"),out int number)||number<1||number>100000) throw new InvalidDataException("行番号が上限外です。");
             var cells=new Dictionary<string,Cell>(StringComparer.Ordinal);
             foreach(var c in row.Elements(M+"c"))
             {
+                if(ignoreFormattingOnly&&!Meaningful(c))continue;
                 string address=(string?)c.Attribute("r")??"";
                 var match=Regex.Match(address,@"^([A-Z]{1,3})([0-9]{1,6})$");
                 if(!match.Success) throw new InvalidDataException("セル位置が不正です。");

@@ -36,6 +36,7 @@ internal static class GenericRosterCases
         Check(GenericRoster.Analyze(d,noHeader).Rows.Single().Status=="outside","generic roster no header retained");
         var manual=new RosterRegion(0,1,1,1,2,new(){{"number",1},{"name",2}});
         Check(GenericRoster.Analyze(d,noHeader,new[]{manual},d.Grades[0].Id,d.Classes[0].Id).Rows.Single().Status=="candidate","generic roster manual mapping");
+        Check(GenericRoster.HeaderRoles(s,1,3,5).Count==2&&GenericRoster.HeaderRoles(s,1,3,5)["name"]==5,"selected range header mapping");
         var formula=new RosterSheet("架空",new[]{new RosterCell(1,1,"番号"),new RosterCell(1,2,"氏名"),new RosterCell(2,1,"1"),new RosterCell(2,2,"架空",true)});
         Check(GenericRoster.Analyze(d,formula,null,d.Grades[0].Id,d.Classes[0].Id).Rows.Any(x=>x.Status=="review"),"generic roster formula requires review");
         var hidden=s with{HiddenRows=new[]{2}};Check(GenericRoster.Analyze(d,hidden).Rows.Any(x=>x.Row==2&&x.Status=="review"&&x.Reason.Contains("非表示")),"generic roster hidden row review");
@@ -51,11 +52,14 @@ internal static class GenericRosterCases
             var cp=Path.Combine(dir,"cp932.csv");File.WriteAllText(cp,"番号,氏名\n1,架空甲",GenericRoster.Cp932());Check(GenericRoster.ReadFile(cp,GenericRoster.Cp932())[0].Cells.Any(c=>c.Value=="架空甲"),"generic CP932 actual file");
             var xlsx=Path.Combine(dir,"fixture.xlsx");BuildWorkbook(xlsx,false);
             var bytes=File.ReadAllBytes(xlsx);var book=GenericRoster.ReadFile(xlsx).Single();
+            Check(book.Cells.All(c=>c.Row<1000000),"generic formatting-only millionth row ignored");
             Check(book.Hidden&&book.HiddenRows!.Contains(3)&&book.HiddenColumns!.Contains(4)&&book.Merges!.Contains("A4:B4"),"generic xlsx visibility and merges");
             var id=book.Cells.Single(c=>c.Row==2&&c.Column==3);Check(id.Value=="00012"&&id.RawValue=="12","generic xlsx simple zero format raw/display");
             Check(book.Cells.Any(c=>c.Row==3&&c.Column==2&&c.Formula&&c.Invalid),"generic xlsx missing cache flagged");
             Check(File.ReadAllBytes(xlsx).SequenceEqual(bytes),"generic xlsx source unchanged");
             BuildWorkbook(xlsx,true);Reject(()=>GenericRoster.ReadFile(xlsx),"generic xlsx inconsistent coordinates refused");
+            Check(GenericRoster.ReadFile(xlsx,isolateSheets:true).Single().ReadError!=null,"generic malformed sheet isolated");
+            var macro=Path.Combine(dir,"fixture.xlsm");BuildWorkbook(macro,false);Check(GenericRoster.ReadFile(macro).Single().Cells.Any(c=>c.Value=="架空甲"),"generic xlsm cached worksheet read");
         }
         finally{Directory.Delete(dir,true);}
         Check(GenericRoster.Cp932().GetString(GenericRoster.Cp932().GetBytes("架空名列"))=="架空名列","generic CP932 roundtrip");
@@ -71,6 +75,6 @@ internal static class GenericRosterCases
         Put("xl/styles.xml",$"<styleSheet xmlns='{ns}'><numFmts count='1'><numFmt numFmtId='164' formatCode='00000'/></numFmts><cellXfs count='2'><xf numFmtId='0'/><xf numFmtId='164'/></cellXfs></styleSheet>");
         string Cell(string id,string text)=>$"<c r='{id}' t='inlineStr'><is><t>{text}</t></is></c>";
         string row2=broken?"A7":"A2";
-        Put("xl/worksheets/sheet1.xml",$"<worksheet xmlns='{ns}'><cols><col min='4' max='4' hidden='1'/></cols><sheetData><row r='1'>{Cell("A1","番号")}{Cell("B1","氏名")}{Cell("C1","学籍番号")}</row><row r='2'><c r='{row2}'><v>1</v></c>{Cell("B2","架空甲")}<c r='C2' s='1'><v>12</v></c></row><row r='3' hidden='1'><c r='A3'><v>2</v></c><c r='B3'><f>NA()</f></c></row><row r='4'>{Cell("A4","架空注記")}</row></sheetData><mergeCells count='1'><mergeCell ref='A4:B4'/></mergeCells></worksheet>");
+        Put("xl/worksheets/sheet1.xml",$"<worksheet xmlns='{ns}'><cols><col min='4' max='4' hidden='1'/></cols><sheetData><row r='1'>{Cell("A1","番号")}{Cell("B1","氏名")}{Cell("C1","学籍番号")}</row><row r='2'><c r='{row2}'><v>1</v></c>{Cell("B2","架空甲")}<c r='C2' s='1'><v>12</v></c></row><row r='3' hidden='1'><c r='A3'><v>2</v></c><c r='B3'><f>NA()</f></c></row><row r='4'>{Cell("A4","架空注記")}</row><row r='1000000'><c r='A1000000' s='1'/></row></sheetData><mergeCells count='1'><mergeCell ref='A4:B4'/></mergeCells></worksheet>");
     }
 }
