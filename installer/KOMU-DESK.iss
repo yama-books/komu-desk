@@ -1,4 +1,4 @@
-#ifndef PublishDir
+﻿#ifndef PublishDir
   #error PublishDir must point at verified self-contained publish files
 #endif
 #ifndef OutputDirPath
@@ -44,7 +44,8 @@ WizardResizable=yes
 VersionInfoVersion={#AppVersion}.0
 VersionInfoDescription=KOMU DESK Setup
 VersionInfoProductName=KOMU DESK
-VersionInfoProductVersion={#AppLabel}
+VersionInfoProductVersion={#AppVersion}.0
+VersionInfoProductTextVersion={#AppLabel}
 #ifdef SignedBuild
 SignTool=komu
 SignedUninstaller=yes
@@ -153,6 +154,34 @@ begin
   end;
 end;
 
+function SafeTree(Path: String; Depth: Integer; var Count: Integer): Boolean;
+var
+  R: TFindRec;
+  Child: String;
+  Attr: LongWord;
+begin
+  Result := False;
+  if Depth > 40 then Exit;
+  if FindFirst(AddBackslash(Path) + '*', R) then begin
+    try
+      repeat
+        if (R.Name <> '.') and (R.Name <> '..') then begin
+          Count := Count + 1;
+          if Count > 5000 then Exit;
+          Child := AddBackslash(Path) + R.Name;
+          Attr := GetFileAttributesW(Child);
+          if (Attr = $FFFFFFFF) or ((Attr and $400) <> 0) then Exit;
+          if ((Attr and $10) <> 0) then
+            if not SafeTree(Child, Depth + 1, Count) then Exit;
+        end;
+      until not FindNext(R);
+    finally
+      FindClose(R);
+    end;
+  end;
+  Result := True;
+end;
+
 function RegisteredDir(var Path: String): Boolean;
 begin
   Result := RegQueryStringValue(HKCU, 'Software\KOMU DESK\Installer', 'InstallDir', Path);
@@ -162,6 +191,7 @@ function CheckDestination(Path: String): String;
 var
   Existing, Drive, Exe: String;
   V: Int64;
+  Count: Integer;
 begin
   Result := CustomMessage('SafePath');
   Path := Canonical(Path);
@@ -178,6 +208,8 @@ begin
       Result := CustomMessage('ExistingInstall');
       Exit;
     end;
+    Count := 0;
+    if DirExists(Path) and (not SafeTree(Path, 0, Count)) then Exit;
     Exe := AddBackslash(Path) + 'KOMU-DESK.exe';
     if FileExists(Exe) then begin
       if not GetPackedVersion(Exe, V) then begin
@@ -200,7 +232,7 @@ begin
   if CurPageID = wpSelectDir then begin
     S := CheckDestination(WizardDirValue);
     if S <> '' then begin
-      MsgBox(S, mbError, MB_OK);
+      if not WizardSilent then MsgBox(S, mbError, MB_OK);
       Result := False;
     end;
   end;

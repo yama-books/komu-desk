@@ -47,6 +47,11 @@ Assert-Link $startLink
 $p=Start-Process -FilePath $exe -ArgumentList @('--smoke','installed-smoke.png') -PassThru
 if(!$p.WaitForExit(30000)){ $p.Kill(); throw 'Installed app timed out' }
 if($p.ExitCode -ne 0 -or !(Test-Path installed-smoke.png)){throw 'Installed app smoke failed'}
+$junction=Join-Path $target 'unsafe-link'
+New-Item -ItemType Junction -Path $junction -Target $unknown | Out-Null
+Invoke-Setup $target 'desktopicon' "$PWD\installer-reject-link.log" $false
+[IO.Directory]::Delete($junction)
+if((Get-Content $outside -Raw).Trim() -ne 'FICTIONAL-UNRELATED-CANARY'){throw 'Junction destination changed'}
 Invoke-Setup $target 'desktopicon' "$PWD\installer-reinstall.log" $true
 Assert-Link $menuLink
 Assert-Link $desktopLink
@@ -54,7 +59,7 @@ if(Test-Path $startLink){throw 'Deselected startup link remains'}
 $p=Start-Process -FilePath $uninstaller.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru
 if(!$p.WaitForExit(120000)){ $p.Kill(); throw 'Uninstall timed out' }
 if($p.ExitCode -ne 0){throw 'Uninstall failed'}
-Start-Sleep -Seconds 2
+for($i=0;$i -lt 30 -and (Test-Path $exe);$i++){Start-Sleep -Seconds 1}
 foreach($item in @($exe,$desktopLink,$menuLink,$startLink)){if(Test-Path $item){throw "Installed entry remains: $item"}}
 if((Get-Content $canary -Raw).Trim() -ne 'FICTIONAL-PRIVATE-CANARY'){throw 'Private canary changed'}
 if((Get-Content $outside -Raw).Trim() -ne 'FICTIONAL-UNRELATED-CANARY'){throw 'Unrelated file changed'}
