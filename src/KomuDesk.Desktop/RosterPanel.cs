@@ -67,7 +67,7 @@ internal sealed partial class DeskWindow
                         SaveRoster(next);existing=next;Refresh();editor.Close();}
                     catch{MessageBox.Show(editor,"転籍先・番号・日付または既存出欠との競合を確認してください。変更していません。");}
                 }));editor.Content=PageScroll(form);editor.ShowDialog();
-            }),Tool("spreadsheet","貼り付けへ",()=>tabs.SelectedItem=paste),Tool("close","閉じる",w.Close));
+            }),Tool("spreadsheet","汎用名列プレビュー",()=>GenericRosterPreview(w)),Tool("spreadsheet","貼り付けへ",()=>tabs.SelectedItem=paste),Tool("close","閉じる",w.Close));
             DockPanel.SetDock(bar,Dock.Bottom);list.Children.Add(bar);list.Children.Add(grid);roster.Content=list;
             paste.Content=RosterPasteView(w,()=>existing,rows=>{SaveRoster(rows);existing=rows;Refresh();tabs.SelectedItem=roster;});
             Refresh();if(wizard)tabs.SelectedItem=paste;w.Content=tabs;w.ShowDialog();
