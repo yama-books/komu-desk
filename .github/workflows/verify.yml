@@ -178,3 +178,119 @@ jobs:
           name: komu-desk-windows-x64-preview
           path: publish/
           retention-days: 14
+
+  package-preview:
+    needs: [core, windows-build]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: komu-desk-windows-x64-preview
+          path: release-publish
+      - name: Create exact updater ZIP and checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = (Resolve-Path release-publish).Path
+          $version = [System.Reflection.AssemblyName]::GetAssemblyName((Join-Path $src 'KOMU-DESK.dll')).Version
+          if ($version -ne [Version]'0.1.28.0') { throw "Unexpected candidate version $version" }
+          $bad = Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.xlsx','.xls','.csv','.db','.sqlite','.sqlite3','.bin','.ps1','.bat','.cmd' -or $_.Name -match '^(data\.json|roster\.bin|attendance\.bin|calendar-state\.bin)(\.previous)?$' -or $_.FullName -match '[/\\]PrivateData[/\\]' }
+          if ($bad) { throw 'Prohibited data or script in update package' }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $zip = Join-Path (Resolve-Path dist).Path 'komu-desk-windows-x64-preview.zip'
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($src,$zip,[System.IO.Compression.CompressionLevel]::Optimal,$false)
+          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path dist).Path 'SHA256SUMS.txt'),"$sha  komu-desk-windows-x64-preview.zip`n",[Text.UTF8Encoding]::new($false))
+          Write-Host "Package SHA256: $sha"
+          Write-Host "Package bytes: $((Get-Item $zip).Length)"
+      - name: Verify actual ZIP using application updater
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path release-publish/KOMU-DESK.exe) -ArgumentList @('--verify-update-package','dist/komu-desk-windows-x64-preview.zip','dist/SHA256SUMS.txt','v0.1.28-preview','offline-extracted') -PassThru
+          if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Package verification timed out' }
+          if ($p.ExitCode -ne 0 -or !(Test-Path offline-extracted/KOMU-DESK.exe)) { throw 'Updater rejected package' }
+      - name: Launch packaged app with outbound connections blocked
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path offline-extracted/KOMU-DESK.exe).Path
+          $rule = 'KOMU DESK synthetic package offline test'
+          try {
+            New-NetFirewallRule -DisplayName $rule -Direction Outbound -Action Block -Program $exe -Profile Any -Enabled True | Out-Null
+            $checked = Get-NetFirewallRule -DisplayName $rule -PolicyStore ActiveStore | Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Block' -and $_.Direction -eq 'Outbound' }
+            if (!$checked) { throw 'Outbound block missing' }
+            $filter = $checked | Get-NetFirewallApplicationFilter
+            if ($filter.Program -ne $exe) { throw 'Outbound block executable mismatch' }
+            $profiles = Get-NetFirewallProfile -PolicyStore ActiveStore
+            $connections = Get-NetConnectionProfile
+            foreach ($connection in $connections) {
+              $profile = if ($connection.NetworkCategory -eq 'DomainAuthenticated') { 'Domain' } else { [string]$connection.NetworkCategory }
+              if (!($profiles | Where-Object { $_.Name -eq $profile -and $_.Enabled -eq 'True' })) { throw 'Active network profile firewall is disabled' }
+            }
+            Write-Host 'Application-specific outbound block verified in ActiveStore'
+            $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-offline.png','--roster-test','--generic-roster-test','--setup-interaction','--master-interaction','--academic-interaction') -PassThru
+            if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Offline package smoke timed out' }
+            if ($p.ExitCode -ne 0 -or !(Test-Path package-offline.png)) { if (Test-Path package-offline.png.error.txt) { Get-Content package-offline.png.error.txt }; throw 'Offline package smoke failed' }
+            $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-attendance.png','--attendance-preview') -PassThru
+            if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Offline attendance timed out' }
+            if ($p.ExitCode -ne 0 -or !(Test-Path package-attendance.png)) { if (Test-Path package-attendance.png.error.txt) { Get-Content package-attendance.png.error.txt }; throw 'Offline attendance failed' }
+          } finally {
+            Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
+          }
+      - name: Scan ZIP contents for prohibited files
+        shell: pwsh
+        run: |
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path dist/komu-desk-windows-x64-preview.zip).Path)
+          try {
+            if ($zip.Entries.Count -eq 0 -or ($zip.Entries | Where-Object { $_.FullName -match '(^|[/\\])PrivateData([/\\]|$)|(^|[/\\])(roster|attendance|calendar-state)\.bin(\.previous)?$|(^|[/\\])data\.json(\.previous)?$' })) { throw 'Prohibited ZIP content' }
+          } finally { $zip.Dispose() }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: komu-desk-v0.1.28-update-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  draft-update-preview:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/app034-v028-update-candidate'
+    needs: package-preview
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: komu-desk-v0.1.28-update-candidate
+          path: dist
+      - name: Prepare unpublished release with verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          tag=v0.1.28-preview
+          cd dist
+          sha256sum --check SHA256SUMS.txt
+          if gh release view "$tag" --json isDraft --jq .isDraft >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite or publish it.'
+            exit 1
+          fi
+          cat > /tmp/komu-release-notes.md <<'EOF'
+          Windows x64 自己完結型・未署名評価版の配布候補。
+          - 共通学年・組マスタ、学期・考査、授業日・授業数管理を統合。
+          - Excel/CSV/TSV名列取り込み、採否確認、暗号化保存と出欠簿連携。
+          - Google連携は通常ビルドで読み取り専用。限定編集は無効。
+          - 個人データはDPAPIと専用フォルダACLで保護。同一ユーザーのプロセスからの強制隔離ではない。
+          - 旧データの互換は保証しない。通常バックアップに名列・出欠は含まれない。
+          - 校務端末での通信・保存・実機検収が公開前に必要。架空データのみで試用し、実際の生徒情報は投入しない。
+          - 更新機能付き旧版からの切替は、正式な公開後に実機検収する。
+          EOF
+          printf '\nSource: %s\nVerified CI: %s\n' "$SOURCE_SHA" "$RUN_URL" >> /tmp/komu-release-notes.md
+          gh release create "$tag" komu-desk-windows-x64-preview.zip SHA256SUMS.txt \
+            --target "$SOURCE_SHA" --draft --prerelease \
+            --title 'KOMU DESK v0.1.28-preview (acceptance pending)' \
+            --notes-file /tmp/komu-release-notes.md
+          gh release view "$tag" --json isDraft,isPrerelease,tagName,targetCommitish,assets --jq '{draft:.isDraft,prerelease:.isPrerelease,tag:.tagName,target:.targetCommitish,assets:[.assets[].name]}'
