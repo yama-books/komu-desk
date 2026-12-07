@@ -41,7 +41,15 @@ internal static class GoogleEditCases
         f.Fail=true;var unknown=await client.ApplyAsync(next,draft with{Title="別の架空変更"},"fictional-access",selected,Scopes,true,true,ct);
         Check(unknown.State=="unknown"&&f.Patches==3,"edit ambiguous failure no retry");
         await Reject(()=>client.ApplyAsync(next,draft with{End="2026-04-06"},"fictional-access",selected,Scopes,true,true,ct),"edit reversed dates refused");
+        using var authClient=new GoogleCalendarClient(new AuthFake());
+        var session=new CalendarSession(new("fictional.apps.googleusercontent.com","fictional"),"fictional",new(),new(),true,Scopes);
+        Check((await authClient.EditAccessAsync(session,ct)).Scopes==Scopes,"edit refresh explicit granted scopes");
+        await Reject(()=>authClient.EditAccessAsync(session with{EditMode=false},ct),"edit refresh read-only session refused");
         return passed;
+    }
+    private sealed class AuthFake:HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r,CancellationToken ct)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(JsonSerializer.Serialize(new{access_token="fictional",scope=Scopes}),Encoding.UTF8,"application/json")});
     }
     private sealed class Fake:HttpMessageHandler
     {

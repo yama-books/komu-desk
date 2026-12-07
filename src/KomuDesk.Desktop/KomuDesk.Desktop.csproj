@@ -12,6 +12,7 @@
     <AssemblyVersion>0.1.28.0</AssemblyVersion>
     <FileVersion>0.1.28.0</FileVersion>
   </PropertyGroup>
+  <PropertyGroup Condition="\'$(KomuDeskGoogleEditValidation)\' == \'true\'"><DefineConstants>$(DefineConstants);KOMU_DESK_GOOGLE_EDIT_VALIDATION</DefineConstants></PropertyGroup>
   <ItemGroup><ProjectReference Include="../KomuDesk.Core/KomuDesk.Core.csproj" /><ProjectReference Include="../KomuDesk.Calendar/KomuDesk.Calendar.csproj" /><PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" /></ItemGroup>
   <ItemGroup><Resource Include="Assets/Icons/*.png" /><Resource Include="Assets/Tray/*.png" /><Resource Include="Assets/Tray/*.ico" /><Using Remove="System.Windows.Forms" /><Using Remove="System.Drawing" /></ItemGroup>
   <ItemGroup Condition="'$(KomuDeskOAuthConfig)' != ''"><EmbeddedResource Include="$(KomuDeskOAuthConfig)" LogicalName="KomuDesk.GoogleDesktopOAuth" /></ItemGroup>
