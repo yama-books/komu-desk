@@ -35,11 +35,11 @@ internal sealed partial class DeskWindow
     }
     private static FrameworkElement ToneMark(AgendaTone tone,double height=12)=>new Border{Width=4,Height=height,Background=tone.Accent,CornerRadius=new CornerRadius(2),Margin=new Thickness(0,0,5,0),VerticalAlignment=VerticalAlignment.Center};
     private static Border ToneCard(UIElement child,AgendaTone tone)=>new(){Background=tone.Fill,CornerRadius=new CornerRadius(6),Padding=new Thickness(5,3,5,3),Margin=new Thickness(0,2,0,2),Child=child};
-    private FrameworkElement MonthEntry(AgendaRow row)
+    private FrameworkElement MonthEntry(AgendaRow row,Action<Action> modal)
     {
         var tone=ToneFor(row);var p=new DockPanel{LastChildFill=true};var mark=ToneMark(tone,12);DockPanel.SetDock(mark,Dock.Left);p.Children.Add(mark);
         var t=Text(row.Title,11,false,Ink);t.TextWrapping=TextWrapping.NoWrap;t.TextTrimming=TextTrimming.CharacterEllipsis;p.Children.Add(t);
-        var card=ToneCard(p,tone);card.ToolTip=row.Time+" "+row.Title+" · "+StateText(row);card.Padding=new Thickness(3,1,3,1);card.Margin=new Thickness(0,1,0,1);return card;
+        var card=ToneCard(p,tone);card.ToolTip=row.Time+" "+row.Title+" · "+StateText(row);card.Padding=new Thickness(3,1,3,1);card.Margin=new Thickness(0,1,0,1);card.ContextMenu=AgendaContextMenu(row,modal);return card;
     }
     private static void PaintAgenda(Button button,AgendaTone tone)
     {
@@ -59,10 +59,10 @@ internal sealed partial class DeskWindow
     {
         picker.ApplyTemplate();
         if(picker.Template?.FindName("PART_Button",picker) is not Button button)return;
-        button.Template=Flat;button.Content=Glyph("calendar",21);
-        button.Background=White;button.BorderBrush=Line;button.BorderThickness=new Thickness(1);
+        if(!SystemParameters.HighContrast)button.Template=Flat;button.Content=Glyph("calendar",21);
+        button.Background=White;button.BorderBrush=Brushes.Transparent;button.BorderThickness=new Thickness(0);
         button.Padding=new Thickness(3);button.MinWidth=32;button.MinHeight=32;button.Focusable=false;
-        if(!SystemParameters.HighContrast&&SystemParameters.WorkArea.Height>=480){var calendarStyle=new Style(typeof(System.Windows.Controls.Calendar),picker.CalendarStyle);calendarStyle.Setters.Add(new Setter(FrameworkElement.LayoutTransformProperty,new ScaleTransform(1.28,1.28)));picker.CalendarStyle=calendarStyle;}
+        if(!SystemParameters.HighContrast&&SystemParameters.WorkArea.Height>=480&&picker.Tag is not string s){picker.Tag="rounded-calendar";var calendarStyle=new Style(typeof(System.Windows.Controls.Calendar),picker.CalendarStyle);calendarStyle.Setters.Add(new Setter(FrameworkElement.LayoutTransformProperty,new ScaleTransform(1.28,1.28)));picker.CalendarStyle=calendarStyle;}
         button.ToolTip="カレンダーを開く";
         System.Windows.Automation.AutomationProperties.SetName(button,"カレンダーを開く");
     }
@@ -83,6 +83,7 @@ internal sealed partial class DeskWindow
         if(!demo)throw new InvalidOperationException("demo only");
         var p=new DatePicker{SelectedDate=DateTime.Today};Content=p;UpdateLayout();StyleCalendarButton(p);
         if(p.Template.FindName("PART_Button",p) is not Button b||b.Content is not Viewbox||p.Template.FindName("PART_TextBox",p) is not DatePickerTextBox||p.Template.FindName("PART_Popup",p) is not Popup)throw new InvalidOperationException("date picker template parts");
+        if(!SystemParameters.HighContrast&&(p.Template.FindName("dateFrame",p) is not Border frame||frame.CornerRadius.TopLeft!=8||p.Template.FindName("PART_TextBox",p) is not DatePickerTextBox edit||edit.VerticalContentAlignment!=VerticalAlignment.Center))throw new InvalidOperationException("rounded date field");
         b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
         if(!p.IsDropDownOpen)throw new InvalidOperationException("calendar popup open");
         p.IsDropDownOpen=false;p.SelectedDate=DateTime.Today.AddDays(1);

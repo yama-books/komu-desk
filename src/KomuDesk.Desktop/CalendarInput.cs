@@ -1,0 +1,87 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using KomuDesk.Core;
+
+namespace KomuDesk.Desktop;
+internal sealed partial class DeskWindow
+{
+    private static ComboBox TimeField(string text)
+    {
+        var box=new ComboBox{IsEditable=true,IsTextSearchEnabled=false,StaysOpenOnEdit=true,Text=text,MaxDropDownHeight=260,MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center,ItemsSource=Enumerable.Range(0,96).Select(i=>FormattableString.Invariant($"{i/4:00}:{i%4*15:00}")).ToArray()};
+        box.Loaded+=(_,_)=>{box.ApplyTemplate();if(box.Template.FindName("PART_EditableTextBox",box) is TextBox edit){edit.MaxLength=5;edit.VerticalContentAlignment=VerticalAlignment.Center;}};
+        box.LostKeyboardFocus+=(_,_)=>{if(!box.IsKeyboardFocusWithin&&Agenda.NormalizeTime(box.Text) is string normalized)box.Text=normalized;};
+        return box;
+    }
+    private static void InstallRoundedDatePicker(Application app)
+    {
+        if(SystemParameters.HighContrast)return;
+        var style=new Style(typeof(DatePicker),(Style)app.Resources[typeof(DatePicker)]);
+        style.Setters.Add(new Setter(Control.TemplateProperty,ParseControl("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="DatePicker">
+          <Grid x:Name="PART_Root" SnapsToDevicePixels="True">
+            <Border x:Name="dateFrame" Background="White" BorderBrush="#D4D4D0" BorderThickness="1" CornerRadius="8"/>
+            <Grid Margin="7,1,2,1">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <DatePickerTextBox x:Name="PART_TextBox" FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}" Foreground="{TemplateBinding Foreground}" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Stretch" VerticalContentAlignment="Center" HorizontalContentAlignment="Left">
+                <DatePickerTextBox.Template>
+                  <ControlTemplate TargetType="DatePickerTextBox">
+                    <Grid Background="Transparent" VerticalAlignment="Stretch">
+                      <ScrollViewer x:Name="PART_ContentHost" Margin="0" VerticalAlignment="Center" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+                      <ContentControl x:Name="PART_Watermark" Foreground="#777773" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" Focusable="False" Opacity="0"/>
+                      <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="WatermarkStates"><VisualState x:Name="Unwatermarked"/><VisualState x:Name="Watermarked"><Storyboard><DoubleAnimation Storyboard.TargetName="PART_Watermark" Storyboard.TargetProperty="Opacity" To="1" Duration="0"/></Storyboard></VisualState></VisualStateGroup>
+                      </VisualStateManager.VisualStateGroups>
+                    </Grid>
+                  </ControlTemplate>
+                </DatePickerTextBox.Template>
+              </DatePickerTextBox>
+              <Button x:Name="PART_Button" Grid.Column="1" Width="32" Height="32" VerticalAlignment="Center" Focusable="False"/>
+            </Grid>
+            <Popup x:Name="PART_Popup" Placement="Bottom" PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" StaysOpen="False" AllowsTransparency="True" Focusable="False"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="dateFrame" Property="BorderBrush" Value="#555550"/><Setter TargetName="dateFrame" Property="BorderThickness" Value="1.5"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="dateFrame" Property="BorderBrush" Value="#979791"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="PART_Root" Property="Opacity" Value="0.48"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """)));
+        app.Resources[typeof(DatePicker)]=style;
+    }
+    private static void MenuAction(ContextMenu menu,string label,Action action)
+    {var item=new MenuItem{Header=label};item.Click+=(_,_)=>action();menu.Items.Add(item);}
+    private ContextMenu CalendarDayMenu(DateTime date,Action<Action> modal)
+    {
+        var menu=new ContextMenu();
+        MenuAction(menu,"この日に予定を追加",()=>StartCalendarDraft(false,date));
+        MenuAction(menu,"この日にタスクを追加",()=>StartCalendarDraft(true,date));
+        MenuAction(menu,"日別時間割の変更",()=>modal(()=>EditDay(date)));return menu;
+    }
+    private ContextMenu AgendaContextMenu(AgendaRow row,Action<Action> modal)
+    {
+        var menu=new ContextMenu();
+        if(row.Source=="local"||row.Source=="task")
+        {
+            bool task=row.Source=="task";MenuAction(menu,task?"タスクを変更":"予定を変更",()=>modal(()=>OpenAgendaRow(row)));
+            if(task)MenuAction(menu,row.State=="done"?"未完了に戻す":"完了にする",()=>modal(()=>{var d=data.Clone();var item=d.Tasks.FirstOrDefault(t=>t.Id==row.Key);if(item==null)return;item.Done=!item.Done;Commit(d);}));
+            menu.Items.Add(new Separator());
+            MenuAction(menu,task?"タスクを削除":"予定を削除",()=>modal(()=>{
+                if(MessageBox.Show(management??this,row.Title+" を削除しますか？","削除の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                var d=data.Clone();if(task)d.Tasks.RemoveAll(t=>t.Id==row.Key);else d.Events.RemoveAll(e=>e.Id==row.Key);Commit(d);
+            }));
+        }
+        else if(row.Source=="google")
+        {
+            MenuAction(menu,"詳細・Googleで開く（読み取り専用）",()=>modal(()=>OpenAgendaRow(row)));
+        }
+        else if(row.Lesson is Lesson lesson)
+        {
+            MenuAction(menu,"授業詳細・実績確認",()=>modal(()=>LessonDetail(lesson)));
+            MenuAction(menu,"時限の変更",()=>modal(()=>EditLedgerSlot(row.Day,lesson.Period)));
+            if(lesson.State is "confirmed" or "estimated" or "remaining")MenuAction(menu,"この授業の出欠簿を開く",()=>modal(()=>OpenAttendance(lesson)));
+        }
+        return menu;
+    }
+}

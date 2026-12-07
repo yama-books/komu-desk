@@ -132,9 +132,9 @@ internal sealed partial class DeskWindow
         System.Windows.Automation.AutomationProperties.SetName(title,"予定名");
         Add(content,meta,title,Text(r.Source=="google"?"詳細・Googleで開く":r.Source=="lesson"?"授業詳細":"編集・削除",10,false,tone.Accent));
         var button=WidgetButton(content,r.Title+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)),false);
-        button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Padding=new Thickness(3);button.MinWidth=0;
+        button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Padding=new Thickness(3);button.MinWidth=0;button.ContextMenu=AgendaContextMenu(r,modal);
         if(r.Lesson is Lesson lesson&&lesson.State is "confirmed" or "estimated" or "remaining")
-        {meta.Children.Add(Text(" · "+AttendanceStatus(lesson),10,false,Muted));button.ContextMenu=AttendanceMenu(lesson,modal);var shortcut=Tool("spreadsheet","出欠簿",()=>modal(()=>OpenAttendance(lesson)),false);DockPanel.SetDock(shortcut,Dock.Right);line.Children.Add(shortcut);}
+        {meta.Children.Add(Text(" · "+AttendanceStatus(lesson),10,false,Muted));var shortcut=Tool("spreadsheet","出欠簿",()=>modal(()=>OpenAttendance(lesson)),false);DockPanel.SetDock(shortcut,Dock.Right);line.Children.Add(shortcut);}
         line.Children.Add(button);return ToneCard(line,tone);
     }
     private void OpenAgendaRow(AgendaRow r)
@@ -226,10 +226,11 @@ internal sealed partial class DeskWindow
         for(int i=0;i<length;i++)
         {
             var d=first.AddDays(i);var rows=Rows(d);var content=new StackPanel();
-            var dateNumber=Text(d.Day.ToString(),15,d==agendaDate||d==DateTime.Today,d.Month!=agendaDate.Month?Muted:d.DayOfWeek==DayOfWeek.Sunday?LateTone.Accent:d.DayOfWeek==DayOfWeek.Saturday?LocalTone.Accent:Ink);dateNumber.Margin=new Thickness(2,0,0,5);if(d==DateTime.Today){dateNumber.Foreground=White;dateNumber.TextAlignment=TextAlignment.Center;content.Children.Add(new Border{Background=Ink,CornerRadius=new CornerRadius(12),Width=26,Height=26,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,0,0,4),Child=dateNumber});dateNumber.Margin=new Thickness(0);}else Add(content,dateNumber);
-            if(rows.Count>0){foreach(var r in rows.Take(4))content.Children.Add(MonthEntry(r));if(rows.Count>4)content.Children.Add(Text("ほか "+(rows.Count-4)+"件",11,false,Muted));}
+            var dateNumber=Text(d.Day.ToString(),15,d==agendaDate||d==DateTime.Today,d.Month!=agendaDate.Month?Muted:d.DayOfWeek==DayOfWeek.Sunday?LateTone.Accent:d.DayOfWeek==DayOfWeek.Saturday?LocalTone.Accent:Ink);dateNumber.TextAlignment=TextAlignment.Center;if(d==DateTime.Today)dateNumber.Foreground=White;content.Children.Add(new Border{Background=d==DateTime.Today?Ink:Brushes.Transparent,CornerRadius=new CornerRadius(13),Width=28,Height=28,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,0,0,4),Child=dateNumber});
+            if(rows.Count>0){foreach(var r in rows.Take(4))content.Children.Add(MonthEntry(r,modal));if(rows.Count>4)content.Children.Add(Text("ほか "+(rows.Count-4)+"件",11,false,Muted));}
             var b=WidgetButton(content,DayText(d)+" "+rows.Count+"件",()=>{agendaDate=d;refresh();});b.MinHeight=138;b.Padding=new Thickness(6,5,6,5);b.Margin=new Thickness(2);b.HorizontalContentAlignment=HorizontalAlignment.Stretch;b.VerticalContentAlignment=VerticalAlignment.Top;
             if(d==agendaDate){b.Background=Soft;b.BorderBrush=Ink;b.BorderThickness=new Thickness(2);}else if(d==DateTime.Today)b.BorderBrush=Muted;else if(d.Month!=agendaDate.Month)b.Background=Paper;
+            b.ContextMenu=CalendarDayMenu(d,modal);
             Place(b,i/7+1,i%7);
         }
         var monthPanel=new StackPanel();var monthHeader=new WrapPanel();Add(monthHeader,Text(agendaDate.ToString("yyyy年M月"),22,true),Tool("add","予定追加",()=>StartCalendarDraft(false,agendaDate)),Tool("tasks","タスク追加",()=>StartCalendarDraft(true,agendaDate)));Add(monthPanel,monthHeader,days,DayDetail(agendaDate,modal));

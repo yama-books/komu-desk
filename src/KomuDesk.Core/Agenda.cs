@@ -21,6 +21,14 @@ public static class Agenda
         rows.AddRange(data.Tasks.Where(t=>t.Due==date&&(completed||!t.Done)).Select(t=>new AgendaRow(day.Date,"task",t.Id,t.Title,"期限",4,t.Done?"done":"open")));
         return Sort(rows);
     }
+    // Normalize human-entered H:mm or HH:mm while preserving canonical persisted HH:mm.
+    public static string? NormalizeTime(string time)
+    {
+        var s=time.Trim();var m=System.Text.RegularExpressions.Regex.Match(s,@"\A([0-9]{1,2}):([0-9]{2})\z");
+        if(!m.Success)return null;
+        int h=int.Parse(m.Groups[1].Value,System.Globalization.CultureInfo.InvariantCulture),n=int.Parse(m.Groups[2].Value,System.Globalization.CultureInfo.InvariantCulture);
+        return h<24&&n<60?FormattableString.Invariant($"{h:00}:{n:00}"):null;
+    }
     public static int? Minute(string time)=>TimeSpan.TryParseExact(time,@"hh\:mm",System.Globalization.CultureInfo.InvariantCulture,out var t)?(int)t.TotalMinutes:null;
     // Layout-only minimum footprint; a start-only event is still a point, not a duration.
     public static IReadOnlyList<AgendaPlacement> Place(IEnumerable<AgendaRow> rows,int minimum=45)

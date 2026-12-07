@@ -19,6 +19,7 @@ internal sealed partial class DeskWindow
         StyleFor(typeof(DatePicker),(Control.ForegroundProperty,Ink),(FrameworkElement.MinHeightProperty,34.0),(Control.FontSizeProperty,13.0));
         StyleFor(typeof(CheckBox),(Control.ForegroundProperty,Ink),(Control.FontSizeProperty,13.0),(FrameworkElement.MinHeightProperty,24.0));
         InstallSoftControlTemplates(app);
+        InstallRoundedDatePicker(app);
     }
     private static void Field(Panel p,string label,Control input,string? hint=null)
     {
@@ -57,6 +58,8 @@ internal sealed partial class DeskWindow
         Find<TextBox>("予定名").Text="検査用架空予定";Click("保存");
         if(!saved||data.Events.Count!=before+1||data.Events.Last().Time!="")throw new Exception("event save");
         before=data.Events.Count;saved=false;Content=EventEditor(DateTime.Today,null,()=>saved=true);UpdateLayout();Find<TextBox>("予定名").Text="架空時刻検査";Click("明日");Click("15:30");Click("保存");if(!saved||data.Events.Count!=before+1||data.Events.Last().Date!=SchoolData.Iso(DateTime.Today.AddDays(1))||data.Events.Last().Time!="15:30")throw new Exception("event shortcut save");
+        before=data.Events.Count;saved=false;Content=EventEditor(DateTime.Today,null,()=>saved=true);UpdateLayout();Find<TextBox>("予定名").Text="架空短縮時刻";Find<CheckBox>("終日").IsChecked=false;var timeCombo=Find<ComboBox>("開始時刻");timeCombo.Text="9:60";Click("保存");if(saved||data.Events.Count!=before)throw new Exception("invalid time accepted");timeCombo.Text="9:30";Click("保存");if(!saved||data.Events.Last().Time!="09:30")throw new Exception("short hour normalization");
+        before=data.Events.Count;saved=false;Content=EventEditor(DateTime.Today,null,()=>saved=true);UpdateLayout();Find<TextBox>("予定名").Text="架空選択時刻";Find<CheckBox>("終日").IsChecked=false;var choose=Find<ComboBox>("開始時刻");choose.SelectedItem="10:15";Click("保存");if(!saved||data.Events.Count!=before+1||data.Events.Last().Time!="10:15")throw new Exception("time dropdown selection");
         before=data.Tasks.Count;saved=false;Content=TaskEditor(null,null,()=>saved=true);UpdateLayout();Find<TextBox>("タスク名").Text="検査用架空タスク";Click("保存");
         if(!saved||data.Tasks.Count!=before+1||data.Tasks.Last().Due!="")throw new Exception("task save");
         before=data.Tasks.Count;saved=false;Content=TaskEditor(null,null,()=>saved=true);UpdateLayout();Find<TextBox>("タスク名").Text="架空期限検査";Click("1週間後");Click("保存");if(!saved||data.Tasks.Count!=before+1||data.Tasks.Last().Due!=SchoolData.Iso(DateTime.Today.AddDays(7)))throw new Exception("task shortcut save");
@@ -64,19 +67,19 @@ internal sealed partial class DeskWindow
         var query=Find<TextBox>("予定検索");query.Text="検査用架空予定";UpdateLayout();
         var table=Walk(this).OfType<DataGrid>().First();if(table.Items.Count!=1)throw new Exception("agenda search");
         query.Text="存在しない架空検索";UpdateLayout();if(table.Items.Count!=0)throw new Exception("agenda empty search");
-        query.Text="";UpdateLayout();
+        query.Text="架空短縮時刻";UpdateLayout();var row=Walk(table).OfType<DataGridRow>().FirstOrDefault(x=>x.Item is ListEntry e&&e.Title=="架空短縮時刻");if(row==null||row.ContextMenu==null||!row.ContextMenu.Items.OfType<MenuItem>().Any(m=>Equals(m.Header,"予定を変更")))throw new Exception("list row context menu");query.Text="";UpdateLayout();
     }
     private FrameworkElement EventEditor(DateTime day,string? id,Action close,Action<Func<bool>>? guard=null,Action? cancelInline=null)
     {
         var original=id==null?new LocalEvent{Date=SchoolData.Iso(day)}:data.Events.Single(x=>x.Id==id);
         var title=new TextBox{Text=original.Title,FontSize=16,MinHeight=40};var date=new DatePicker{SelectedDate=SchoolData.ParseDate(original.Date)};
-        var time=new TextBox{Text=original.Time,MaxLength=5};var allDay=new CheckBox{Content="終日",IsChecked=original.Time==""};
+        var time=TimeField(original.Time);var allDay=new CheckBox{Content="終日",IsChecked=original.Time==""};
         time.IsEnabled=allDay.IsChecked!=true;allDay.Checked+=(_,_)=>time.IsEnabled=false;allDay.Unchecked+=(_,_)=>time.IsEnabled=true;
         var error=Text("",12,false,LateTone.Accent);var fields=new StackPanel();
-        var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,LocalTone.Accent);fields.Children.Add(FormPreview("calendar-day",LocalTone,previewTitle,previewDetail));Field(fields,"予定名",title);Field(fields,"日付",date);fields.Children.Add(DateShortcuts(date));if(cancelInline!=null)fields.Children.Add(CalendarDraftContext(date));fields.Children.Add(allDay);Field(fields,"開始時刻",time,"24時間表記（例 15:30）。終了時刻は登録しません。");var timeButtons=new WrapPanel();foreach(var value in new[]{"08:30","12:00","15:30","17:00"})timeButtons.Children.Add(WidgetButton(value,value,()=>{allDay.IsChecked=false;time.IsEnabled=true;time.Text=value;}));fields.Children.Add(timeButtons);fields.Children.Add(error);
-        string CurrentTime()=>allDay.IsChecked==true?"":time.Text.Trim();
+        var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,LocalTone.Accent);fields.Children.Add(FormPreview("calendar-day",LocalTone,previewTitle,previewDetail));Field(fields,"予定名",title);Field(fields,"日付",date);fields.Children.Add(DateShortcuts(date));if(cancelInline!=null)fields.Children.Add(CalendarDraftContext(date));fields.Children.Add(allDay);Field(fields,"開始時刻",time,"一覧から選ぶか、9:30 のように直接入力できます。終了時刻は登録しません。");var timeButtons=new WrapPanel();foreach(var value in new[]{"08:30","12:00","15:30","17:00"})timeButtons.Children.Add(WidgetButton(value,value,()=>{allDay.IsChecked=false;time.IsEnabled=true;time.Text=value;}));fields.Children.Add(timeButtons);fields.Children.Add(error);
+        string CurrentTime()=>allDay.IsChecked==true?"":Agenda.NormalizeTime(time.Text)??time.Text.Trim();
         void Preview(){previewTitle.Text=string.IsNullOrWhiteSpace(title.Text)?"新しい予定":title.Text.Trim();previewDetail.Text=(date.SelectedDate is DateTime x?DayText(x):"日付未選択")+" · "+(allDay.IsChecked==true?"終日":time.Text==""?"時刻未入力":time.Text);error.Text="";}
-        title.TextChanged+=(_,_)=>Preview();date.SelectedDateChanged+=(_,_)=>Preview();time.TextChanged+=(_,_)=>Preview();allDay.Checked+=(_,_)=>Preview();allDay.Unchecked+=(_,_)=>Preview();Preview();
+        title.TextChanged+=(_,_)=>Preview();date.SelectedDateChanged+=(_,_)=>Preview();time.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>Preview()));time.SelectionChanged+=(_,_)=>Preview();allDay.Checked+=(_,_)=>Preview();allDay.Unchecked+=(_,_)=>Preview();Preview();
         title.Loaded+=(_,_)=>{if(!demo)title.Focus();};
         guard?.Invoke(()=>title.Text.Trim()!=original.Title||date.SelectedDate!=SchoolData.ParseDate(original.Date)||CurrentTime()!=original.Time);
         // DatePicker commits native typed date on focus loss; do not silently accept invalid text.
@@ -85,7 +88,7 @@ internal sealed partial class DeskWindow
         {
             if(string.IsNullOrWhiteSpace(title.Text)){error.Text="予定名を入力してください。";title.Focus();return;}
             if(date.SelectedDate is not DateTime d){error.Text="日付を選択してください。";date.Focus();return;}
-            string t=CurrentTime();if(allDay.IsChecked!=true&&Agenda.Minute(t)==null){error.Text="時刻を HH:mm で入力してください。";time.Focus();return;}
+            string t=CurrentTime();if(allDay.IsChecked!=true&&Agenda.Minute(t)==null){error.Text="0:00〜23:59 の時刻を入力してください（例 9:30）。";time.Focus();return;}
             var draft=data.Clone();var item=id==null?new LocalEvent():draft.Events.Single(x=>x.Id==id);item.Title=title.Text.Trim();item.Date=SchoolData.Iso(d);item.Time=t;
             if(id==null)draft.Events.Add(item);
             ApplyAutomatic(draft);
