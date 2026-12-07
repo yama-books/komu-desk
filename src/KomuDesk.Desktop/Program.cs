@@ -60,7 +60,6 @@ internal static class Program
             if(smoke&&args.Contains("--tray-preview")){window.CheckTrayResources();window.Width=530;window.Height=780;window.Content=window.BuildTraySettings(()=>{});}
             if(smoke&&args.Contains("--retention-test"))CheckRetention();
             if(smoke&&args.Contains("--roster-test"))window.CheckRosterVault();
-            if(smoke&&args.Contains("--generic-roster-test"))window.CheckGenericRosterUi();
             if(smoke&&args.Contains("--attendance-preview")){window.CheckAttendanceVault();window.Width=1040;window.Height=720;window.Content=window.AttendancePreview();}
             var pageArg=args.FirstOrDefault(a=>a.StartsWith("--page=",StringComparison.Ordinal));
             if(smoke&&pageArg!=null){window.Width=args.Contains("--narrow")?720:1040;window.Height=args.Contains("--narrow")?520:720;window.CheckUiGlyphs();var mode=args.FirstOrDefault(a=>a.StartsWith("--mode=",StringComparison.Ordinal));if(mode!=null)window.SetAgendaModeForSmoke(mode[7..]);window.Content=window.BuildManagementContent(pageArg[7..]);}
@@ -87,6 +86,7 @@ internal static class Program
                         if(args.Contains("--setup-interaction"))window.CheckSchoolSetupInteractions();
                         if(args.Contains("--master-interaction"))window.CheckSchoolMasterUi();
                         if(args.Contains("--academic-interaction"))window.CheckAcademicUi();
+                        if(args.Contains("--generic-roster-test"))window.CheckGenericRosterUi();
                         if(!window.IsLoaded||window.ActualWidth<200||window.ActualHeight<150)throw new InvalidOperationException();
                         int i=Array.IndexOf(args,"--smoke");
                         if(i+1<args.Length)
