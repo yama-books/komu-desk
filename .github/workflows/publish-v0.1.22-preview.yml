@@ -1,0 +1,80 @@
+name: Publish verified v0.1.22 preview
+on:
+  push:
+    branches: ['release/app034-v0.1.22-preview']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: release-app034-v0.1.22-preview
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'yama-books/komu-desk' && github.ref == 'refs/heads/release/app034-v0.1.22-preview'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v0.1.22-preview
+      SOURCE: 4c5ff5ffab220e72e019bc35594ffef7cf18bcec
+      RUN_ID: '47740458148'
+      ARTIFACT_ID: '16025312909'
+      EXPECTED_DIGEST: 'sha256:98ea8ddbe1d70c31aa06417278f87d1be9fc66a8b7a6a2232f1faa7c01549a03'
+      PACKAGE: komu-desk-windows-x64-preview.zip
+    steps:
+      - name: Verify exact successful CI and download immutable artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e --arg sha "$SOURCE" '.head_sha==$sha and .status=="completed" and .conclusion=="success" and .path==".github/workflows/verify.yml"' run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > artifact.json
+          jq -e --arg sha "$SOURCE" --arg digest "$EXPECTED_DIGEST" --argjson run "$RUN_ID" '.name=="komu-desk-windows-x64-preview" and .expired==false and .digest==$digest and .workflow_run.head_sha==$sha and .workflow_run.id==$run' artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$PACKAGE"
+          test "sha256:$(sha256sum "$PACKAGE" | cut -d' ' -f1)" = "$EXPECTED_DIGEST"
+          test "$(stat -c%s "$PACKAGE")" -le 200000000
+          sha256sum "$PACKAGE" > SHA256SUMS.txt
+      - name: Check updater package layout and CRC
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib, re, zipfile
+          with zipfile.ZipFile(os.environ["PACKAGE"]) as archive:
+              entries = archive.infolist()
+              assert len(entries) <= 4000 and sum(e.file_size for e in entries) <= 600_000_000
+              seen = set()
+              for e in entries:
+                  name = e.filename.replace(chr(92), "/")
+                  parts = name.rstrip("/").split("/")
+                  assert not name.startswith("/") and all(p and p not in (".","..") and not p.endswith((" ",".")) and not re.search(r'[<>:"|?*]',p) and not re.match(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)',p,re.I) for p in parts)
+                  key = name.rstrip("/").lower()
+                  assert key not in seen
+                  seen.add(key)
+                  assert ((e.external_attr >> 16) & 0xf000) != 0xa000 and not (e.external_attr & 0x400)
+                  assert pathlib.PurePosixPath(name).suffix.lower() not in (".xlsx",".xls",".csv",".db",".sqlite",".sqlite3",".bin",".ps1",".bat",".cmd")
+                  assert parts[-1].lower() != "data.json"
+              for required in ("KOMU-DESK.exe","KOMU-DESK.dll","KOMU-DESK.runtimeconfig.json"):
+                  assert required in archive.namelist()
+              assert archive.testzip() is None
+          PY
+      - name: Create new preview draft and verify both release assets before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq 'length')" = 0
+          cat > notes.md <<'NOTES'
+          Windows x64 自己完結型・未署名評価版。既存の v0.1.2 以降のアプリ内更新に対応します。自動確認は既定OFF、適用は本人確認です。
+          今回の更新：指定時刻・指定時間・逆算・時間計測の4モード、独立したフローティング小窓、最前面・小型表示切替、工程別目標・実績、超過・保留・再見積り、テンプレートと作業記録、予定・タスク・次の授業・トレイとの連動。既存のカレンダー、時刻入力、出欠、帳票、アップデート画面等は維持。タイマーは独立したローカルファイルに保存し、既存バックアップには含まれません。計測中は15秒ごとに保存、再起動時は停止状態から再開。テンプレート50件・作業記録100件まで。
+          形式3の保存後は旧版で読み込めない場合があります。利用前に許可されたローカルバックアップを推奨します。通常バックアップに名列・出欠は含まれません。
+          Windows/Linuxコア検査、Windowsビルド、架空データの操作検査、逆算・超過・保留・再開・再見積り・記録保存・小窓の非表示と再表示・小型表示に合格。実機のスリープ復帰・複数モニター・タスク連動・更新操作・印刷・IMEは未検収。校務PCの利用規則に従い、まず架空データでお試しください。
+          Source: 4c5ff5ffab220e72e019bc35594ffef7cf18bcec
+          Verified CI: https://github.com/yama-books/komu-desk/actions/runs/47740458148
+          NOTES
+          gh release create "$TAG" "$PACKAGE" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --title "KOMU DESK v0.1.22-preview" --draft --prerelease --notes-file notes.md
+          release_id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")"
+          test -n "$release_id"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > release.json
+          jq -e --arg tag "$TAG" --arg src "$SOURCE" --arg digest "$EXPECTED_DIGEST" --arg pkg "$PACKAGE" --argjson size "$(stat -c%s "$PACKAGE")" --arg checksum "sha256:$(sha256sum SHA256SUMS.txt | cut -d' ' -f1)" '.draft and .prerelease and .tag_name==$tag and .target_commitish==$src and (.assets|length==2) and any(.assets[]; .name==$pkg and .digest==$digest and .size==$size and .state=="uploaded") and any(.assets[]; .name=="SHA256SUMS.txt" and .digest==$checksum and .state=="uploaded")' release.json
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq '{tag_name,draft,prerelease,target_commitish,html_url,assets:[.assets[]|{name,size,digest}]}'
