@@ -18,7 +18,7 @@ public static class LessonReports
         {
             if(groupId!=null&&l.GroupId!=groupId)continue;
             int? n=null;
-            if(l.Countable&&(l.Kind!="exam"||data.CountExams)&&l.State is "confirmed" or "estimated" or "remaining")
+            if(LessonEngine.CountsLesson(data,l)&&l.State is "confirmed" or "estimated" or "remaining")
             {n=counts.GetValueOrDefault(l.GroupId)+1;counts[l.GroupId]=n.Value;}
             rows.Add(new(l.Date,l.Period,data.GroupName(l.GroupId),l.Kind=="exam"?"考査":"通常",l.State switch{"confirmed"=>"確定","estimated"=>"推定","remaining"=>"予定","cancelled"=>"休講・不実施",_=>"要確認"},l.Start,l.End,l.Note,n));
         }
