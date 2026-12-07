@@ -266,6 +266,12 @@ internal sealed partial class DeskWindow
         var reserve=new TextBox{Text=(existing?.ReserveMinutes??5).ToString(),MaxLength=3,TextAlignment=TextAlignment.Center};
         var stages=existing?.Stages.Select(x=>x.Copy()).ToList()??new List<FocusStage>{new(){Title=title==""?"作業1":title,TargetMinutes=20,OriginalMinutes=20}};
         var stageInputs=new List<(FocusStage Stage,TextBox Name,TextBox Time)>();
+        var rawStageInputs=new Dictionary<FocusStage,(string Name,string Time)>();
+        FocusStage? expandedStage=null,draggedStage=null;
+        (FocusStage Target,bool After)? pendingDrop=null;
+        var dropMarkers=new List<Border>();var stageGrips=new Dictionary<FocusStage,Border>();
+        long lastDragScroll=0;
+        string dragToken=Guid.NewGuid().ToString("N");const string dragFormat="KOMU-DESK.FocusStage.LocalDraft";
         var p=new StackPanel{Margin=new Thickness(14)};var modes=new WrapPanel();var modeButtons=new List<(string Kind,Button Button)>();
         var summary=Text("",14,true);var preview=Text("",12,false,Muted);var error=Text("",12,false,LateTone.Accent);
         var dateFields=new StackPanel();var durationFields=new StackPanel();var reverseFields=new StackPanel();var stagePanel=new StackPanel();
@@ -274,7 +280,7 @@ internal sealed partial class DeskWindow
             var row=new WrapPanel();Add(row,Tool("chevron-left","5分減らす",()=>box.Text=Math.Max(0,(int.TryParse(box.Text,out int n)?n:0)-5).ToString(),false),box,Text("分",12),Tool("add","5分増やす",()=>box.Text=Math.Min(1440,(int.TryParse(box.Text,out int n)?n:0)+5).ToString(),false));panel.Children.Add(row);
             box.Width=72;var presets=new WrapPanel();foreach(var n in choices)presets.Children.Add(Btn(n+"分",()=>box.Text=n.ToString()));panel.Children.Add(presets);
         }
-        void SyncInputs(){foreach(var entry in stageInputs){entry.Stage.Title=entry.Name.Text.Trim();entry.Stage.TargetMinutes=int.TryParse(entry.Time.Text,out int n)?n:-1;}}
+        void SyncInputs(){foreach(var entry in stageInputs){rawStageInputs[entry.Stage]=(entry.Name.Text,entry.Time.Text);entry.Stage.Title=entry.Name.Text.Trim();entry.Stage.TargetMinutes=int.TryParse(entry.Time.Text,out int n)?n:-1;}}
         FocusSession Build()
         {
             SyncInputs();string label=name.Text.Trim();if(label=="")label=kind switch{"reverse"=>"逆算","duration"=>"指定時間","elapsed"=>"時間計測",_=>"指定時刻"};
@@ -289,24 +295,84 @@ internal sealed partial class DeskWindow
                 if(kind=="reverse"){var lines=new List<string>();if(existing==null)lines.Add($"開始目安 {result.PlannedStart!.Value.ToLocalTime():M/d HH:mm}");lines.Add(forecast.NeedsEstimate?"終了予測：残作業の見積り要確認":forecast.Finish is DateTimeOffset f?$"{(forecast.BasedOnActual?"終了予測":"終了目安")} {f.ToLocalTime():M/d HH:mm}":"");if(result.SpareSeconds(DateTimeOffset.Now)<result.ReserveMinutes*60)lines.Add("予備時間を含む計画に不足があります。");preview.Text=string.Join("\n",lines);}else preview.Text="";
             }catch(Exception ex){summary.Text="入力を確認してください";preview.Text="";error.Text=ex.Message;}
         }
+        void ClearDropMarkers(){foreach(var marker in dropMarkers)marker.Visibility=Visibility.Collapsed;}
+        bool OwnDrag(DragEventArgs e)=>draggedStage!=null&&e.Data.GetDataPresent(dragFormat,false)&&e.Data.GetData(dragFormat,false) is string token&&token==dragToken;
+        void ScrollForDrag(DragEventArgs e)
+        {
+            if(Environment.TickCount64-lastDragScroll<70)return;
+            DependencyObject? parent=stagePanel;
+            while(parent!=null&&parent is not ScrollViewer)parent=VisualTreeHelper.GetParent(parent);
+            if(parent is not ScrollViewer scroll)return;
+            double y=e.GetPosition(scroll).Y;
+            if(y<32)scroll.ScrollToVerticalOffset(Math.Max(0,scroll.VerticalOffset-28));
+            else if(y>scroll.ActualHeight-32)scroll.ScrollToVerticalOffset(Math.Min(scroll.ScrollableHeight,scroll.VerticalOffset+28));
+            else return;
+            lastDragScroll=Environment.TickCount64;
+        }
+        void MoveBlock(FocusStage source,FocusStage target,bool after,bool restoreFocus=false)
+        {
+            SyncInputs();if(!FocusSession.MoveStage(stages,source,target,after))return;
+            RenderStages();Preview();if(restoreFocus&&stageGrips.TryGetValue(source,out var grip)){grip.Focus();grip.BringIntoView();}
+        }
         void RenderStages()
         {
-            stageInputs.Clear();stagePanel.Children.Clear();
+            stageInputs.Clear();stagePanel.Children.Clear();dropMarkers.Clear();stageGrips.Clear();
+            var detailsByStage=new Dictionary<FocusStage,(FrameworkElement Details,ContentControl Arrow,Button Toggle)>();
+            void ToggleBlock(FocusStage stage)
+            {
+                SyncInputs();expandedStage=ReferenceEquals(expandedStage,stage)?null:stage;
+                foreach(var (key,value) in detailsByStage)
+                {
+                    bool open=ReferenceEquals(key,expandedStage);value.Details.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+                    value.Arrow.Content=Glyph(open?"chevron-up":"chevron-down",14);
+                    System.Windows.Automation.AutomationProperties.SetName(value.Toggle,(open?"工程を折りたたむ ":"工程を展開 ")+(stages.IndexOf(key)+1));
+                }
+            }
             for(int index=0;index<stages.Count;index++)
             {
-                int pos=index;var st=stages[pos];var row=new StackPanel();var line=new DockPanel();var label=Text((pos+1).ToString("00"),12,true,Muted);label.Margin=new Thickness(0,0,8,0);DockPanel.SetDock(label,Dock.Left);line.Children.Add(label);
-                var tools=Horizontal();DockPanel.SetDock(tools,Dock.Right);
-                var up=Tool("chevron-up","上へ",()=>{SyncInputs();if(pos>0){(stages[pos-1],stages[pos])=(stages[pos],stages[pos-1]);RenderStages();Preview();}},false);up.IsEnabled=pos>0;
-                var down=Tool("chevron-down","下へ",()=>{SyncInputs();if(pos<stages.Count-1){(stages[pos+1],stages[pos])=(stages[pos],stages[pos+1]);RenderStages();Preview();}},false);down.IsEnabled=pos<stages.Count-1;
-                var del=Tool("trash","未着手の工程を削除",()=>{SyncInputs();if(stages.Count>1&&st.CanRemove){stages.RemoveAt(pos);RenderStages();Preview();}},false);del.IsEnabled=stages.Count>1&&st.CanRemove;
-                Add(tools,up,down,del);line.Children.Add(tools);
-                var titleBox=new TextBox{Text=st.Title,MaxLength=200,MinHeight=32};System.Windows.Automation.AutomationProperties.SetName(titleBox,"工程名 "+(pos+1));line.Children.Add(titleBox);row.Children.Add(line);
-                var duration=new TextBox{Text=st.TargetMinutes.ToString(),MaxLength=4,FontSize=16,MinHeight=32,TextAlignment=TextAlignment.Center};System.Windows.Automation.AutomationProperties.SetName(duration,"目標時間 "+(pos+1));
-                stageInputs.Add((st,titleBox,duration));NumberRow(row,duration,5,10,15,20,30,45,60);
-                if(existing!=null){var state=Text($"{(st.State=="done"?"完了":st.State=="deferred"?"保留":"未完了")} · 実績 {FocusSession.Clock(st.ElapsedSeconds)}",11,false,Muted);row.Children.Add(state);
-                    if(st.State=="done")row.Children.Add(Btn("完了を取り消す",()=>{SyncInputs();st.State="pending";RenderStages();Preview();}));
-                    else row.Children.Add(Btn("この工程から実行",()=>{SyncInputs();st.State="pending";stages.Remove(st);int first=stages.FindIndex(x=>x.State!="done");stages.Insert(first<0?stages.Count:first,st);RenderStages();Preview();}));}
-                stagePanel.Children.Add(CardBox(row));titleBox.TextChanged+=(_,_)=>Preview();duration.TextChanged+=(_,_)=>Preview();
+                int pos=index;var st=stages[pos];var row=new StackPanel();
+                var header=new DockPanel{MinHeight=38};var grip=new Border{Width=30,Background=Brushes.Transparent,Cursor=Cursors.SizeNS,Child=Glyph("grip-stage",16),Focusable=true,ToolTip="ドラッグで移動 · Alt+↑/↓でも移動できます"};
+                stageGrips[st]=grip;System.Windows.Automation.AutomationProperties.SetName(grip,"工程を移動 "+(pos+1));DockPanel.SetDock(grip,Dock.Left);header.Children.Add(grip);
+                var heading=new DockPanel();var arrow=new ContentControl{Content=Glyph(ReferenceEquals(expandedStage,st)?"chevron-up":"chevron-down",14),VerticalAlignment=VerticalAlignment.Center};DockPanel.SetDock(arrow,Dock.Right);heading.Children.Add(arrow);
+                if(st.State!="pending"){var stateIcon=Glyph(st.State=="done"?"check":"restore",13);stateIcon.ToolTip=st.State=="done"?"完了":"保留";stateIcon.Margin=new Thickness(0,0,6,0);DockPanel.SetDock(stateIcon,Dock.Right);heading.Children.Add(stateIcon);}
+                var label=Text(st.Title==""?"（作業名未入力）":st.Title,13,true);label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;heading.Children.Add(label);
+                var toggle=WidgetButton(heading,(ReferenceEquals(expandedStage,st)?"工程を折りたたむ ":"工程を展開 ")+(pos+1),()=>ToggleBlock(st),false);toggle.HorizontalContentAlignment=HorizontalAlignment.Stretch;toggle.Margin=new Thickness(0);toggle.Padding=new Thickness(4,4,6,4);header.Children.Add(toggle);row.Children.Add(header);
+                var details=new StackPanel{Margin=new Thickness(8,4,8,8),Visibility=ReferenceEquals(expandedStage,st)?Visibility.Visible:Visibility.Collapsed};
+                detailsByStage[st]=(details,arrow,toggle);
+                var raw=rawStageInputs.TryGetValue(st,out var saved)?saved:(st.Title,st.TargetMinutes.ToString());
+                var titleBox=new TextBox{Text=raw.Item1,MaxLength=200,MinHeight=32};Field(details,"作業名",titleBox);System.Windows.Automation.AutomationProperties.SetName(titleBox,"工程名 "+(pos+1));
+                var duration=new TextBox{Text=raw.Item2,MaxLength=4,FontSize=16,MinHeight=32,TextAlignment=TextAlignment.Center};System.Windows.Automation.AutomationProperties.SetName(duration,"目標時間 "+(pos+1));details.Children.Add(Text("目標時間",12,true));
+                stageInputs.Add((st,titleBox,duration));NumberRow(details,duration,5,10,15,20,30,45,60);
+                var tools=new WrapPanel();
+                var up=Tool("chevron-up","上へ",()=>{if(pos>0)MoveBlock(st,stages[pos-1],false);},false);up.IsEnabled=pos>0;
+                var down=Tool("chevron-down","下へ",()=>{if(pos<stages.Count-1)MoveBlock(st,stages[pos+1],true);},false);down.IsEnabled=pos<stages.Count-1;
+                var del=Tool("trash","未着手の工程を削除",()=>{SyncInputs();if(stages.Count>1&&st.CanRemove){stages.Remove(st);rawStageInputs.Remove(st);if(ReferenceEquals(expandedStage,st))expandedStage=null;RenderStages();Preview();}},false);del.IsEnabled=stages.Count>1&&st.CanRemove;Add(tools,up,down,del);details.Children.Add(tools);
+                if(existing!=null){var state=Text($"{(st.State=="done"?"完了":st.State=="deferred"?"保留":"未完了")} · 実績 {FocusSession.Clock(st.ElapsedSeconds)}",11,false,Muted);details.Children.Add(state);
+                    if(st.State=="done")details.Children.Add(Btn("完了を取り消す",()=>{SyncInputs();st.State="pending";RenderStages();Preview();}));
+                    else details.Children.Add(Btn("この工程から実行",()=>{SyncInputs();st.State="pending";stages.Remove(st);int first=stages.FindIndex(x=>x.State!="done");stages.Insert(first<0?stages.Count:first,st);RenderStages();Preview();}));}
+                row.Children.Add(details);
+                var topMarker=new Border{Height=3,Background=Ink,CornerRadius=new CornerRadius(2),VerticalAlignment=VerticalAlignment.Top,IsHitTestVisible=false,Visibility=Visibility.Collapsed};
+                var bottomMarker=new Border{Height=3,Background=Ink,CornerRadius=new CornerRadius(2),VerticalAlignment=VerticalAlignment.Bottom,IsHitTestVisible=false,Visibility=Visibility.Collapsed};dropMarkers.Add(topMarker);dropMarkers.Add(bottomMarker);
+                var block=new Grid{Background=Brushes.Transparent,AllowDrop=true,Margin=new Thickness(0,2,0,2)};block.Children.Add(new Border{Background=White,BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Child=row});block.Children.Add(topMarker);block.Children.Add(bottomMarker);
+                Point? origin=null;
+                grip.PreviewMouseLeftButtonDown+=(_,e)=>{origin=e.GetPosition(grip);grip.Focus();grip.CaptureMouse();e.Handled=true;};
+                grip.PreviewMouseLeftButtonUp+=(_,e)=>{origin=null;if(grip.IsMouseCaptured)grip.ReleaseMouseCapture();e.Handled=true;};
+                grip.LostMouseCapture+=(_,_)=>origin=null;
+                grip.PreviewMouseMove+=(_,e)=>{
+                    if(origin is not Point start||e.LeftButton!=MouseButtonState.Pressed)return;var current=e.GetPosition(grip);
+                    if(Math.Abs(current.X-start.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(current.Y-start.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+                    origin=null;grip.ReleaseMouseCapture();draggedStage=st;pendingDrop=null;ClearDropMarkers();
+                    try{var result=DragDrop.DoDragDrop(grip,new DataObject(dragFormat,dragToken),DragDropEffects.Move);if(result==DragDropEffects.Move&&pendingDrop is { } drop)MoveBlock(st,drop.Target,drop.After);}
+                    finally{draggedStage=null;pendingDrop=null;ClearDropMarkers();}
+                    e.Handled=true;
+                };
+                void KeyboardMove(KeyEventArgs e){if((Keyboard.Modifiers&ModifierKeys.Alt)==0)return;var key=e.Key==Key.System?e.SystemKey:e.Key;int k=stages.IndexOf(st);if(key==Key.Up&&k>0){MoveBlock(st,stages[k-1],false,true);e.Handled=true;}else if(key==Key.Down&&k<stages.Count-1){MoveBlock(st,stages[k+1],true,true);e.Handled=true;}}
+                grip.PreviewKeyDown+=(_,e)=>KeyboardMove(e);toggle.PreviewKeyDown+=(_,e)=>KeyboardMove(e);
+                block.PreviewDragOver+=(_,e)=>{ClearDropMarkers();e.Effects=DragDropEffects.None;if(OwnDrag(e)){ScrollForDrag(e);if(!ReferenceEquals(draggedStage,st)){e.Effects=DragDropEffects.Move;var marker=e.GetPosition(block).Y<block.ActualHeight/2?topMarker:bottomMarker;marker.Visibility=Visibility.Visible;}}e.Handled=true;};
+                block.PreviewDragLeave+=(_,_)=>{topMarker.Visibility=bottomMarker.Visibility=Visibility.Collapsed;};
+                block.PreviewDrop+=(_,e)=>{e.Effects=DragDropEffects.None;if(OwnDrag(e)&&!ReferenceEquals(draggedStage,st)){pendingDrop=(st,e.GetPosition(block).Y>=block.ActualHeight/2);e.Effects=DragDropEffects.Move;}ClearDropMarkers();e.Handled=true;};
+                stagePanel.Children.Add(block);
+                titleBox.TextChanged+=(_,_)=>{label.Text=titleBox.Text.Trim()==""?"（作業名未入力）":titleBox.Text.Trim();Preview();};duration.TextChanged+=(_,_)=>Preview();
             }
         }
         void DisplayMode(){foreach(var item in modeButtons){item.Button.Background=item.Kind==kind?Soft:White;item.Button.BorderBrush=item.Kind==kind?Ink:Line;}dateFields.Visibility=kind is "deadline" or "reverse"?Visibility.Visible:Visibility.Collapsed;durationFields.Visibility=kind=="duration"?Visibility.Visible:Visibility.Collapsed;reverseFields.Visibility=kind=="reverse"?Visibility.Visible:Visibility.Collapsed;Preview();}
@@ -315,9 +381,9 @@ internal sealed partial class DeskWindow
         Field(dateFields,"終了日",date);Field(dateFields,"終了時刻",time);
         var quickTimes=new WrapPanel();foreach(int n in new[]{5,15,30,60})quickTimes.Children.Add(Btn("今から"+n+"分",()=>{var d=DateTime.Now.AddMinutes(n);date.SelectedDate=d.Date;time.Text=d.ToString("HH:mm");Preview();}));dateFields.Children.Add(quickTimes);
         durationFields.Children.Add(Text("作業時間",14,true));NumberRow(durationFields,minutes,5,10,15,20,25,30,45,60);
-        if(existing==null){var templates=new ComboBox{DisplayMemberPath="Name",ItemsSource=focusBook.Templates.ToArray()};Field(reverseFields,"テンプレート",templates);templates.SelectionChanged+=(_,_)=>{if(templates.SelectedItem is FocusTemplate t){name.Text=t.Name;reserve.Text=t.ReserveMinutes.ToString();stages=t.Stages.Select(x=>x.Fresh()).ToList();RenderStages();Preview();}};reverseFields.Children.Add(Tool("trash","選択テンプレートを削除",()=>{if(templates.SelectedItem is FocusTemplate t&&MessageBox.Show(w,"選択したテンプレートを削除しますか？","確認",MessageBoxButton.YesNo)==MessageBoxResult.Yes){focusBook.Templates.Remove(t);SaveFocus();templates.ItemsSource=focusBook.Templates.ToArray();}}));}
+        if(existing==null){var templates=new ComboBox{DisplayMemberPath="Name",ItemsSource=focusBook.Templates.ToArray()};Field(reverseFields,"テンプレート",templates);templates.SelectionChanged+=(_,_)=>{if(templates.SelectedItem is FocusTemplate t){name.Text=t.Name;reserve.Text=t.ReserveMinutes.ToString();stages=t.Stages.Select(x=>x.Fresh()).ToList();expandedStage=null;rawStageInputs.Clear();RenderStages();Preview();}};reverseFields.Children.Add(Tool("trash","選択テンプレートを削除",()=>{if(templates.SelectedItem is FocusTemplate t&&MessageBox.Show(w,"選択したテンプレートを削除しますか？","確認",MessageBoxButton.YesNo)==MessageBoxResult.Yes){focusBook.Templates.Remove(t);SaveFocus();templates.ItemsSource=focusBook.Templates.ToArray();}}));}
         reverseFields.Children.Add(Text("予備時間",13,true));NumberRow(reverseFields,reserve,0,5,10,15);
-        Add(reverseFields,Text("作業の順序",15,true),stagePanel,Tool("add","工程を追加",()=>{SyncInputs();if(stages.Count>=30)return;stages.Add(new(){Title="作業"+(stages.Count+1),TargetMinutes=15,OriginalMinutes=15});RenderStages();Preview();}));
+        Add(reverseFields,Text("作業の順序",15,true),Text("左のつまみをドラッグ · 名前をクリックして詳細を編集",11,false,Muted),stagePanel,Tool("add","工程を追加",()=>{SyncInputs();if(stages.Count>=30)return;var added=new FocusStage{Title="作業"+(stages.Count+1),TargetMinutes=15,OriginalMinutes=15};stages.Add(added);expandedStage=added;RenderStages();Preview();}));
         reverseFields.Children.Add(Tool("save","テンプレート保存",()=>{try{var result=Build();if(result.Mode!="reverse")return;var old=focusBook.Templates.FindIndex(t=>t.Name==result.Title);if(old<0&&focusBook.Templates.Count>=50)throw new InvalidDataException("テンプレートは50件までです。");if(old>=0&&MessageBox.Show(w,"同名のテンプレートを置き換えますか？","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;var t=new FocusTemplate{Name=result.Title,ReserveMinutes=result.ReserveMinutes,Stages=result.Stages.Select(x=>x.Fresh()).ToList()};if(old>=0)focusBook.Templates[old]=t;else focusBook.Templates.Add(t);SaveFocus();error.Text=focusError==""?"保存しました。":focusError;}catch(Exception ex){error.Text=ex.Message;}}));
         Add(p,dateFields,durationFields,reverseFields,CardBox(summary),preview,error);
         name.TextChanged+=(_,_)=>Preview();minutes.TextChanged+=(_,_)=>Preview();reserve.TextChanged+=(_,_)=>Preview();date.SelectedDateChanged+=(_,_)=>Preview();time.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>Preview()));time.SelectionChanged+=(_,_)=>Preview();
@@ -358,9 +424,17 @@ internal sealed partial class DeskWindow
         focusBook.Active=new FocusSession{Title="架空採点",Mode="reverse",Deadline=DateTimeOffset.Now.AddMinutes(35),ReserveMinutes=5,Stages=new(){new(){Title="採点",TargetMinutes=20,OriginalMinutes=20,ElapsedSeconds=360},new(){Title="確認",TargetMinutes=10,OriginalMinutes=10}}};focusBook.DisplayMode=0;BuildFocusFloating();focusWindow.UpdateLayout();
         if(screenshot!=null){var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(focusWindow.ActualWidth),(int)Math.Ceiling(focusWindow.ActualHeight),96,96,PixelFormats.Pbgra32);bitmap.Render(focusWindow);var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));using var stream=File.Create(Path.Combine(Path.GetDirectoryName(screenshot)??"", "m13-floating.png"));encoder.Save(stream);}
         ShowFocusSetup(edit:true);if(focusEditor==null||!IsEnabled||!focusWindow.IsEnabled||focusRunning)throw new InvalidOperationException("nonmodal edit");
-        focusEditor.UpdateLayout();var input=Walk(focusEditor).OfType<TextBox>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="工程名 1");input.Text="修正後";var apply=Walk(focusEditor).OfType<Button>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="変更を適用");apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));if(focusBook.Active!.Stages[0].Title!="修正後"||focusBook.Active.Stages[0].ElapsedSeconds!=360||focusEditor!=null)throw new InvalidOperationException("edit preserves elapsed");
-        ShowFocusSetup(edit:true);focusEditor!.UpdateLayout();var down=Walk(focusEditor).OfType<Button>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="下へ"&&x.IsEnabled);down.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));var applyOrder=Walk(focusEditor).OfType<Button>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="変更を適用");applyOrder.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));if(focusBook.Active!.Stages[0].Title!="確認"||focusBook.Active.Stages[1].ElapsedSeconds!=360)throw new InvalidOperationException("reorder preserves actual");
-        ShowFocusSetup(edit:true);focusEditor!.UpdateLayout();Walk(focusEditor).OfType<TextBox>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="工程名 1").Text="取消対象";focusEditor.Close();if(focusBook.Active.Stages[0].Title!="確認")throw new InvalidOperationException("cancel draft isolation");
+        focusEditor.UpdateLayout();
+        Button ExpandFirst(Window editor)=>Walk(editor).OfType<Button>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="工程を展開 1");
+        TextBox FirstStageName(Window editor)=>Walk(editor).OfType<TextBox>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="工程名 1");
+        if(Walk(focusEditor).OfType<TextBox>().Any(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="工程名 1"&&x.IsVisible))throw new InvalidOperationException("stage list initially collapsed");
+        ExpandFirst(focusEditor).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));focusEditor.UpdateLayout();var input=FirstStageName(focusEditor);if(!input.IsVisible)throw new InvalidOperationException("stage expand");input.Text="修正後";
+        var secondToggle=Walk(focusEditor).OfType<Button>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="工程を展開 2");secondToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));focusEditor.UpdateLayout();if(input.IsVisible||!Walk(focusEditor).OfType<TextBox>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="工程名 2").IsVisible)throw new InvalidOperationException("stage accordion");
+        ExpandFirst(focusEditor).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));focusEditor.UpdateLayout();if(FirstStageName(focusEditor).Text!="修正後")throw new InvalidOperationException("stage collapse preserves draft");var apply=Walk(focusEditor).OfType<Button>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="変更を適用");apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));if(focusBook.Active!.Stages[0].Title!="修正後"||focusBook.Active.Stages[0].ElapsedSeconds!=360||focusEditor!=null)throw new InvalidOperationException("edit preserves elapsed");
+        ShowFocusSetup(edit:true);focusEditor!.UpdateLayout();ExpandFirst(focusEditor).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));focusEditor.UpdateLayout();var down=Walk(focusEditor).OfType<Button>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="下へ"&&x.IsEnabled&&x.IsVisible);down.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));var applyOrder=Walk(focusEditor).OfType<Button>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="変更を適用");applyOrder.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));if(focusBook.Active!.Stages[0].Title!="確認"||focusBook.Active.Stages[1].ElapsedSeconds!=360)throw new InvalidOperationException("reorder preserves actual");
+        ShowFocusSetup(edit:true);focusEditor!.UpdateLayout();
+        if(screenshot!=null){var bmp=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(focusEditor.ActualWidth),(int)Math.Ceiling(focusEditor.ActualHeight),96,96,PixelFormats.Pbgra32);bmp.Render(focusEditor);var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));using var output=File.Create(Path.Combine(Path.GetDirectoryName(screenshot)??"","m15-stage-blocks.png"));png.Save(output);}
+        ExpandFirst(focusEditor).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));focusEditor.UpdateLayout();FirstStageName(focusEditor).Text="取消対象";focusEditor.Close();if(focusBook.Active.Stages[0].Title!="確認")throw new InvalidOperationException("cancel draft isolation");
         focusBook.DisplayMode=2;BuildFocusFloating();focusWindow.UpdateLayout();if(focusWindow.Width>150||focusWindow.WindowStyle!=WindowStyle.None||!IsEnabled||microPopup==null||microPopup.IsOpen||focusPause!.Parent==null)throw new InvalidOperationException("micro window");
         double microHeight=focusWindow.ActualHeight;RevealMicroControls();focusWindow.UpdateLayout();if(!microPopup.IsOpen||Math.Abs(focusWindow.ActualHeight-microHeight)>1)throw new InvalidOperationException("micro hover stable layout");CloseMicroControls();if(microPopup.IsOpen)throw new InvalidOperationException("micro hide controls");
         if(screenshot!=null){var bmp=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(focusWindow.ActualWidth),(int)Math.Ceiling(focusWindow.ActualHeight),96,96,PixelFormats.Pbgra32);bmp.Render(focusWindow);var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));using var output=File.Create(Path.Combine(Path.GetDirectoryName(screenshot)??"","m14-micro.png"));png.Save(output);}

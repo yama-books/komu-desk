@@ -342,4 +342,16 @@ loaded.Archive(focusNow);FocusStore.Save(focusPath,loaded);Equal(FocusStore.Load
 var badFocus=new FocusSession{Title="架空",Mode="duration",Stages=new(){new(){Title="架空",TargetMinutes=0,OriginalMinutes=0}}};Reject(badFocus.Validate,"focus invalid duration");
 var pace=new FocusSession{Title="架空予測",Mode="reverse",Deadline=focusNow.AddHours(1),Stages=new(){new(){Title="一",TargetMinutes=10,OriginalMinutes=10,State="done",ElapsedSeconds=900},new(){Title="二",TargetMinutes=20,OriginalMinutes=20,ElapsedSeconds=300}}};
 Equal(pace.Forecast(focusNow).Finish,focusNow.AddMinutes(25),"focus pace forecast");Equal(pace.Forecast(focusNow).BasedOnActual,true,"focus actual based");var editPace=pace.Copy();editPace.Stages[1].Title="修正";Equal(pace.Stages[1].Title,"二","focus edit isolation");Equal(editPace.Stages[1].ElapsedSeconds,300d,"focus edit preserves time");Equal(editPace.Stages[1].CanRemove,false,"focus protect worked");editPace.Accrue(1000);Equal(editPace.Forecast(focusNow).NeedsEstimate,true,"focus forecast unknown overrun");
+var orderA=new FocusStage{Title="同名",ElapsedSeconds=120,TargetMinutes=10,OriginalMinutes=10,State="done"};
+var orderB=new FocusStage{Title="同名",ElapsedSeconds=60,TargetMinutes=20,OriginalMinutes=20};
+var orderC=new FocusStage{Title="三",TargetMinutes=5,OriginalMinutes=5,State="deferred"};
+var orderStages=new List<FocusStage>{orderA,orderB,orderC};
+Equal(FocusSession.MoveStage(orderStages,orderA,orderC,true),true,"stage drag down after");
+Equal(ReferenceEquals(orderStages[2],orderA),true,"stage drag preserves identity");
+Equal(orderStages[2].ElapsedSeconds,120d,"stage drag preserves elapsed");Equal(orderStages[2].State,"done","stage drag preserves state");
+Equal(FocusSession.MoveStage(orderStages,orderC,orderB,false),true,"stage drag up before");
+Equal(ReferenceEquals(orderStages[0],orderC),true,"stage drag up identity");
+Equal(FocusSession.MoveStage(orderStages,orderB,orderC,true),false,"stage drag adjacent noop");
+Equal(FocusSession.MoveStage(orderStages,new FocusStage(),orderA,false),false,"stage drag rejects foreign source");
+Equal(FocusSession.MoveStage(orderStages,orderA,orderA,false),false,"stage drag rejects self");
 Console.WriteLine($"TOTAL {passed} PASS");
