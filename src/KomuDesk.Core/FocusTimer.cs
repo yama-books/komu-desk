@@ -11,6 +11,8 @@ public sealed class FocusStage
     public int OriginalMinutes {get;set;}=15;
     public double ElapsedSeconds {get;set;}
     public string State {get;set;}="pending";
+    public FocusStage Copy()=>new(){Title=Title,TargetMinutes=TargetMinutes,OriginalMinutes=OriginalMinutes,ElapsedSeconds=ElapsedSeconds,State=State};
+    [JsonIgnore] public bool CanRemove=>State=="pending"&&ElapsedSeconds==0;
     public FocusStage Fresh()=>new(){Title=Title,TargetMinutes=TargetMinutes,OriginalMinutes=TargetMinutes};
 }
 public sealed class FocusSession
@@ -39,6 +41,24 @@ public sealed class FocusSession
                 throw new InvalidDataException("作業名・目標時間・記録を確認してください。");
         }
         if(Stages.Sum(s=>s.TargetMinutes)>10080||Stages.Sum(s=>s.OriginalMinutes)>10080)throw new InvalidDataException("計画は合計7日以内にしてください。");
+    }
+    public FocusSession Copy()=>new(){Title=Title,Mode=Mode,Created=Created,Deadline=Deadline,ReserveMinutes=ReserveMinutes,TaskId=TaskId,Archived=Archived,Stages=Stages.Select(s=>s.Copy()).ToList()};
+    public bool SelectStage(int index)
+    {
+        if(Mode!="reverse"||index<0||index>=Stages.Count||Stages[index].State=="done")return false;
+        var stage=Stages[index];stage.State="pending";Stages.RemoveAt(index);int first=Stages.FindIndex(s=>s.State!="done");Stages.Insert(first<0?Stages.Count:first,stage);return true;
+    }
+    public FocusForecast Forecast(DateTimeOffset now)
+    {
+        if(Mode=="deadline")return new(Deadline,false,false);
+        if(Mode=="elapsed")return new(null,false,false);
+        if(AllDone)return new(null,false,false);
+        var completed=Stages.Where(s=>s.State=="done"&&s.OriginalMinutes>0&&s.ElapsedSeconds>0).ToArray();
+        double ratio=completed.Length==0?1:completed.Sum(s=>s.ElapsedSeconds)/completed.Sum(s=>s.OriginalMinutes*60.0);
+        // No fractional progress is assumed from elapsed time alone. If any unfinished estimate is exhausted, ask for a new estimate.
+        if(Stages.Any(s=>s.State!="done"&&s.ElapsedSeconds>=s.TargetMinutes*60.0))return new(null,completed.Length>0,true);
+        double remaining=Stages.Where(s=>s.State!="done").Sum(s=>Math.Max(0,s.TargetMinutes*60.0-s.ElapsedSeconds)*(s.TargetMinutes!=s.OriginalMinutes?1:ratio));
+        return new(now.AddSeconds(remaining),completed.Length>0,false);
     }
     public void Accrue(double seconds)
     {
@@ -73,6 +93,7 @@ public sealed class FocusSession
         return seconds<0?"+"+value:value;
     }
 }
+public sealed record FocusForecast(DateTimeOffset? Finish,bool BasedOnActual,bool NeedsEstimate);
 public sealed class FocusTemplate
 {
     public string Name {get;set;}="";
@@ -90,10 +111,12 @@ public sealed class FocusBook
     public double? Top {get;set;}
     public bool Pinned {get;set;}=true;
     public bool Compact {get;set;}
+    public int? DisplayMode {get;set;}
+    [JsonIgnore] public int EffectiveDisplayMode=>DisplayMode??(Compact?1:0);
     public bool CountUp {get;set;}
     public void Validate()
     {
-        if(Schema!=1||Templates==null||History==null||Templates.Count>50||History.Count>100||Left is double x&&!double.IsFinite(x)||Top is double y&&!double.IsFinite(y))throw new InvalidDataException("タイマー保存形式が不正です。");
+        if(DisplayMode is <0 or >2||Schema!=1||Templates==null||History==null||Templates.Count>50||History.Count>100||Left is double x&&!double.IsFinite(x)||Top is double y&&!double.IsFinite(y))throw new InvalidDataException("タイマー保存形式が不正です。");
         Active?.Validate();if(Active?.Archived!=null)throw new InvalidDataException("実行中記録が不正です。");
         foreach(var t in Templates)t.Validate();
         foreach(var s in History){s.Validate();if(s.Archived==null)throw new InvalidDataException("作業記録が不正です。");}
