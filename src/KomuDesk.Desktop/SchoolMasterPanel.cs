@@ -13,10 +13,10 @@ internal sealed partial class DeskWindow
         void Section(string title,string status,params (string Icon,string Label,Action Open)[] items){var body=new StackPanel();body.Children.Add(Text(status,12,false,Muted));var bar=new WrapPanel();foreach(var item in items)bar.Children.Add(Tool(item.Icon,item.Label,()=>modal(item.Open)));body.Children.Add(bar);p.Children.Add(new Expander{Header=title,Content=body,IsExpanded=true,Margin=new Thickness(2,5,2,5)});}
         Section("年度・学期","年度 "+data.YearFrom+" ～ "+data.YearTo,("calendar","年度を設定",Year));
         Section("学年・組",data.Grades.Count+"学年 · "+data.Classes.Count+"組 · 番号未設定 "+(data.Grades.Count(g=>g.Number==null)+data.Classes.Count(c=>c.Number==null))+"件",("classes","学年・組をまとめて設定",SchoolMasterSettings));
-        Section("担当授業",data.Groups.Count+"件登録",("classes","担当授業を登録",RegisterGroups),("notebook","科目を登録",Subjects));
-        Section("時間割・時程",data.Timetables.Count+"版",("timetable","週間時間割",PaintWeekly),("bell","特別時程",SpecialProfiles),("spreadsheet","Excel時間割",ImportWeeklyFile));
-        Section("学期・考査",data.Academic==null?"未設定・従来の時間割を維持":"設定済み · 考査判断未設定 "+AcademicSchedule.MissingDecisions(data).Length+"件",("calendar","学期・考査の一括設定",AcademicSettings),("calendar","日別変更",()=>EditDay(agendaDate)));
-        Section("生徒名列（任意）","Excel/CSV/TSVから解析・採否確認・暗号化保存。",("spreadsheet","汎用名列取り込み",GenericRosterPreview),("classes","登録済み名列",RosterSettings),("classes","従来の名列貼り付け",()=>RosterSettings(true)));
+        Section("担当授業",data.Groups.Count+"件登録",("classes","担当授業を登録",RegisterGroups),("notebook","科目を登録",Subjects),("classes","担当授業詳細",Groups),("classes","クラス登録ウィザード",ClassSetupWizard));
+        Section("時間割・時程",data.Timetables.Count+"版",("timetable","週間時間割",PaintWeekly),("bell","特別時程",SpecialProfiles),("spreadsheet","Excel時間割",ImportWeeklyFile),("bell","通常時程",Bells),("bell","標準時程を適用",ApplyStandardSchedule),("timetable","時間割の版",Versions));
+        Section("学期・考査",data.Academic==null?"未設定・従来の時間割を維持":"設定済み · 考査判断未設定 "+AcademicSchedule.MissingDecisions(data).Length+"件",("calendar","学期・考査の一括設定",AcademicSettings),("calendar","日別変更",()=>EditDay(agendaDate)),("calendar","予定連動ルール",RuleSettings),("calendar","変更候補",ScheduleReview));
+        Section("生徒名列（任意）","登録・取り込みは「生徒・出欠」の生徒名列に集約しました。",("classes","生徒名列へ",()=>OpenManagement("roster")));
         return PageScroll(p);
     }
     private void SchoolMasterSettings()=>SchoolMasterSettings(null);

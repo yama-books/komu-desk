@@ -83,3 +83,7 @@ SQLiteを候補。年度、学期/考査期間、学年、クラス、科目、�
 
 ## S0 共通学年・組マスタ
 [UI_S0_COMMON_MASTER.md](UI_S0_COMMON_MASTER.md) を参照。共通テンプレート・個別学年・番号/名称/別名の分離、ID保持、schema4、基本設定の入口。M19学期・M22汎用名列・M20書込は別工程。
+
+
+## UI仕上げ工程
+[UI_FINISH_PLAN.md](UI_FINISH_PLAN.md) を参照。R1 画面入口の整理は既存機能・保存形式・通信境界を変更せず進める。
