@@ -4,9 +4,9 @@ using System.Text;
 namespace KomuDesk.Core;
 
 // Personal data stays in these ephemeral objects. No SchoolData persistence or network access.
-public sealed record RosterCell(int Row,int Column,string Value,bool Formula=false,bool Invalid=false,string? RawValue=null);
-public sealed record RosterSheet(string Name,RosterCell[] Cells,bool Hidden=false,int[]? HiddenRows=null,int[]? HiddenColumns=null,string[]? Merges=null);
-public sealed record RosterRegion(int Header,int FirstRow,int LastRow,int FirstColumn,int LastColumn,Dictionary<string,int> Roles);
+public sealed record RosterCell(int Row,int Column,string Value,bool Formula=false,bool Invalid=false,string? RawValue=null,int? OriginalRow=null,int? OriginalColumn=null);
+public sealed record RosterSheet(string Name,RosterCell[] Cells,bool Hidden=false,int[]? HiddenRows=null,int[]? HiddenColumns=null,string[]? Merges=null,bool Transposed=false);
+public sealed record RosterRegion(int Header,int FirstRow,int LastRow,int FirstColumn,int LastColumn,Dictionary<string,int> Roles,string? GradeId=null,string? ClassId=null);
 public sealed record RosterRowCandidate(string Sheet,int Row,int FirstColumn,int LastColumn,string GradeId,string ClassId,int? Number,string Name,string Reading,string StudentCode,string Status,string Reason,RosterCell[] Raw,string SurnameKana="",string GivenKana="",Dictionary<string,string>? Extra=null);
 public sealed record RosterAnalysis(RosterRegion[] Regions,RosterRowCandidate[] Rows);
 
@@ -25,6 +25,12 @@ public static class GenericRoster
         ["フリガナ"]="reading",["ふりがな"]="reading",["読み"]="reading",["カナ"]="reading",["よみがな"]="reading",
         ["姓カナ"]="surname-kana",["名カナ"]="given-kana",["学籍番号"]="student-code",["生徒id"]="student-code",["学籍id"]="student-code"
     };
+    public static RosterSheet Transpose(RosterSheet sheet)
+    {
+        ValidateCells(sheet);Need(sheet.Cells.All(c=>c.Row<=MaxCols)&&(sheet.HiddenRows??Array.Empty<int>()).All(n=>n<=MaxCols),"転置後の列数が上限を超えます。");
+        var cells=sheet.Cells.Select(c=>c with{Row=c.Column,Column=c.Row,OriginalRow=sheet.Transposed?null:c.Row,OriginalColumn=sheet.Transposed?null:c.Column}).ToArray();
+        return sheet with{Cells=cells,HiddenRows=sheet.HiddenColumns,HiddenColumns=sheet.HiddenRows,Transposed=!sheet.Transposed};
+    }
     public static int ColumnNumber(string letters)
     {
         int n=0;foreach(char c in letters){Need(c is >= 'A' and <= 'Z',"列番号が不正です。");n=checked(n*26+c-'A'+1);}Need(n is >=1 and <=MaxCols,"列番号が範囲外です。");return n;
@@ -131,6 +137,9 @@ public static class GenericRoster
             Need(region.Roles.Values.Distinct().Count()==region.Roles.Count&&region.Roles.Values.All(c=>c>=region.FirstColumn&&c<=region.LastColumn),"列の対応が重複または領域外です。");
             Need(region.Roles.Keys.All(k=>Roles.Contains(k)||k.StartsWith("extra:",StringComparison.Ordinal)&&k.Length is >6 and <=106),"列役割を確認してください。");
             Need(HasName(region.Roles)&&region.Roles.ContainsKey("number"),"氏名・出席番号列を指定してください。");
+            var fallbackGrade=region.GradeId??defaultGrade;var fallbackClass=region.ClassId??(region.GradeId==null?defaultClass:null);
+            Need(region.GradeId==null||school.Grades.Any(g=>g.Id==region.GradeId),"領域の学年を確認してください。");
+            Need(region.ClassId==null||school.Classes.Any(c=>c.Id==region.ClassId&&c.GradeId==fallbackGrade),"領域の組を確認してください。");
             foreach(var pair in rows.Where(x=>x.Key>=region.Header&&x.Key<=region.LastRow).OrderBy(x=>x.Key))
             {
                 if(pair.Key!=region.Header&&pair.Key<region.FirstRow)continue;
@@ -152,12 +161,12 @@ public static class GenericRoster
                 else
                 {
                     var g=SchoolMaster.ResolveGrade(school,V("grade-number"),V("grade-name"));
-                    grade=g.Status=="未指定"&&defaultGrade!=null?defaultGrade:g.Id??"";
+                    grade=g.Status=="未指定"&&fallbackGrade!=null?fallbackGrade:g.Id??"";
                     if(!school.Grades.Any(x=>x.Id==grade)){status="review";reason="学年："+g.Status;}
                     else
                     {
                         var c=SchoolMaster.ResolveClass(school,grade,V("class-number"),V("class-name"));
-                        cls=c.Status=="未指定"&&defaultClass!=null?defaultClass:c.Id??"";
+                        cls=c.Status=="未指定"&&fallbackClass!=null?fallbackClass:c.Id??"";
                         if(!school.Classes.Any(x=>x.Id==cls&&x.GradeId==grade)){status="review";reason="組："+c.Status;}
                     }
                 }
