@@ -1,0 +1,77 @@
+name: Publish approved v0.1.30 evaluation preview
+on:
+  push:
+    branches: [release/app034-v030-preview]
+    paths: ['.github/workflows/publish-v030-preview.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: app034-v030-preview-release
+  cancel-in-progress: false
+jobs:
+  publish-exact-verified-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check original CI and source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/47932119893 --jq '.head_sha + " " + .conclusion')" = '86d215d7b1dcf6a9b29e3f9b98ab3bd94bc061f8 success'
+          gh api repos/$GH_REPO/actions/runs/47932119893/jobs --jq '.jobs | length == 5 and all(.[]; .conclusion == "success")' | grep -Fx true
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47932119893
+          name: komu-desk-v0.1.30-update-candidate
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47932119893
+          name: komu-desk-v0.1.30-installer
+          path: dist
+      - name: Verify exact assets, prepare draft, verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v0.1.30-preview
+          target=86d215d7b1dcf6a9b29e3f9b98ab3bd94bc061f8
+          ziphash=771598e5dd16c736408ec38ae7d280515f4f195d0dbf81f3c43191ad229d6713
+          setuphash=ba56709fe24df073896a954c891cefce0af6b88de78a2922f8a3e1bfe3c898dc
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          sha256sum -c SETUP-SHA256.txt
+          printf '%s  %s\n' "$ziphash" komu-desk-windows-x64-preview.zip | sha256sum -c -
+          printf '%s  %s\n' "$setuphash" KOMU-DESK-Setup.exe | sha256sum -c -
+          test "$(stat -c %s komu-desk-windows-x64-preview.zip)" = 77204780
+          if gh api --paginate repos/$GH_REPO/releases --jq '.[].tag_name' | grep -Fx "$tag"; then
+            echo "Release already exists; refusing overwrite."
+            exit 1
+          fi
+          if gh api repos/$GH_REPO/git/ref/tags/$tag >/dev/null 2>&1; then
+            echo "Tag already exists; refusing overwrite."
+            exit 1
+          fi
+          cat >/tmp/notes.md <<'EOF'
+          未署名の評価版。2026-12-08、単一の既存更新経路での試用配布を所有者が要望。
+          - Excel風シートプレビュー、範囲選択、補助シート非表示、列対応、XLSMキャッシュ読込。
+          - 日本語オフラインインストーラー・更新用ZIPを同梱。
+          - CI 5ジョブ成功、Core各429件、架空データ・通信遮断下の取り込み/保存・インストール検査合格。
+          - 校務端末での実機通信監査、実際の学校様式、実バージョン間の更新は未検収。架空データでの試用に限る。生徒の実データを投入しないこと。Google編集は無効。
+          - 既存のデータ/旧版を保持。旧版へのデータ互換は未保証。電子署名なし。
+          Source: 86d215d7b1dcf6a9b29e3f9b98ab3bd94bc061f8
+          CI: https://github.com/yama-books/komu-desk/actions/runs/47932119893
+          EOF
+          gh release create "$tag" komu-desk-windows-x64-preview.zip SHA256SUMS.txt KOMU-DESK-Setup.exe SETUP-SHA256.txt --target "$target" --draft --prerelease --title "KOMU DESK v0.1.30-preview" --notes-file /tmp/notes.md
+          id="$(gh api repos/$GH_REPO/releases --jq '.[] | select(.tag_name=="v0.1.30-preview" and .draft) | .id')"
+          test -n "$id"
+          gh api repos/$GH_REPO/releases/$id > /tmp/draft.json
+          jq -e --arg target "$target" --arg zip "sha256:$ziphash" --arg setup "sha256:$setuphash" '.draft and .prerelease and .target_commitish==$target and (.assets|length)==4 and any(.assets[]; .name=="komu-desk-windows-x64-preview.zip" and .size==77204780 and .digest==$zip) and any(.assets[]; .name=="KOMU-DESK-Setup.exe" and .digest==$setup) and any(.assets[]; .name=="SHA256SUMS.txt") and any(.assets[]; .name=="SETUP-SHA256.txt")' /tmp/draft.json
+          gh release edit "$tag" --draft=false --prerelease=true
+          gh api repos/$GH_REPO/releases/tags/$tag --jq '{tag:.tag_name,draft:.draft,prerelease:.prerelease,target:.target_commitish,url:.html_url,assets:[.assets[]|{name,size,digest}]}'
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$tag --jq .object.sha)" = "$target"
