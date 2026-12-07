@@ -7,6 +7,8 @@ using KomuDesk.Core;
 
 namespace KomuDesk.Desktop;
 internal sealed record UpdateOffer(string Tag,Version Version,long Size,string Digest);
+internal enum UpdateStep { Checksum=1, Download=2, Received=3, Verify=4, Extract=5, Probe=6, Place=7, Finish=8 }
+internal readonly record struct UpdateStageProgress(UpdateStep Step,long Bytes=0);
 internal sealed class UpdateClient : IDisposable
 {
     private const string Base="https://github.com/yama-books/komu-desk/releases/download/";
@@ -39,7 +41,7 @@ internal sealed class UpdateClient : IDisposable
             return new(tag,version,size,digest);
         }
     }
-    private async Task Download(string tag,string name,string path,long max,CancellationToken ct,IProgress<long>? progress=null)
+    private async Task Download(string tag,string name,string path,long max,CancellationToken ct,Action<long>? progress=null)
     {
         if(UpdatePackage.ParseTag(tag)==null||name!=UpdatePackage.AssetName&&name!="SHA256SUMS.txt")throw new InvalidOperationException();
         var uri=new Uri(Base+tag+"/"+name);
@@ -55,35 +57,35 @@ internal sealed class UpdateClient : IDisposable
             await using var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
             byte[] buffer=new byte[65536];long total=0,lastReported=0;int n;
             while((n=await input.ReadAsync(buffer,ct))!=0)
-            {total+=n;if(total>max)throw new InvalidDataException("更新サイズの上限を超えています。");await output.WriteAsync(buffer.AsMemory(0,n),ct);if(total-lastReported>=Math.Max(65536,max/100)||total==max){progress?.Report(total);lastReported=total;}if(total==max&&response.Content.Headers.ContentLength==max)break;}
+            {total+=n;if(total>max)throw new InvalidDataException("更新サイズの上限を超えています。");await output.WriteAsync(buffer.AsMemory(0,n),ct);if(total-lastReported>=Math.Max(65536,max/100)||total==max){progress?.Invoke(total);lastReported=total;}if(total==max&&response.Content.Headers.ContentLength==max)break;}
             return;
         }
         throw new InvalidDataException("更新先の転送回数が多すぎます。");
     }
-    public async Task<string> Stage(UpdateOffer offer,CancellationToken ct,IProgress<long> progress,IProgress<string>? phase=null)
+    public async Task<string> Stage(UpdateOffer offer,CancellationToken ct,IProgress<UpdateStageProgress> progress)
     {
         var root=UpdateInstall.Root;Directory.CreateDirectory(root);
         var work=Path.Combine(root,"download-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(work);
         try
         {
             var sha=Path.Combine(work,"SHA256SUMS.txt");var zip=Path.Combine(work,"package.zip");
-            phase?.Report("チェックサム取得中");
+            progress.Report(new(UpdateStep.Checksum));
             await Download(offer.Tag,"SHA256SUMS.txt",sha,4096,ct);
             var expected=UpdatePackage.ParseChecksum(await File.ReadAllTextAsync(sha,ct));
             if(!offer.Digest.Equals("sha256:"+expected,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("GitHubのハッシュと配布チェックサムが一致しません。");
-            phase?.Report("ダウンロード中");
-            await Download(offer.Tag,UpdatePackage.AssetName,zip,offer.Size,ct,progress);
+            progress.Report(new(UpdateStep.Download));
+            await Download(offer.Tag,UpdatePackage.AssetName,zip,offer.Size,ct,n=>progress.Report(new(n>=offer.Size?UpdateStep.Received:UpdateStep.Download,n)));
             if(new FileInfo(zip).Length!=offer.Size)throw new InvalidDataException("更新ファイルのサイズが一致しません。");
-            phase?.Report("ファイルの整合性を確認中");
+            progress.Report(new(UpdateStep.Verify));
             await Task.Run(()=>UpdatePackage.Verify(zip,expected),ct);
-            phase?.Report("新版を展開中");
+            progress.Report(new(UpdateStep.Extract));
             await Task.Run(()=>UpdatePackage.Extract(zip,Path.Combine(work,"app"),ct),ct);
             var exe=Path.Combine(work,"app","KOMU-DESK.exe");
             var info=System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(work,"app","KOMU-DESK.dll")).Version;
             if(info==null||info.Major!=offer.Version.Major||info.Minor!=offer.Version.Minor||info.Build!=offer.Version.Build)throw new InvalidDataException("実行ファイルの版が一致しません。");
             ct.ThrowIfCancellationRequested();
             // A verified package must also start its isolated fictional smoke mode before switching.
-            phase?.Report("新版の試験起動中（最大30秒）");
+            progress.Report(new(UpdateStep.Probe));
             using(var probe=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(exe)!,ArgumentList={"--smoke"}})??throw new InvalidOperationException("更新版を試験起動できません。"))
             {
                 using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(30));
@@ -93,9 +95,10 @@ internal sealed class UpdateClient : IDisposable
             }
             ct.ThrowIfCancellationRequested();
             string dir=Path.Combine(root,offer.Tag+"-"+Guid.NewGuid().ToString("N"));
-            phase?.Report("更新ファイルを配置中");
+            progress.Report(new(UpdateStep.Place));
             await Task.Run(()=>UpdateRetention.RecordPackage(Path.Combine(work,"app")),ct);
             await Task.Run(()=>Directory.Move(Path.Combine(work,"app"),dir),ct);
+            progress.Report(new(UpdateStep.Finish));
             return dir;
         }
         finally{await Task.Run(()=>{try{Directory.Delete(work,true);}catch(IOException){}catch(UnauthorizedAccessException){}}).ConfigureAwait(false);}
