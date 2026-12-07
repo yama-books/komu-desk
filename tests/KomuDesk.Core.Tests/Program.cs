@@ -382,4 +382,5 @@ passed+=AcademicCases.Run();
 passed+=AcademicScheduleCases.Run();
 passed+=GenericRosterCases.Run();
 passed+=RosterCommitCases.Run();
+passed+=PrivacyCases.Run();
 Console.WriteLine($"TOTAL {passed} PASS");

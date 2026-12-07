@@ -16,12 +16,13 @@ internal sealed partial class DeskWindow
         Section("担当授業",data.Groups.Count+"件登録",("classes","担当授業を登録",RegisterGroups),("notebook","科目を登録",Subjects));
         Section("時間割・時程",data.Timetables.Count+"版",("timetable","週間時間割",PaintWeekly),("bell","特別時程",SpecialProfiles),("spreadsheet","Excel時間割",ImportWeeklyFile));
         Section("学期・考査",data.Academic==null?"未設定・従来の時間割を維持":"設定済み · 考査判断未設定 "+AcademicSchedule.MissingDecisions(data).Length+"件",("calendar","学期・考査の一括設定",AcademicSettings),("calendar","日別変更",()=>EditDay(agendaDate)));
-        Section("生徒名列（任意）","Excel/CSV/TSVから解析・採否確認・暗号化保存。",("spreadsheet","汎用名列取り込み",GenericRosterPreview),("classes","従来の名列貼り付け",()=>RosterSettings(true)));
+        Section("生徒名列（任意）","Excel/CSV/TSVから解析・採否確認・暗号化保存。",("spreadsheet","汎用名列取り込み",GenericRosterPreview),("classes","登録済み名列",RosterSettings),("classes","従来の名列貼り付け",()=>RosterSettings(true)));
         return PageScroll(p);
     }
-    private void SchoolMasterSettings()
+    private void SchoolMasterSettings()=>SchoolMasterSettings(null);
+    private void SchoolMasterSettings(Window? owner)
     {
-        var w=Dialog("学年・組の共通設定",1000,800);var source=data;string generation=System.Text.Json.JsonSerializer.Serialize(source);
+        var w=Dialog("学年・組の共通設定",1000,800);if(owner!=null)w.Owner=owner;var source=data;string generation=System.Text.Json.JsonSerializer.Serialize(source);
         w.Content=BuildSchoolMasterEditor(source,plan=>{
             // Recheck the generation, not a silent overwrite of another editor's data.
             if(System.Text.Json.JsonSerializer.Serialize(data)!=generation){MessageBox.Show(w,"編集中に校務データが変更されました。既存変更を保護するため保存を中止しました。画面を開き直してください。");return false;}

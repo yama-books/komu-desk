@@ -45,7 +45,8 @@ internal sealed partial class DeskWindow
                 var pupil=existing.Single(s=>s.Id==selected.Id);var editor=Dialog("名列の修正",470,600);var form=new StackPanel{Margin=new Thickness(12)};
                 var number=new TextBox{Text=pupil.Number.ToString()};var name=new TextBox{Text=pupil.Name};var surname=new TextBox{Text=pupil.SurnameKana};var given=new TextBox{Text=pupil.GivenKana};
                 var end=new DatePicker{SelectedDate=pupil.EnrolledTo==null?null:SchoolData.ParseDate(pupil.EnrolledTo)};
-                var reading=new TextBox{Text=pupil.FullReading??""};Field(form,"読み（分割なし・任意）",reading);if(pupil.Extra is {Count:>0} extra){var fields=new StackPanel();foreach(var x in extra)fields.Children.Add(Text(x.Key+"："+x.Value,12));form.Children.Add(new Expander{Header="取り込み済み備考",Content=fields});}
+                var reading=new TextBox{Text=pupil.FullReading??""};Field(form,"読み（分割なし・任意）",reading);var sourceCode=new TextBox{Text=pupil.SourceCode};Field(form,"元コード・学籍番号（任意）",sourceCode);
+                var extraEditors=new Dictionary<string,TextBox>();if(pupil.Extra is {Count:>0} extra){var fields=new StackPanel();foreach(var x in extra){var input=new TextBox{Text=x.Value,AcceptsReturn=true,MinHeight=28};extraEditors[x.Key]=input;Field(fields,x.Key,input);}form.Children.Add(new Expander{Header="取り込み済み備考",Content=fields});}
                 Field(form,"出席番号",number);Field(form,"氏名",name);Field(form,"姓カナ",surname);Field(form,"名カナ",given);Field(form,"在籍終了日（最終在籍日、空欄＝在籍中）",end);
                 if(pupil.IdentityHistory is {Length:>0} history)form.Children.Add(new Expander{Header="氏名・出席番号の変更履歴",Content=Text(string.Join("\n",history.Reverse().Select(h=>h.ChangedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+"  "+h.Number+"番 "+h.Name)),12,false,Muted)});
                 form.Children.Add(Btn("保存",()=>{
@@ -55,7 +56,7 @@ internal sealed partial class DeskWindow
                         var until=end.SelectedDate is DateTime z?SchoolData.Iso(z):null;
                         if(until!=null&&string.CompareOrdinal(until,data.YearTo)>0)throw new InvalidDataException();
                         if(until!=null&&ReadAttendance().Any(s=>string.CompareOrdinal(s.Key.Date,until)>0&&Attendance.ReferencesStudent(new[]{s},pupil.Id)))throw new InvalidDataException();
-                        var updated=RosterImport.ReviseIdentity(pupil,n,name.Text.Trim(),surname.Text.Trim(),given.Text.Trim(),DateTimeOffset.Now) with{EnrolledTo=until,FullReading=reading.Text.Trim()==""?null:reading.Text.Trim()};
+                        var updated=RosterImport.ReviseIdentity(pupil,n,name.Text.Trim(),surname.Text.Trim(),given.Text.Trim(),DateTimeOffset.Now) with{EnrolledTo=until,FullReading=reading.Text.Trim()==""?null:reading.Text.Trim(),SourceCode=sourceCode.Text,Extra=extraEditors.Count==0?null:extraEditors.ToDictionary(x=>x.Key,x=>x.Value.Text)};
                         var next=existing.Select(s=>s.Id==pupil.Id?updated:s).ToList();SaveRoster(next);existing=next;Refresh();editor.Close();
                     }
                     catch{MessageBox.Show(editor,"名列・在籍期間または既存出欠記録と競合しています。元データは変更していません。");}

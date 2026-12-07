@@ -12,9 +12,9 @@ public static class LessonReports
     {
         _=LessonEngine.Count(data,from,to,now);
         var counts=new Dictionary<string,int>();
-        var rows=new List<ReportLine>();
+        var rows=new List<ReportLine>();var preview=AcademicSchedule.Derive(data);
         for(var date=from.Date;date<=to.Date;date=date.AddDays(1))
-        foreach(var l in LessonEngine.Day(data,date,now).Lessons)
+        foreach(var l in LessonEngine.Day(data,date,now,preview).Lessons)
         {
             if(groupId!=null&&l.GroupId!=groupId)continue;
             int? n=null;

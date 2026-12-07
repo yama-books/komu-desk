@@ -15,6 +15,16 @@ public static class RosterCommit
             ?Same(old,r)?r with{Reason="登録済み・変更なし"}:r with{Status="review",Reason="登録済み名列と差異あり"}
             :r).ToArray();
     }
+    public static void GuardMaster(SchoolData old,SchoolData next,IReadOnlyList<RosterStudent> roster)
+    {
+        if(old.YearFrom!=next.YearFrom)return;
+        var current=roster.Where(r=>r.Year==old.YearFrom).Select(r=>r.ClassId).Distinct().ToArray();
+        foreach(var id in current)
+        {
+            var before=old.Classes.SingleOrDefault(c=>c.Id==id);var after=next.Classes.SingleOrDefault(c=>c.Id==id);
+            Need(before!=null&&after!=null&&before.GradeId==after.GradeId,"登録済み名列が参照する組の削除・学年変更はできません。");
+        }
+    }
     // No network, file IO, or master mutation. Only accepted rows enter the private vault.
     public static RosterCommitPlan Prepare(SchoolData school,IReadOnlyList<RosterStudent> existing,IReadOnlyList<RosterSelection> selections,string enrolledFrom)
     {
