@@ -9,8 +9,9 @@ internal sealed partial class DeskWindow
 {
     private FrameworkElement? calendarDraft;
     private Func<bool>? calendarDraftDirty;
+    private Action? calendarContextChanged;
     private string reportView="ledger";
-    private void ClearCalendarDraft(){calendarDraft=null;calendarDraftDirty=null;}
+    private void ClearCalendarDraft(){calendarDraft=null;calendarDraftDirty=null;calendarContextChanged=null;}
     private bool ConfirmCalendarDraftClose()
     {
         if(calendarDraftDirty?.Invoke()!=true)return true;
@@ -32,8 +33,9 @@ internal sealed partial class DeskWindow
     {
         var p=new StackPanel{Margin=new Thickness(0,5,0,5)};var rows=new StackPanel();
         void Update(){rows.Children.Clear();if(noDue?.IsChecked==true||date.SelectedDate is not DateTime d){rows.Children.Add(Text("日付を選ぶと、その日の予定を表示します。",12,false,Muted));return;}
-            rows.Children.Add(Text(DayText(d)+" の予定",13,true));var list=Rows(d,false).Where(x=>x.State!="done").ToArray();if(list.Length==0)rows.Children.Add(Text("予定はありません。",12,false,Muted));foreach(var row in list){var tone=ToneFor(row);var line=Text(row.Time+"  "+row.Title,12,false,Ink);line.ToolTip=StateText(row);rows.Children.Add(ToneCard(line,tone));}}
-        date.SelectedDateChanged+=(_,_)=>Update();if(noDue!=null){noDue.Checked+=(_,_)=>Update();noDue.Unchecked+=(_,_)=>Update();}
+            void ListDay(DateTime day,string label){rows.Children.Add(Text(label+" · "+DayText(day),13,true));var list=Rows(day,false).Where(x=>x.State!="done").ToArray();if(list.Length==0)rows.Children.Add(Text("予定はありません。",12,false,Muted));foreach(var row in list){var tone=ToneFor(row);var line=Text(row.Time+"  "+row.Title,12,false,Ink);line.ToolTip=StateText(row);rows.Children.Add(ToneCard(line,tone));}}
+            ListDay(agendaDate,"閲覧中");if(agendaDate.Date!=d.Date)ListDay(d,"登録日");}
+        calendarContextChanged=Update;date.SelectedDateChanged+=(_,_)=>Update();if(noDue!=null){noDue.Checked+=(_,_)=>Update();noDue.Unchecked+=(_,_)=>Update();}
         Add(p,Tool("calendar","閲覧中の日付を使う",()=>{if(noDue!=null)noDue.IsChecked=false;date.SelectedDate=agendaDate;}),rows);Update();return p;
     }
     private void UpdateGoogleBadge()
@@ -62,7 +64,7 @@ internal sealed partial class DeskWindow
             </Track>
           </Grid>
         </ControlTemplate>
-        """)));scroll.Resources[typeof(ScrollBar)]=style;return scroll;
+        """)));scroll.Resources[typeof(ScrollBar)]=style;scroll.Loaded+=(_,_)=>{scroll.ApplyTemplate();if(scroll.Template.FindName("PART_VerticalScrollBar",scroll) is ScrollBar bar){bar.Width=9;bar.MinWidth=9;bar.Style=style;}};return scroll;
     }
     private FrameworkElement BuildReportsHub(Window owner)
     {
@@ -78,7 +80,7 @@ internal sealed partial class DeskWindow
         void Click(string name){Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();}
         var oldDay=day;var empty=Enumerable.Range(0,365).Select(i=>DateTime.Today.AddDays(i)).First(d=>LessonEngine.Day(data,d,DateTime.Now).Lessons.Count==0);
         day=empty;RenderWidget();UpdateLayout();Find<Button>("空の時間割を展開");Click("空の時間割を展開");Find<Button>("時間割を折りたたむ");Click("時間割を折りたたむ");
-        var scroll=Find<ScrollViewer>("デスクトップのスクロール");if(!SystemParameters.HighContrast&&scroll.Resources[typeof(ScrollBar)] is not Style)throw new InvalidOperationException("slim scrollbar");
+        var scroll=Find<ScrollViewer>("デスクトップのスクロール");if(!SystemParameters.HighContrast){scroll.ApplyTemplate();if(scroll.Resources[typeof(ScrollBar)] is not System.Windows.Style||scroll.Template.FindName("PART_VerticalScrollBar",scroll) is not ScrollBar sb||sb.Width!=9)throw new InvalidOperationException("slim scrollbar");}
         day=oldDay;RenderWidget();Width=1360;Height=900;agendaDate=DateTime.Today;agendaMode="月";Content=BuildManagementContent("calendar");UpdateLayout();
         if(Walk(this).OfType<Button>().Count(b=>b.MinHeight>=138&&b.Content is StackPanel)<42)throw new InvalidOperationException("large month");
         Click("新しい予定");Find<TextBox>("予定名").Text="架空の並行入力";var draft=calendarDraft;Click("次へ");if(!ReferenceEquals(draft,calendarDraft)||Find<TextBox>("予定名").Text!="架空の並行入力")throw new InvalidOperationException("draft lost while navigating");Click("閲覧中の日付を使う");Click("保存");if(calendarDraft!=null||!data.Events.Any(e=>e.Title=="架空の並行入力"&&e.Date==SchoolData.Iso(agendaDate)))throw new InvalidOperationException("inline event save");

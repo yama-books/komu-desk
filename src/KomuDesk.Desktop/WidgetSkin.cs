@@ -177,7 +177,6 @@ internal sealed partial class DeskWindow
         body.Children.Add(WidgetWeekStrip());
         body.Children.Add(Heading("予定 · "+day.ToString("M/d"),WidgetButton(GlyphText("calendar","一覧",14),"カレンダーを開く",OpenAgenda),WidgetButton(Glyph("add",16),"予定追加",()=>EditAgendaEvent(day)),WidgetButton(Glyph("sync",16),"Googleカレンダー設定",GoogleSettings)));
         var events=Rows(day,false).Where(r=>r.Source is "local" or "google").ToArray();
-        var snapshot=googleState?.Snapshot;
         foreach(var e in events)body.Children.Add(AgendaLine(e,action=>{action();if(!closing&&PendingUpdate==null)refreshManagement?.Invoke();}));
         if(events.Length==0)body.Children.Add(Small("予定なし"));
         if(googleState!=null&&(googleStatus.Contains("失敗")||googleStatus.Contains("再認証")))body.Children.Add(Small(googleStatus));

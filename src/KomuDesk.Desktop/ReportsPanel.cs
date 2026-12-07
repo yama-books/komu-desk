@@ -17,14 +17,14 @@ internal sealed partial class DeskWindow
     {
         var p=new DockPanel{Margin=new Thickness(8)};
         var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);
-        var bar=new WrapPanel();var start=new DatePicker{SelectedDate=SchoolData.ParseDate(data.YearFrom)};var end=new DatePicker{SelectedDate=SchoolData.ParseDate(data.YearTo)};
+        var bar=new WrapPanel();var start=new DatePicker{SelectedDate=countFrom??SchoolData.ParseDate(data.YearFrom)};var end=new DatePicker{SelectedDate=countTo??SchoolData.ParseDate(data.YearTo)};
         var groups=new ComboBox{ItemsSource=new[]{new Choice("","すべて")}.Concat(GroupChoices()).ToArray(),SelectedValuePath="Id",DisplayMemberPath="Label",SelectedIndex=0,MinWidth=160};
         var grid=Table();grid.IsReadOnly=true;
         var summary=Text("",13,true);Button? exportButton=null,printButton=null;
         foreach(var (label,key) in new[]{("日付","Date"),("時限","Period"),("授業","Group"),("種別","Kind"),("状態","State"),("回次","Number"),("メモ・理由","Note")})grid.Columns.Add(Col(label,key));
         string? Group()=>groups.SelectedValue is string id&&id!=""?id:null;
         (DateTime,DateTime) Range()=>(start.SelectedDate??throw new InvalidOperationException("開始日を選択してください。"),end.SelectedDate??throw new InvalidOperationException("終了日を選択してください。"));
-        void Refresh(){try{var(a,b)=Range();var rows=LessonReports.Lines(data,a,b,DateTime.Now,Group());grid.ItemsSource=rows;summary.Text=rows.Count==0?"該当する授業がありません。":$"{rows.Count}件 · 確定 {rows.Count(r=>r.State=="確定")} / 推定 {rows.Count(r=>r.State=="推定")} / 予定 {rows.Count(r=>r.State=="予定")}";if(exportButton!=null)exportButton.IsEnabled=rows.Count>0;if(printButton!=null)printButton.IsEnabled=rows.Count>0;}catch(Exception ex){grid.ItemsSource=null;summary.Text=ex is InvalidOperationException or ArgumentException?ex.Message:"期間を確認してください。";if(exportButton!=null)exportButton.IsEnabled=false;if(printButton!=null)printButton.IsEnabled=false;}}
+        void Refresh(){try{var(a,b)=Range();var rows=LessonReports.Lines(data,a,b,DateTime.Now,Group());grid.ItemsSource=rows;countFrom=a;countTo=b;summary.Text=rows.Count==0?"該当する授業がありません。":$"{rows.Count}件 · 確定 {rows.Count(r=>r.State=="確定")} / 推定 {rows.Count(r=>r.State=="推定")} / 予定 {rows.Count(r=>r.State=="予定")}";if(exportButton!=null)exportButton.IsEnabled=rows.Count>0;if(printButton!=null)printButton.IsEnabled=rows.Count>0;}catch(Exception ex){grid.ItemsSource=null;summary.Text=ex is InvalidOperationException or ArgumentException?ex.Message:"期間を確認してください。";if(exportButton!=null)exportButton.IsEnabled=false;if(printButton!=null)printButton.IsEnabled=false;}}
         void Export()
         {
             try

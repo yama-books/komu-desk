@@ -13,7 +13,7 @@ internal sealed partial class DeskWindow
     private string agendaMode="月";
     private DateTime agendaFrom=DateTime.Today,agendaTo=DateTime.Today.AddDays(30);
     private bool[] agendaSources={true,true,true,true};
-    private bool showCompleted;
+    private bool showCompleted,showAgendaFilters;
     private Action? refreshManagement;
     private static readonly string[] SourceIds={"local","google","lesson","task"};
     private static readonly string[] SourceNames={"ローカル予定","Google予定","授業","タスク"};
@@ -83,7 +83,7 @@ internal sealed partial class DeskWindow
                 "settings"=>BuildSettingsPage(Modal),
                 "updates"=>PageScroll(BuildUpdateContent()),
                 _=>BuildHome(Select,Modal)
-            };ArrangeDraft();
+            };ArrangeDraft();calendarContextChanged?.Invoke();
         }
         root.SizeChanged+=(_,_)=>{bool next=ShouldCompact();if(next!=compact){compact=next;Nav();}};
         refreshManagement=Refresh;
@@ -203,7 +203,7 @@ internal sealed partial class DeskWindow
         header.Children.Add(new Expander{Header="予定の取り込み・時間割連動",Content=imports,Margin=new Thickness(3,1,3,2)});
         var filters=new WrapPanel{Margin=new Thickness(0,5,0,5)};filters.Children.Add(Glyph("filter",18));
         for(int i=0;i<SourceIds.Length;i++){int n=i;var cb=new CheckBox{Content=SourceNames[i],IsChecked=agendaSources[i],Margin=new Thickness(5),VerticalContentAlignment=VerticalAlignment.Center};cb.Click+=(_,_)=>{agendaSources[n]=cb.IsChecked==true;refresh();};filters.Children.Add(cb);}
-        var completed=new CheckBox{Content="完了も表示",IsChecked=showCompleted,Margin=new Thickness(5)};completed.Click+=(_,_)=>{showCompleted=completed.IsChecked==true;refresh();};filters.Children.Add(completed);header.Children.Add(new Expander{Header="表示する予定・色の説明",Content=new StackPanel{Children={filters,ColorLegend()}},IsExpanded=false,Margin=new Thickness(2)});
+        var completed=new CheckBox{Content="完了も表示",IsChecked=showCompleted,Margin=new Thickness(5)};completed.Click+=(_,_)=>{showCompleted=completed.IsChecked==true;refresh();};filters.Children.Add(completed);var filterBox=new Expander{Header="表示する予定・色の説明",Content=new StackPanel{Children={filters,ColorLegend()}},IsExpanded=showAgendaFilters,Margin=new Thickness(2)};filterBox.Expanded+=(_,_)=>showAgendaFilters=true;filterBox.Collapsed+=(_,_)=>showAgendaFilters=false;header.Children.Add(filterBox);
         if(agendaMode=="一覧")
         {
             var ranges=new WrapPanel();
@@ -233,7 +233,7 @@ internal sealed partial class DeskWindow
             Place(b,i/7+1,i%7);
         }
         var monthPanel=new StackPanel();var monthHeader=new WrapPanel();Add(monthHeader,Text(agendaDate.ToString("yyyy年M月"),22,true),Tool("add","予定追加",()=>StartCalendarDraft(false,agendaDate)),Tool("tasks","タスク追加",()=>StartCalendarDraft(true,agendaDate)));Add(monthPanel,monthHeader,days,DayDetail(agendaDate,modal));
-        outer.Children.Add(new ScrollViewer{Content=monthPanel,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});return outer;
+        var monthScroll=new ScrollViewer{Content=monthPanel,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};monthPanel.Width=630;monthScroll.ScrollChanged+=(_,e)=>{if(e.ViewportWidthChange!=0&&monthScroll.ViewportWidth>0)monthPanel.Width=Math.Max(630,monthScroll.ViewportWidth);};outer.Children.Add(monthScroll);return outer;
     }
     internal void SetAgendaModeForSmoke(string mode){agendaMode=mode;}
     internal void CheckUi3Interactions()
