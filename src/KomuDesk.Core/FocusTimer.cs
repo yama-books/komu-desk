@@ -56,8 +56,8 @@ public sealed class FocusSession
         var completed=Stages.Where(s=>s.State=="done"&&s.OriginalMinutes>0&&s.ElapsedSeconds>0).ToArray();
         double ratio=completed.Length==0?1:completed.Sum(s=>s.ElapsedSeconds)/completed.Sum(s=>s.OriginalMinutes*60.0);
         // No fractional progress is assumed from elapsed time alone. If any unfinished estimate is exhausted, ask for a new estimate.
-        if(Stages.Any(s=>s.State!="done"&&s.ElapsedSeconds>=s.TargetMinutes*60.0))return new(null,completed.Length>0,true);
-        double remaining=Stages.Where(s=>s.State!="done").Sum(s=>Math.Max(0,s.TargetMinutes*60.0-s.ElapsedSeconds)*(s.TargetMinutes!=s.OriginalMinutes?1:ratio));
+        if(Stages.Any(s=>s.State!="done"&&s.ElapsedSeconds>=Math.Min(s.TargetMinutes*60.0,s.TargetMinutes*60.0*(s.TargetMinutes!=s.OriginalMinutes?1:ratio))))return new(null,completed.Length>0,true);
+        double remaining=Stages.Where(s=>s.State!="done").Sum(s=>Math.Max(0,s.TargetMinutes*60.0*(s.TargetMinutes!=s.OriginalMinutes?1:ratio)-s.ElapsedSeconds));
         return new(now.AddSeconds(remaining),completed.Length>0,false);
     }
     public void Accrue(double seconds)
