@@ -9,11 +9,13 @@ public sealed class FocusStage
     public string Title {get;set;}="";
     public int TargetMinutes {get;set;}=15;
     public int OriginalMinutes {get;set;}=15;
+    // Optional optimistic total duration, not a guaranteed bound.
+    public int? FastMinutes {get;set;}
     public double ElapsedSeconds {get;set;}
     public string State {get;set;}="pending";
-    public FocusStage Copy()=>new(){Title=Title,TargetMinutes=TargetMinutes,OriginalMinutes=OriginalMinutes,ElapsedSeconds=ElapsedSeconds,State=State};
+    public FocusStage Copy()=>new(){Title=Title,TargetMinutes=TargetMinutes,OriginalMinutes=OriginalMinutes,FastMinutes=FastMinutes,ElapsedSeconds=ElapsedSeconds,State=State};
     [JsonIgnore] public bool CanRemove=>State=="pending"&&ElapsedSeconds==0;
-    public FocusStage Fresh()=>new(){Title=Title,TargetMinutes=TargetMinutes,OriginalMinutes=TargetMinutes};
+    public FocusStage Fresh()=>new(){Title=Title,TargetMinutes=TargetMinutes,OriginalMinutes=TargetMinutes,FastMinutes=FastMinutes};
 }
 public sealed class FocusSession
 {
@@ -37,7 +39,7 @@ public sealed class FocusSession
             throw new InvalidDataException("終了日時または工程数が不正です。");
         foreach(var s in Stages)
         {
-            if(s==null||string.IsNullOrWhiteSpace(s.Title)||s.Title.Length>200||s.TargetMinutes<0||s.TargetMinutes>1440||s.OriginalMinutes<0||s.OriginalMinutes>1440||!double.IsFinite(s.ElapsedSeconds)||s.ElapsedSeconds<0||s.ElapsedSeconds>31*86400||s.State is not ("pending" or "done" or "deferred")||(Mode is "duration" or "reverse")&&(s.TargetMinutes==0||s.OriginalMinutes==0))
+            if(s==null||string.IsNullOrWhiteSpace(s.Title)||s.Title.Length>200||s.TargetMinutes<0||s.TargetMinutes>1440||s.OriginalMinutes<0||s.OriginalMinutes>1440||s.FastMinutes is int fast&&(fast<1||fast>s.TargetMinutes)||!double.IsFinite(s.ElapsedSeconds)||s.ElapsedSeconds<0||s.ElapsedSeconds>31*86400||s.State is not ("pending" or "done" or "deferred")||(Mode is "duration" or "reverse")&&(s.TargetMinutes==0||s.OriginalMinutes==0))
                 throw new InvalidDataException("作業名・目標時間・記録を確認してください。");
         }
         if(Stages.Sum(s=>s.TargetMinutes)>10080||Stages.Sum(s=>s.OriginalMinutes)>10080)throw new InvalidDataException("計画は合計7日以内にしてください。");
@@ -68,6 +70,20 @@ public sealed class FocusSession
         if(Stages.Any(s=>s.State!="done"&&s.ElapsedSeconds>=Math.Min(s.TargetMinutes*60.0,s.TargetMinutes*60.0*(s.TargetMinutes!=s.OriginalMinutes?1:ratio))))return new(null,completed.Length>0,true);
         double remaining=Stages.Where(s=>s.State!="done").Sum(s=>Math.Max(0,s.TargetMinutes*60.0*(s.TargetMinutes!=s.OriginalMinutes?1:ratio)-s.ElapsedSeconds));
         return new(now.AddSeconds(remaining),completed.Length>0,false);
+    }
+    public FocusTimeline Timeline(DateTimeOffset now)
+    {
+        if(Mode!="reverse")return new(Array.Empty<FocusTimelineRow>(),null,null,false,false);
+        var remaining=Stages.Where(s=>s.State=="pending").Concat(Stages.Where(s=>s.State=="deferred")).ToArray();
+        if(remaining.Length==0)return new(Array.Empty<FocusTimelineRow>(),null,null,false,false);
+        DateTimeOffset? cursor=now;double fastSeconds=0;bool fastKnown=true,fastExhausted=false;
+        var rows=new List<FocusTimelineRow>();
+        foreach(var stage in remaining){double seconds=stage.TargetMinutes*60.0-stage.ElapsedSeconds;var start=cursor;var end=seconds>0?cursor?.AddSeconds(seconds):null;
+            rows.Add(new(stage,ReferenceEquals(stage,Current),start,end,seconds>0?seconds:null));cursor=end;
+            if(stage.FastMinutes is not int min){fastKnown=false;continue;}
+            double optimistic=min*60.0-stage.ElapsedSeconds;if(optimistic<=0){fastExhausted=true;fastKnown=false;}else fastSeconds+=optimistic;
+        }
+        return new(rows,cursor,fastKnown?now.AddSeconds(fastSeconds):null,remaining.Any(s=>s.State=="deferred"),fastExhausted);
     }
     public void Accrue(double seconds)
     {
@@ -102,6 +118,8 @@ public sealed class FocusSession
         return seconds<0?"+"+value:value;
     }
 }
+public sealed record FocusTimelineRow(FocusStage Stage,bool Current,DateTimeOffset? Start,DateTimeOffset? End,double? RemainingSeconds);
+public sealed record FocusTimeline(IReadOnlyList<FocusTimelineRow> Rows,DateTimeOffset? PlannedFinish,DateTimeOffset? FastFinish,bool IncludesDeferred,bool FastExhausted);
 public sealed record FocusForecast(DateTimeOffset? Finish,bool BasedOnActual,bool NeedsEstimate);
 public sealed class FocusTemplate
 {
