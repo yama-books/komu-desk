@@ -24,6 +24,8 @@ public sealed class FocusSession
     public DateTimeOffset Created {get;set;}=DateTimeOffset.UtcNow;
     public DateTimeOffset? Deadline {get;set;}
     public int ReserveMinutes {get;set;}
+    // Fixed work + reserve budget from the initial plan, for comparable delay percentages.
+    public int? DelayBasisMinutes {get;set;}
     public string TaskId {get;set;}="";
     public List<FocusStage> Stages {get;set;}=new();
     public DateTimeOffset? Archived {get;set;}
@@ -33,7 +35,7 @@ public sealed class FocusSession
     [JsonIgnore] public double TotalSeconds=>Stages.Sum(s=>s.ElapsedSeconds);
     public void Validate()
     {
-        if(string.IsNullOrWhiteSpace(Title)||Title.Length>200||TaskId==null||TaskId.Length>200||Mode is not ("deadline" or "duration" or "reverse" or "elapsed")||Stages==null||Stages.Count<1||Stages.Count>30||ReserveMinutes<0||ReserveMinutes>240)
+        if(string.IsNullOrWhiteSpace(Title)||Title.Length>200||TaskId==null||TaskId.Length>200||Mode is not ("deadline" or "duration" or "reverse" or "elapsed")||Stages==null||Stages.Count<1||Stages.Count>30||ReserveMinutes<0||ReserveMinutes>240||DelayBasisMinutes is <1 or >10320)
             throw new InvalidDataException("タイマーの設定が不正です。");
         if((Mode is "deadline" or "reverse")!=Deadline.HasValue||Mode!="reverse"&&Stages.Count!=1)
             throw new InvalidDataException("終了日時または工程数が不正です。");
@@ -44,7 +46,7 @@ public sealed class FocusSession
         }
         if(Stages.Sum(s=>s.TargetMinutes)>10080||Stages.Sum(s=>s.OriginalMinutes)>10080)throw new InvalidDataException("計画は合計7日以内にしてください。");
     }
-    public FocusSession Copy()=>new(){Title=Title,Mode=Mode,Created=Created,Deadline=Deadline,ReserveMinutes=ReserveMinutes,TaskId=TaskId,Archived=Archived,Stages=Stages.Select(s=>s.Copy()).ToList()};
+    public FocusSession Copy()=>new(){Title=Title,Mode=Mode,Created=Created,Deadline=Deadline,ReserveMinutes=ReserveMinutes,DelayBasisMinutes=DelayBasisMinutes,TaskId=TaskId,Archived=Archived,Stages=Stages.Select(s=>s.Copy()).ToList()};
     // Move by identity, not title: duplicate names and accumulated work are preserved.
     public static bool MoveStage(List<FocusStage> stages,FocusStage source,FocusStage target,bool after)
     {
@@ -59,17 +61,46 @@ public sealed class FocusSession
         if(Mode!="reverse"||index<0||index>=Stages.Count||Stages[index].State=="done")return false;
         var stage=Stages[index];stage.State="pending";Stages.RemoveAt(index);int first=Stages.FindIndex(s=>s.State!="done");Stages.Insert(first<0?Stages.Count:first,stage);return true;
     }
+    public void FreezeDelayBasis()
+    {
+        if(Mode=="reverse"&&DelayBasisMinutes==null)DelayBasisMinutes=Stages.Sum(s=>s.OriginalMinutes)+ReserveMinutes;
+    }
+    public FocusDelay? Delay(FocusForecast forecast)
+    {
+        if(Mode!="reverse"||Deadline is not DateTimeOffset due||forecast.Finish is not DateTimeOffset finish)return null;
+        double basis=(DelayBasisMinutes??(Stages.Sum(s=>s.OriginalMinutes)+ReserveMinutes))*60.0;
+        if(basis<=0)return null;
+        double seconds=(finish-due).TotalSeconds;
+        return new(seconds,Math.Max(0,seconds)/basis*100,forecast.NeedsEstimate);
+    }
     public FocusForecast Forecast(DateTimeOffset now)
     {
         if(Mode=="deadline")return new(Deadline,false,false);
-        if(Mode=="elapsed")return new(null,false,false);
-        if(AllDone)return new(null,false,false);
-        var completed=Stages.Where(s=>s.State=="done"&&s.OriginalMinutes>0&&s.ElapsedSeconds>0).ToArray();
-        double ratio=completed.Length==0?1:completed.Sum(s=>s.ElapsedSeconds)/completed.Sum(s=>s.OriginalMinutes*60.0);
-        // No fractional progress is assumed from elapsed time alone. If any unfinished estimate is exhausted, ask for a new estimate.
-        if(Stages.Any(s=>s.State!="done"&&s.ElapsedSeconds>=Math.Min(s.TargetMinutes*60.0,s.TargetMinutes*60.0*(s.TargetMinutes!=s.OriginalMinutes?1:ratio))))return new(null,completed.Length>0,true);
-        double remaining=Stages.Where(s=>s.State!="done").Sum(s=>Math.Max(0,s.TargetMinutes*60.0*(s.TargetMinutes!=s.OriginalMinutes?1:ratio)-s.ElapsedSeconds));
-        return new(now.AddSeconds(remaining),completed.Length>0,false);
+        if(Mode=="elapsed"||AllDone)return new(null,false,false);
+        // Include ongoing overruns and explicitly extended work immediately. For an
+        // incomplete overrun, elapsed is evidence of at least that much work, not completion.
+        double evidenceActual=0,evidenceOriginal=0;
+        foreach(var stage in Stages){
+            if(stage.OriginalMinutes<=0)continue;
+            double original=stage.OriginalMinutes*60.0,target=stage.TargetMinutes*60.0;
+            if(stage.State=="done"&&stage.ElapsedSeconds>0){evidenceActual+=stage.ElapsedSeconds;evidenceOriginal+=original;}
+            else if(stage.State!="done"&&(stage.ElapsedSeconds>=original||target>original&&stage.ElapsedSeconds>0)){
+                evidenceActual+=Math.Max(stage.ElapsedSeconds,target>original?target:original);evidenceOriginal+=original;
+            }
+        }
+        double ratio=evidenceOriginal>0?evidenceActual/evidenceOriginal:1;
+        double remaining=0;bool needsEstimate=false;
+        foreach(var stage in Stages.Where(s=>s.State!="done")){
+            double target=stage.TargetMinutes*60.0;
+            // A manually revised duration is authoritative for that stage; the
+            // inferred pace applies to other unchanged stages only.
+            double estimated=stage.TargetMinutes!=stage.OriginalMinutes?target:target*ratio;
+            if(stage.ElapsedSeconds>=Math.Min(target,estimated))needsEstimate=true;
+            remaining+=Math.Max(0,estimated-stage.ElapsedSeconds);
+        }
+        // If an estimate is exhausted, the projected time is provisional; the
+        // missing remaining work is not guessed. The caller must label this.
+        return new(now.AddSeconds(remaining),evidenceOriginal>0,needsEstimate,ratio);
     }
     public FocusTimeline Timeline(DateTimeOffset now)
     {
@@ -93,10 +124,16 @@ public sealed class FocusSession
     public void Complete(){if(Current is FocusStage s)s.State="done";}
     public void Defer(){if(Current is FocusStage s)s.State="deferred";}
     public void ReturnDeferred(){foreach(var s in Stages.Where(s=>s.State=="deferred"))s.State="pending";}
+    public bool CanExtend(int minutes)
+    {
+        if(Current is not FocusStage s||Mode is not ("duration" or "reverse")||minutes<1||minutes>1440)return false;
+        int target=Math.Max(s.TargetMinutes,(int)Math.Ceiling(s.ElapsedSeconds/60))+minutes;
+        return target<=1440&&Stages.Sum(x=>x.TargetMinutes)-s.TargetMinutes+target<=10080;
+    }
     public bool Extend(int minutes)
     {
-        if(Current is not FocusStage s||Mode is not ("duration" or "reverse")||minutes<1||minutes>1440||s.TargetMinutes+minutes>1440||Stages.Sum(x=>x.TargetMinutes)+minutes>10080)return false;
-        s.TargetMinutes+=minutes;return true;
+        if(!CanExtend(minutes)||Current is not FocusStage s)return false;
+        FreezeDelayBasis();s.TargetMinutes=Math.Max(s.TargetMinutes,(int)Math.Ceiling(s.ElapsedSeconds/60))+minutes;return true;
     }
     public double StageRemaining=>Current is FocusStage s?s.TargetMinutes*60.0-s.ElapsedSeconds:0;
     public double DeadlineRemaining(DateTimeOffset now)=>Deadline.HasValue?(Deadline.Value-now).TotalSeconds:0;
@@ -106,7 +143,7 @@ public sealed class FocusSession
         if(Current is not FocusStage s||Mode!="reverse"||minutes<1||minutes>1440)return false;
         int target=(int)Math.Ceiling(s.ElapsedSeconds/60)+minutes;
         if(target>1440||Stages.Sum(x=>x.TargetMinutes)-s.TargetMinutes+target>10080)return false;
-        s.TargetMinutes=target;return true;
+        FreezeDelayBasis();s.TargetMinutes=target;return true;
     }
     public double RemainingWork=>Stages.Where(s=>s.State!="done").Sum(s=>Math.Max(0,s.TargetMinutes*60.0-s.ElapsedSeconds));
     public double SpareSeconds(DateTimeOffset now)=>DeadlineRemaining(now)-RemainingWork;
@@ -120,7 +157,8 @@ public sealed class FocusSession
 }
 public sealed record FocusTimelineRow(FocusStage Stage,bool Current,DateTimeOffset? Start,DateTimeOffset? End,double? RemainingSeconds);
 public sealed record FocusTimeline(IReadOnlyList<FocusTimelineRow> Rows,DateTimeOffset? PlannedFinish,DateTimeOffset? FastFinish,bool IncludesDeferred,bool FastExhausted);
-public sealed record FocusForecast(DateTimeOffset? Finish,bool BasedOnActual,bool NeedsEstimate);
+public sealed record FocusForecast(DateTimeOffset? Finish,bool BasedOnActual,bool NeedsEstimate,double PaceRatio=1);
+public sealed record FocusDelay(double Seconds,double Percent,bool Provisional);
 public sealed class FocusTemplate
 {
     public string Name {get;set;}="";
