@@ -22,6 +22,7 @@ internal sealed partial class DeskWindow
     private bool widgetShowDone;
     private readonly ContentControl miniLessonHost=new(){HorizontalContentAlignment=HorizontalAlignment.Stretch};
     private Border? nextLessonCard;
+    private Button? nextFocusButton;
     private string widgetLessonSignature="";
     private string WidgetLessonSignature(DateTime now)=>string.Join("|",LessonEngine.Day(data,day,now).Lessons.Select(l=>l.Period+":"+l.State));
     private DateTime renderedMinute = DateTime.MinValue;
@@ -123,9 +124,9 @@ internal sealed partial class DeskWindow
         nextCaption.FontSize=11;nextCaption.Foreground=Muted;nextCaption.Margin=new Thickness(0,0,0,5);
         var nextRow=new DockPanel();
         nextTime.FontSize=25;nextTime.FontWeight=FontWeights.SemiBold;nextTime.Foreground=Ink;nextTime.Margin=new Thickness(0,0,12,0);nextTime.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(nextTime,Dock.Left);
-        nextRow.Children.Add(nextTime);nextLabels.VerticalAlignment=VerticalAlignment.Center;nextRow.Children.Add(nextLabels);
+        nextFocusButton=Tool("clock","次の授業まで",OpenFocusForNextLesson,false);DockPanel.SetDock(nextFocusButton,Dock.Right);nextRow.Children.Add(nextFocusButton);nextRow.Children.Add(nextTime);nextLabels.VerticalAlignment=VerticalAlignment.Center;nextRow.Children.Add(nextLabels);
         next.FontSize=11;next.Foreground=Muted;next.TextWrapping=TextWrapping.Wrap;next.Margin=new Thickness(0,3,0,0);
-        Add(nextStack,nextCaption,nextRow,next,Tool("clock","次の授業まで",OpenFocusForNextLesson));
+        Add(nextStack,nextCaption,nextRow,next);
         nextLessonCard=new Border{BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Background=White,Padding=new Thickness(11,8,11,8),Margin=new Thickness(0,8,0,4),Child=nextStack};header.Children.Add(miniLessonHost);
         widgetSearch=BuildGlobalSearch(true);widgetSearch.Visibility=Visibility.Collapsed;header.Children.Add(widgetSearch);
         root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){ToggleWidgetSearch(true);e.Handled=true;}};
@@ -148,6 +149,7 @@ internal sealed partial class DeskWindow
         var active=list.FirstOrDefault(l=>l.State=="remaining"&&now>=now.Date.Add(SchoolData.ParseTime(l.Start))&&now<now.Date.Add(SchoolData.ParseTime(l.End)));
         var upcoming=list.FirstOrDefault(l=>l.State=="remaining"&&now<now.Date.Add(SchoolData.ParseTime(l.Start)));
         var lesson=active??upcoming;
+        if(nextFocusButton!=null)nextFocusButton.Visibility=upcoming==null?Visibility.Collapsed:Visibility.Visible;
         nextLabels.Children.Clear();
         if(lesson==null){nextCaption.Text="次の授業";nextTime.Text="—";next.Text="本日の次の授業はありません";return;}
         nextCaption.Text=active!=null?"授業中": "次の授業まで";

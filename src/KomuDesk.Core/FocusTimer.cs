@@ -55,6 +55,14 @@ public sealed class FocusSession
     }
     public double StageRemaining=>Current is FocusStage s?s.TargetMinutes*60.0-s.ElapsedSeconds:0;
     public double DeadlineRemaining(DateTimeOffset now)=>Deadline.HasValue?(Deadline.Value-now).TotalSeconds:0;
+    public bool HasUnestimatedWork=>Mode=="reverse"&&Stages.Any(s=>s.State!="done"&&s.ElapsedSeconds>=s.TargetMinutes*60.0);
+    public bool EstimateRemaining(int minutes)
+    {
+        if(Current is not FocusStage s||Mode!="reverse"||minutes<1||minutes>1440)return false;
+        int target=(int)Math.Ceiling(s.ElapsedSeconds/60)+minutes;
+        if(target>1440||Stages.Sum(x=>x.TargetMinutes)-s.TargetMinutes+target>10080)return false;
+        s.TargetMinutes=target;return true;
+    }
     public double RemainingWork=>Stages.Where(s=>s.State!="done").Sum(s=>Math.Max(0,s.TargetMinutes*60.0-s.ElapsedSeconds));
     public double SpareSeconds(DateTimeOffset now)=>DeadlineRemaining(now)-RemainingWork;
     public DateTimeOffset? PlannedStart=>Deadline?.AddMinutes(-Stages.Sum(s=>s.OriginalMinutes)-ReserveMinutes);

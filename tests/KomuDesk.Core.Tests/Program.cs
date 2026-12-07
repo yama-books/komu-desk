@@ -326,6 +326,8 @@ focus.Validate();
 Equal(focus.PlannedStart,focusNow.AddMinutes(5),"focus reverse start");
 Equal(focus.SpareSeconds(focusNow),600d,"focus slack");
 focus.Accrue(1250);Equal(focus.StageRemaining,-50d,"focus overrun");Equal(focus.Current!.Title,"一","focus does not auto complete");
+Equal(focus.HasUnestimatedWork,true,"focus exhausted estimate unknown");
+Equal(focus.EstimateRemaining(5),true,"focus reestimate");Equal(focus.HasUnestimatedWork,false,"focus estimate restored");
 Equal(focus.Extend(5),true,"focus extension");Equal(focus.Current.OriginalMinutes,20,"focus original target");
 focus.Defer();Equal(focus.Current!.Title,"二","focus defer next");Equal(focus.HasDeferred,true,"focus deferred retained");
 focus.Accrue(60);focus.Complete();Equal(focus.AllDone,false,"focus unfinished");Equal(focus.Current,null,"focus no pending");
