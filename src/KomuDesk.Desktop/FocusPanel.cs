@@ -20,7 +20,13 @@ internal sealed partial class DeskWindow
     private ContextMenu? microCommandMenu;
     private StackPanel? microTimeline;
     private string? microTimelineSignature;
-    private TextBlock? microPlanFinish,microPaceFinish,microFastFinish,microTimelineNote;
+    private TextBlock? microPlanFinish,microPaceFinish,microFastFinish,microTimelineNote,microDelay;
+    private TextBlock? focusDelay;
+    private WrapPanel? focusOverrunActions;
+    private Button? focusExtend,focusReplan;
+    private static string DelayLabel(FocusDelay delay)=>delay.Seconds>0?$"{(delay.Provisional?"暫定 ":"")}遅延 +{delay.Percent:0.#}%（{Math.Ceiling(delay.Seconds/60)}分）":delay.Provisional?"遅延率未確定":"遅延 0%";
+    private static string PredictionLabel(FocusForecast? prediction,DateTimeOffset now)=>prediction?.Finish is DateTimeOffset finish?$"{(prediction.NeedsEstimate?"暫定予測":prediction.BasedOnActual?"終了予測":"終了目安")} {TimelineTime(finish,now)}":prediction?.NeedsEstimate==true?"残り時間を再見積り":"";
+    private void ExtendFocus(){if(focusEditing)return;SyncFocus();if(focusBook.Active?.Extend(5)==true){SaveFocus();RefreshFocus();}}
     private readonly List<(FocusStage Stage,TextBlock Label,TextBlock Time)> microRows=new();
     private static string TimelineTime(DateTimeOffset? time,DateTimeOffset now)=>time is DateTimeOffset t?(t.LocalDateTime.Date==now.LocalDateTime.Date?t.LocalDateTime.ToString("HH:mm"):t.LocalDateTime.ToString("M/d HH:mm")):"未定";
     private void RefreshMicroTimeline()
@@ -35,12 +41,14 @@ internal sealed partial class DeskWindow
             microTimelineSignature=signature;microRows.Clear();microTimeline.Children.Clear();microTimeline.Children.Add(Text("これからの作業",12,true));
             var rows=new StackPanel();foreach(var row in plan.Rows){var item=new StackPanel{Margin=new Thickness(6,3,6,3)};var label=Text("",12,true);label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;var time=Text("",11,false,Muted);Add(item,label,time);rows.Children.Add(new Border{Background=row.Current?Soft:White,BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),Margin=new Thickness(0,2,0,2),Child=item});microRows.Add((row.Stage,label,time));}
             microTimeline.Children.Add(new ScrollViewer{MaxHeight=Math.Min(250,Math.Max(95,SystemParameters.WorkArea.Height*0.34)),VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Content=rows});
-            microPlanFinish=Text("",12,true);microPaceFinish=Text("",12,true);microFastFinish=Text("",12,true);microTimelineNote=Text("",10,false,Muted);Add(microTimeline,microPlanFinish,microPaceFinish,microFastFinish,microTimelineNote);
+            microPlanFinish=Text("",12,true);microPaceFinish=Text("",12,true);microFastFinish=Text("",12,true);microTimelineNote=Text("",10,false,Muted);microDelay=Text("",11,true);Add(microTimeline,microPlanFinish,microPaceFinish,microDelay,microFastFinish,microTimelineNote);
         }
         for(int i=0;i<plan.Rows.Count;i++){var row=plan.Rows[i];var target=microRows[i];target.Label.Text=(row.Current?"進行中 · ":row.Stage.State=="deferred"?"保留 · ":"")+row.Stage.Title;target.Time.Text=$"目標 {row.Stage.TargetMinutes}分 · "+(row.RemainingSeconds is double sec?$"残り {Math.Ceiling(sec/60)}分":"再見積りが必要")+$"\n{TimelineTime(row.Start,now)} ～ {TimelineTime(row.End,now)}";}
         var prediction=session!.Forecast(now);
         microPlanFinish!.Text="予定終了  "+TimelineTime(plan.PlannedFinish,now);
-        microPaceFinish!.Text=(prediction.BasedOnActual?"終了予測  ":"終了目安  ")+TimelineTime(prediction.Finish,now);
+        microPaceFinish!.Text=PredictionLabel(prediction,now);
+        var delay=session.Delay(prediction);microDelay!.Text=delay!=null?DelayLabel(delay):"";microDelay.Foreground=delay?.Seconds>0?LateTone.Accent:Muted;
+        if(prediction.NeedsEstimate)microPaceFinish.Text+=" · 残り未確定";
         microFastFinish!.Text="最短目安  "+(plan.FastFinish!=null?TimelineTime(plan.FastFinish,now):plan.FastExhausted?"再見積りが必要":"最短時間を設定");
         microTimelineNote!.Text=(focusRunning?"今から連続して進めた場合":"今すぐ再開した場合")+" · 予備・休憩を含まない"+(plan.IncludesDeferred?"\n保留工程は最後に再開する想定です。":"")+(session.Deadline is DateTimeOffset due?$"\n終了目標 {TimelineTime(due,now)}":"");
     }
@@ -64,7 +72,7 @@ internal sealed partial class DeskWindow
     private string FocusPath=>Path.Combine(Path.GetDirectoryName(store.PathOnDisk)!,"focus-timers.json");
     private void InitFocus()
     {
-        if(!demo)try{focusBook=FocusStore.Load(FocusPath);}catch{focusStorageBlocked=true;focusError="保存記録を読み込めません。元ファイルを保護するため保存を停止しました。";}
+        if(!demo)try{focusBook=FocusStore.Load(FocusPath);focusBook.Active?.FreezeDelayBasis();}catch{focusStorageBlocked=true;focusError="保存記録を読み込めません。元ファイルを保護するため保存を停止しました。";}
         microDismiss.Tick+=(_,_)=>DismissMicroIfOutside();
         focusTicker.Tick+=(_,_)=>{SyncFocus();if(focusRunning&&Stopwatch.GetElapsedTime(focusCheckpoint).TotalSeconds>=15){SaveFocus();focusCheckpoint=Stopwatch.GetTimestamp();}RefreshFocus();};
     }
@@ -72,7 +80,7 @@ internal sealed partial class DeskWindow
     {
         if(demo)return true;
         if(focusStorageBlocked)return false;
-        try{FocusStore.Save(FocusPath,focusBook);focusError="";return true;}
+        try{focusBook.Active?.FreezeDelayBasis();FocusStore.Save(FocusPath,focusBook);focusError="";return true;}
         catch{focusError="記録を保存できません。現在の計測は保持しています。";return false;}
     }
     private void SyncFocus()
@@ -154,7 +162,12 @@ internal sealed partial class DeskWindow
         focusStatus=Text("",10,false,Muted);focusStatus.TextAlignment=TextAlignment.Center;
         Add(card,focusHeading,focusNumber);
         if(!micro)Add(card,focusDetail,focusProgress,focusStatus);
-        Add(card,focusForecast);
+        focusDelay=Text("",10,false,Muted);focusDelay.TextAlignment=TextAlignment.Center;
+        focusOverrunActions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,Visibility=Visibility.Collapsed};
+        focusExtend=Tool("add",micro?"+5分":"5分延長",ExtendFocus);focusReplan=Tool("edit",micro?"見直す":"計画を見直す",()=>{CloseMicroControls();OpenFocusEditor();});
+        if(micro){foreach(var b in new[]{focusExtend,focusReplan}){b.MinHeight=24;b.MinWidth=0;b.Padding=new Thickness(3,2,3,2);b.Margin=new Thickness(1);b.Content=Text(b==focusExtend?"+5分":"見直す",10,true);}}
+        Add(focusOverrunActions,focusExtend,focusReplan);
+        Add(card,focusForecast,focusDelay,focusOverrunActions);
         if(full)Add(card,focusOverall,focusNext);
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center};
         focusPause=SmallButton("play","開始・一時停止",()=>SetFocusRunning(!focusRunning));
@@ -192,7 +205,8 @@ internal sealed partial class DeskWindow
         if(s!=null&&stage!=null)
             seconds=s.Mode=="deadline"?s.DeadlineRemaining(now):s.Mode=="elapsed"||focusBook.CountUp?stage.ElapsedSeconds:s.StageRemaining;
         focusNumber!.Text=FocusSession.Clock(seconds);
-        bool over=seconds<0;
+        bool stageOver=active&&s!.Mode is "reverse" or "duration"&&s.StageRemaining<=0;
+        bool over=seconds<0||stageOver;
         focusNumber.Foreground=over?LateTone.Accent:Ink;
         if(focusBook.EffectiveDisplayMode==2){focusHeading.Text=focusError!=""?"保存を確認":focusEditing?"編集中":active&&!focusRunning&&s!.Mode!="deadline"?"一時停止 · "+stage!.Title:focusHeading.Text;focusNumber.Opacity=active&&!focusRunning&&s!.Mode!="deadline"?0.65:1;focusNumber.FontSize=focusNumber.Text.Length>8?18:focusNumber.Text.Length>6?21:26;}
         int index=s==null||stage==null?0:s.Stages.IndexOf(stage)+1;
@@ -203,7 +217,11 @@ internal sealed partial class DeskWindow
         focusStatus!.Text=focusError!=""?focusError:focusEditing?"計画編集中":s==null?"":!active?(s.AllDone?"記録を保存できます。":"未完了の工程に戻るか、記録を保存してください。"):s.Mode=="deadline"?(over?"指定時刻を経過しました":focusRunning?"計測中":"指定時刻までの時間は進みます"):!focusRunning?"一時停止中":s.Mode is "reverse" or "duration"&&s.StageRemaining<=0?"目標時間を経過しました":"計測中";
         focusOverall!.Text=s?.Deadline is DateTimeOffset due?$"終了目標  {due.ToLocalTime():M/d HH:mm}"+(s.Mode=="reverse"?(s.HasUnestimatedWork?"  ·  残作業の見積り要確認":$"  ·  {(s.SpareSeconds(now)<0?"不足":"余裕")} {FocusSession.Clock(Math.Abs(s.SpareSeconds(now)))}"):""):"";
         focusNext!.Text=s?.Mode=="reverse"&&stage!=null?"次  "+(s.Stages.Skip(index).FirstOrDefault(x=>x.State=="pending")?.Title??"なし")+$"  ·  完了 {s.Stages.Count(x=>x.State=="done")}/{s.Stages.Count}":"";
-        var prediction=s?.Forecast(now);focusForecast!.Text=prediction?.NeedsEstimate==true?"予測：再見積りが必要":prediction?.Finish is DateTimeOffset finish&&s!.Mode!="deadline"?$"{(prediction.BasedOnActual?"終了予測":"終了目安")} {(finish.LocalDateTime.Date==DateTime.Today?finish.LocalDateTime.ToString("HH:mm"):finish.LocalDateTime.ToString("M/d HH:mm"))}":"";
+        var prediction=s?.Forecast(now);focusForecast!.Text=s?.Mode=="deadline"?"":PredictionLabel(prediction,now);
+        if(prediction?.NeedsEstimate==true&&!stageOver)focusForecast.Text+=" · 要見積り";
+        var delay=prediction!=null?s?.Delay(prediction):null;
+        focusDelay!.Text=delay!=null?DelayLabel(delay):"";focusDelay.Foreground=delay?.Seconds>0?LateTone.Accent:Muted;focusDelay.Visibility=delay!=null?Visibility.Visible:Visibility.Collapsed;
+        focusOverrunActions!.Visibility=stageOver&&!focusEditing?Visibility.Visible:Visibility.Collapsed;focusExtend!.IsEnabled=stageOver&&s!.CanExtend(5);focusReplan!.IsEnabled=stageOver&&!focusEditing;
         if(focusBook.EffectiveDisplayMode==2&&s?.Mode=="deadline"&&s.Deadline is DateTimeOffset fixedDue)focusForecast.Text=$"{fixedDue.ToLocalTime():HH:mm} まで";
         focusForecast.Visibility=focusForecast.Text==""?Visibility.Collapsed:Visibility.Visible;
         focusPause!.IsEnabled=active&&!focusEditing;focusPause.Content=Glyph(focusRunning?"pause":"play");
@@ -240,7 +258,7 @@ internal sealed partial class DeskWindow
             if(focusUndo!=null)MenuAction(menu,"直前の工程操作を戻す",()=>{SyncFocus();var old=focusUndo;focusUndo=null;if(old==null)return;
                 // Preserve all elapsed measurements accumulated since the operation.
                 if(s.Stages.Count==old.Stages.Count){for(int n=0;n<s.Stages.Count;n++)s.Stages[n].State=old.Stages[n].State;SetFocusRunning(false);}});
-            if(s.Current!=null&&s.Mode is "reverse" or "duration")MenuAction(menu,"目標時間を5分延長",()=>{SyncFocus();if(s.Extend(5)){SaveFocus();RefreshFocus();}});
+            if(s.Current!=null&&s.Mode is "reverse" or "duration")MenuAction(menu,"目標時間を5分延長",ExtendFocus);
             if(s.Mode=="reverse"&&s.Current!=null){MenuAction(menu,"残り作業時間を設定",()=>EditFocusRemaining(s));MenuAction(menu,"未完了のまま次へ",()=>AdvanceFocus(true));}
             if(s.HasDeferred)MenuAction(menu,"未完了の工程に戻る",()=>{SyncFocus();focusUndo=s.Copy();s.ReturnDeferred();SetFocusRunning(true);});
             MenuAction(menu,"記録して終了",()=>ArchiveFocus(true));
@@ -279,7 +297,7 @@ internal sealed partial class DeskWindow
     private void ShowFocusSetup(string initial="deadline",string title="",string taskId="",DateTime? target=null,bool edit=false)
     {
         if(focusEditor!=null){focusEditor.Activate();return;}
-        var existing=edit?focusBook.Active:null;SyncFocus();
+        var existing=edit?focusBook.Active:null;SyncFocus();existing?.FreezeDelayBasis();
         var w=CreateFocusSetup(initial,title,taskId,target,existing);OpenFocusEditWindow(w);
     }
     private Window CreateFocusSetup(string initial="deadline",string title="",string taskId="",DateTime? target=null,FocusSession? existing=null)
@@ -313,12 +331,12 @@ internal sealed partial class DeskWindow
             var result=existing?.Copy()??new FocusSession();result.Title=label;result.Mode=kind;result.TaskId=taskId;result.Deadline=kind is "deadline" or "reverse"?ReadFocusDeadline(date,time):null;result.ReserveMinutes=kind=="reverse"?(int.TryParse(reserve.Text,out int v)?v:-1):0;
             if(kind=="reverse"){result.Stages=stages.Select(x=>{var copy=x.Copy();if(existing==null||copy.CanRemove)copy.OriginalMinutes=copy.TargetMinutes;return copy;}).ToList();}
             else {int targetMinutes=kind=="duration"?(int.TryParse(minutes.Text,out int m)?m:-1):0;var st=existing?.Stages[0].Copy()??new FocusStage();st.Title=label;st.TargetMinutes=targetMinutes;if(existing==null||st.CanRemove)st.OriginalMinutes=targetMinutes;result.Stages=new(){st};}
-            result.Validate();return result;
+            result.Validate();result.FreezeDelayBasis();return result;
         }
         void Preview()
         {
             try{var result=Build();error.Text="";var forecast=result.Forecast(DateTimeOffset.Now);summary.Text=kind=="reverse"?$"合計 {result.Stages.Sum(x=>x.TargetMinutes)}分 ＋ 予備 {result.ReserveMinutes}分":kind=="duration"?$"{result.Stages[0].TargetMinutes}分":kind=="deadline"?$"{result.Deadline!.Value.ToLocalTime():M/d HH:mm} まで":"経過時間を計測";
-                if(kind=="reverse"){var lines=new List<string>();if(existing==null)lines.Add($"開始目安 {result.PlannedStart!.Value.ToLocalTime():M/d HH:mm}");lines.Add(forecast.NeedsEstimate?"終了予測：残作業の見積り要確認":forecast.Finish is DateTimeOffset f?$"{(forecast.BasedOnActual?"終了予測":"終了目安")} {f.ToLocalTime():M/d HH:mm}":"");if(result.SpareSeconds(DateTimeOffset.Now)<result.ReserveMinutes*60)lines.Add("予備時間を含む計画に不足があります。");preview.Text=string.Join("\n",lines);}else preview.Text="";
+                if(kind=="reverse"){var lines=new List<string>();if(existing==null)lines.Add($"開始目安 {result.PlannedStart!.Value.ToLocalTime():M/d HH:mm}");lines.Add(PredictionLabel(forecast,DateTimeOffset.Now)+(forecast.NeedsEstimate?" · 残作業の見積り要確認":""));if(result.Delay(forecast) is FocusDelay delay)lines.Add(DelayLabel(delay));if(result.SpareSeconds(DateTimeOffset.Now)<result.ReserveMinutes*60)lines.Add("予備時間を含む計画に不足があります。");preview.Text=string.Join("\n",lines);}else preview.Text="";
             }catch(Exception ex){summary.Text="入力を確認してください";preview.Text="";error.Text=ex.Message;}
         }
         void ClearDropMarkers(){foreach(var marker in dropMarkers)marker.Visibility=Visibility.Collapsed;}
@@ -466,7 +484,9 @@ internal sealed partial class DeskWindow
         focusBook.DisplayMode=2;BuildFocusFloating();focusWindow.UpdateLayout();if(focusWindow.Width>150||focusWindow.WindowStyle!=WindowStyle.None||!IsEnabled||microPopup==null||microPopup.IsOpen||focusPause!.Parent==null)throw new InvalidOperationException("micro window");
         double microHeight=focusWindow.ActualHeight;RevealMicroControls();focusWindow.UpdateLayout();if(!microPopup.IsOpen||Math.Abs(focusWindow.ActualHeight-microHeight)>1)throw new InvalidOperationException("micro hover stable layout");if(microRows.Count!=2||!microRows[0].Label.Text.Contains("確認")||!microRows[1].Time.Text.Contains("目標 20分")||microPlanFinish!.Text.Contains("未定"))throw new InvalidOperationException("hover timeline rows");
         focusBook.Active.Stages[0].FastMinutes=5;RefreshFocus();if(microFastFinish!.Text.Contains("設定")||microFastFinish.Text.Contains("再見積り"))throw new InvalidOperationException("hover fastest");
-        focusBook.Active.Accrue(601);RefreshFocus();if(!microPlanFinish.Text.Contains("未定")||!microFastFinish.Text.Contains("再見積り"))throw new InvalidOperationException("hover exhausted estimate");
+        focusBook.Active.Accrue(601);RefreshFocus();if(!microPlanFinish.Text.Contains("未定")||!microFastFinish.Text.Contains("再見積り")||!focusForecast!.Text.Contains("暫定")||focusOverrunActions!.Visibility!=Visibility.Visible)throw new InvalidOperationException("hover exhausted estimate");
+        var beforeExtend=focusBook.Active.Forecast(DateTimeOffset.Now);focusExtend!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));RefreshFocus();var afterExtend=focusBook.Active.Forecast(DateTimeOffset.Now);
+        if(focusBook.Active.StageRemaining<300||afterExtend.NeedsEstimate||afterExtend.Finish<=beforeExtend.Finish||focusOverrunActions.Visibility!=Visibility.Collapsed||!focusDelay!.Text.Contains("%"))throw new InvalidOperationException("extend forecast immediate");
         CloseMicroControls();if(microPopup.IsOpen)throw new InvalidOperationException("micro hide controls");
         if(screenshot!=null){var bmp=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(focusWindow.ActualWidth),(int)Math.Ceiling(focusWindow.ActualHeight),96,96,PixelFormats.Pbgra32);bmp.Render(focusWindow);var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));using var output=File.Create(Path.Combine(Path.GetDirectoryName(screenshot)??"","m14-micro.png"));png.Save(output);}
         Content=BuildManagementContent("timer");UpdateLayout();

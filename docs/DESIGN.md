@@ -62,3 +62,6 @@ SQLiteを候補。年度、学期/考査期間、学年、クラス、科目、�
 
 ## M16 極小タイマー工程プレビュー
 [UI_M16_HOVER_TIMELINE.md](UI_M16_HOVER_TIMELINE.md)：残工程のホバー時表示、今からの予定時刻、実績予測、任意の最短所要時間からの楽観目安。
+
+## M17 超過対応・終了予測と遅延率
+[UI_M17_DELAY_FEEDBACK.md](UI_M17_DELAY_FEEDBACK.md)：超過時の延長・計画見直し、延長時点から予測に反映、締切遅延率。
