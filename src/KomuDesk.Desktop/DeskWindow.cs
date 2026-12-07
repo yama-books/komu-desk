@@ -74,7 +74,7 @@ internal sealed partial class DeskWindow : Window
     }
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        if(updateOperation!=null){updateOperation.Cancel();e.Cancel=true;updateStatus="更新を中止しています。完了後に閉じてください。";NotifyUpdatePage();return;}
+        if(updateOperation!=null){CancelInlineUpdate();e.Cancel=true;return;}
         if(!ConfirmCalendarDraftClose()){e.Cancel=true;return;}
         timer.Stop(); if(demo||closing) return;
         var d=data.Clone(); d.Display.Left=Left; d.Display.Top=Top; d.Display.Width=Width; if(!data.Display.Mini)d.Display.Height=Height;
