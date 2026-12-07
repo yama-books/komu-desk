@@ -11,3 +11,6 @@ R6: hosted and actual Windows UI/network/privacy/storage/update acceptance, ligh
 ## Verification
 Exercise existing UI interaction smoke plus group switching, child selection/memory, old IDs, calendar state. Render added pages. All builds synthetic only; no automatic publish in R1 branch. Release and real-data approval are separate.
 First CI #47941978974 passed core 429 cases each, management render and new nav tests; M10 old test still expected report button on main navigation. Update smoke to exercise actual new lessons > reports route, retain original report assertions. No application functionality bypass.
+
+## R2 candidate (same v0.1.31, unpublished)
+Dedicated lesson-days ledger and reports export; no duplicate ledger under reports. Shared session date range and explicit teaching-group filter across counts, ledger and export. Selecting a counts row and navigating passes that group; attendance receives group and valid date range. Filtered ledger preserves actual dates and period positions; other groups are blank and not editable from filtered cells. No change to calculation or data formats. Default all groups, clear filter using dropdown. Legacy separate ledger dialog remains for old internal use. R1 CI 47942365645 all five successful. R2 requires new UI regression, physical acceptance still open.

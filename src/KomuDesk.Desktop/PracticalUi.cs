@@ -66,12 +66,6 @@ internal sealed partial class DeskWindow
         </ControlTemplate>
         """)));scroll.Resources[typeof(ScrollBar)]=style;scroll.Loaded+=(_,_)=>{scroll.ApplyTemplate();if(scroll.Template.FindName("PART_VerticalScrollBar",scroll) is ScrollBar bar){bar.Width=9;bar.MinWidth=9;bar.Style=style;}};return scroll;
     }
-    private FrameworkElement BuildReportsHub(Window owner)
-    {
-        var root=new DockPanel();var top=new StackPanel();
-        var options=new WrapPanel();var ledger=Tool("calendar","授業日を確認する",()=>{reportView="ledger";refreshManagement?.Invoke();});var output=Tool("printer","Excel・印刷用に出力する",()=>{reportView="export";refreshManagement?.Invoke();});var active=reportView=="export"?output:ledger;active.Background=Soft;active.BorderBrush=Ink;Add(options,ledger,output);
-        Add(top,Text("授業日・帳票",24,true),Text("目的を選んでください。",12,false,Muted),options);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);root.Children.Add(reportView=="export"?BuildReportsContent(owner):BuildLedgerContent());return root;
-    }
     internal void CheckM10PracticalUi()
     {
         if(!demo)throw new InvalidOperationException("demo only");
@@ -85,7 +79,7 @@ internal sealed partial class DeskWindow
         if(Walk(this).OfType<Button>().Count(b=>b.MinHeight>=138&&b.Content is StackPanel)<42)throw new InvalidOperationException("large month");
         Click("新しい予定");Find<TextBox>("予定名").Text="架空の並行入力";var draft=calendarDraft;Click("次へ");if(!ReferenceEquals(draft,calendarDraft)||Find<TextBox>("予定名").Text!="架空の並行入力")throw new InvalidOperationException("draft lost while navigating");Click("閲覧中の日付を使う");Click("保存");if(calendarDraft!=null||!data.Events.Any(e=>e.Title=="架空の並行入力"&&e.Date==SchoolData.Iso(agendaDate)))throw new InvalidOperationException("inline event save");
         Click("新しいタスク");Find<TextBox>("タスク名").Text="架空タスク";Click("保存");if(calendarDraft!=null||!data.Tasks.Any(t=>t.Title=="架空タスク"))throw new InvalidOperationException("inline task save");
-        Click("授業管理");Click("帳票");Click("Excel・印刷用に出力する");Find<Button>("Excelに保存");Click("授業日を確認する");Find<Button>("授業詳細");
+        Click("授業管理");Click("帳票");Find<Button>("Excelに保存");Click("授業日・進度");Find<Button>("授業詳細");
         Click("カレンダー");Click("新しい予定");UpdateLayout();
     }
 }
