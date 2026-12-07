@@ -14,6 +14,7 @@ public sealed class LegacyWorkbook : IDisposable
     private readonly ZipArchive archive;
     private readonly Dictionary<string,string> sheets = new(StringComparer.Ordinal);
     private readonly List<string> shared = new();
+    private readonly HashSet<string> hiddenSheets = new(StringComparer.Ordinal);
     private readonly bool date1904;
     private static readonly XNamespace M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -38,6 +39,7 @@ public sealed class LegacyWorkbook : IDisposable
                 string resolved=target.StartsWith("/")?target.TrimStart('/'):"xl/"+target;
                 if(!Regex.IsMatch(resolved,@"^xl/worksheets/[A-Za-z0-9_.-]+\.xml$")) throw new InvalidDataException("非対応のワークシート内部パスです。");
                 sheets.Add(name,resolved);
+                if((string?)s.Attribute("state") is "hidden" or "veryHidden")hiddenSheets.Add(name);
             }
             if(archive.GetEntry("xl/sharedStrings.xml")!=null) foreach(var s in Read("xl/sharedStrings.xml").Root!.Elements(M+"si")) shared.Add(TextOf(s));
         }
@@ -54,6 +56,20 @@ public sealed class LegacyWorkbook : IDisposable
     }
     private static string TextOf(XElement x) => string.Concat(x.Elements().Where(e=>e.Name==M+"t"||e.Name==M+"r").Select(e=>e.Name==M+"t"?e.Value:string.Concat(e.Elements(M+"t").Select(t=>t.Value))));
     public sealed record Cell(string Value, bool HasFormula, bool CacheMissing, bool Error);
+    public sealed record Visibility(bool Hidden,int[] HiddenRows,int[] HiddenColumns,string[] Merges);
+    public Visibility SheetVisibility(string sheet)
+    {
+        if(!sheets.TryGetValue(sheet,out var target))throw new InvalidDataException("シートが見つかりません。");
+        var xml=Read(target);bool Hidden(XElement e)=>(string?)e.Attribute("hidden") is "1" or "true";
+        var rows=xml.Descendants(M+"row").Where(Hidden).Select(e=>(int)e.Attribute("r")!).ToArray();
+        var cols=new HashSet<int>();foreach(var col in xml.Descendants(M+"col").Where(Hidden))
+        {
+            int first=(int)col.Attribute("min")!,last=(int)col.Attribute("max")!;
+            if(first<1||last<first||last>16384)throw new InvalidDataException("非表示列の範囲が不正です。");
+            for(int n=first;n<=last;n++)cols.Add(n);
+        }
+        return new(hiddenSheets.Contains(sheet),rows,cols.ToArray(),xml.Descendants(M+"mergeCell").Select(e=>(string?)e.Attribute("ref")??"").ToArray());
+    }
     public Dictionary<int,Dictionary<string,Cell>> Rows(string sheet)
     {
         if(!sheets.TryGetValue(sheet,out var target)) throw new InvalidDataException("選択したシートが見つかりません。");

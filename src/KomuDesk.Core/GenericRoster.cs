@@ -5,7 +5,7 @@ namespace KomuDesk.Core;
 
 // Personal data stays in these ephemeral objects. No SchoolData persistence or network access.
 public sealed record RosterCell(int Row,int Column,string Value,bool Formula=false,bool Invalid=false);
-public sealed record RosterSheet(string Name,RosterCell[] Cells);
+public sealed record RosterSheet(string Name,RosterCell[] Cells,bool Hidden=false,int[]? HiddenRows=null,int[]? HiddenColumns=null,string[]? Merges=null);
 public sealed record RosterRegion(int Header,int FirstRow,int LastRow,int FirstColumn,int LastColumn,Dictionary<string,int> Roles);
 public sealed record RosterRowCandidate(string Sheet,int Row,int FirstColumn,int LastColumn,string GradeId,string ClassId,int? Number,string Name,string Reading,string StudentCode,string Status,string Reason,RosterCell[] Raw);
 public sealed record RosterAnalysis(RosterRegion[] Regions,RosterRowCandidate[] Rows);
@@ -38,7 +38,7 @@ public static class GenericRoster
             foreach(var sheet in wb.SheetNames)
             {
                 var cells=wb.Rows(sheet).SelectMany(r=>r.Value.Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing))).ToArray();
-                total+=cells.Length;Need(total<=MaxCells,"名列セル数が上限を超えています。");result.Add(new(sheet,cells));
+                total+=cells.Length;Need(total<=MaxCells,"名列セル数が上限を超えています。");var visibility=wb.SheetVisibility(sheet);result.Add(new(sheet,cells,visibility.Hidden,visibility.HiddenRows,visibility.HiddenColumns,visibility.Merges));
             }
             return result.ToArray();
         }
@@ -106,6 +106,11 @@ public static class GenericRoster
         }
         return result.ToArray();
     }
+    public static RosterRowCandidate[] MarkCrossSheetDuplicates(IEnumerable<RosterRowCandidate> rows)
+    {
+        var values=rows.ToArray();var duplicate=values.Where(x=>x.Status=="candidate").GroupBy(x=>(x.ClassId,x.Number)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
+        return values.Select(x=>x.Status=="candidate"&&duplicate.Contains((x.ClassId,x.Number))?x with{Status="review",Reason="シート間の出席番号重複"}:x).ToArray();
+    }
     private static void ValidateCells(RosterSheet sheet)
     {
         Need(sheet.Cells.Length<=MaxCells&&sheet.Cells.All(c=>c.Row is >=1 and <=MaxRows&&c.Column is >=1 and <=MaxCols),"名列セル数または座標が上限外です。");
@@ -115,6 +120,7 @@ public static class GenericRoster
     {
         ValidateCells(sheet);var regions=manual?.ToArray()??Detect(sheet);Need(regions.Length<=1000,"領域数が多すぎます。");
         var output=new List<RosterRowCandidate>();var used=new HashSet<(int,int)>();
+        var hiddenRows=(sheet.HiddenRows??Array.Empty<int>()).ToHashSet();var hiddenColumns=(sheet.HiddenColumns??Array.Empty<int>()).ToHashSet();
         var rows=sheet.Cells.GroupBy(c=>c.Row).ToDictionary(g=>g.Key,g=>g.OrderBy(c=>c.Column).ToArray());
         foreach(var region in regions)
         {
@@ -135,6 +141,7 @@ public static class GenericRoster
                 bool numberOk=int.TryParse(Norm(V("number")),NumberStyles.None,CultureInfo.InvariantCulture,out int number)&&number is >=1 and <=9999;
                 string reason="",status="candidate";
                 if(cells.All(c=>string.IsNullOrWhiteSpace(c.Value)&&!c.Invalid&&!c.Formula)){status="blank";reason="空欄";}
+                else if(sheet.Hidden||hiddenRows.Contains(pair.Key)||cells.Any(c=>hiddenColumns.Contains(c.Column))){status="review";reason="非表示シート・行・列の内容を確認";}
                 else if(cells.Any(c=>c.Invalid||c.Formula)){status="review";reason="数式キャッシュまたはエラーを確認";}
                 else if(string.IsNullOrWhiteSpace(name)||!numberOk){status="review";reason="氏名・出席番号が不足または不正";}
                 else

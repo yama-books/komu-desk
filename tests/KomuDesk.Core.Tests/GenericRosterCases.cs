@@ -32,6 +32,9 @@ internal static class GenericRosterCases
         Check(GenericRoster.Analyze(d,noHeader,new[]{manual},d.Grades[0].Id,d.Classes[0].Id).Rows.Single().Status=="candidate","generic roster manual mapping");
         var formula=new RosterSheet("架空",new[]{new RosterCell(1,1,"番号"),new RosterCell(1,2,"氏名"),new RosterCell(2,1,"1"),new RosterCell(2,2,"架空",true)});
         Check(GenericRoster.Analyze(d,formula,null,d.Grades[0].Id,d.Classes[0].Id).Rows.Any(x=>x.Status=="review"),"generic roster formula requires review");
+        var hidden=s with{HiddenRows=new[]{2}};Check(GenericRoster.Analyze(d,hidden).Rows.Any(x=>x.Row==2&&x.Status=="review"&&x.Reason.Contains("非表示")),"generic roster hidden row review");
+        var other=r.Rows.Where(x=>x.Status=="candidate").Select(x=>x with{Sheet="別シート"});
+        Check(GenericRoster.MarkCrossSheetDuplicates(r.Rows.Concat(other)).Count(x=>x.Reason=="シート間の出席番号重複")==4,"generic roster cross-sheet duplicates");
         var dir=Path.Combine(Path.GetTempPath(),"roster-fictional-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         try{var path=Path.Combine(dir,"sample.csv");File.WriteAllText(path,"番号,氏名\n1,架空甲",new UTF8Encoding(true));var old=File.ReadAllBytes(path);Check(GenericRoster.ReadFile(path)[0].Cells.Length==4&&File.ReadAllBytes(path).SequenceEqual(old),"generic roster source unchanged");}
         finally{Directory.Delete(dir,true);}
