@@ -6,6 +6,12 @@ using KomuDesk.Core;
 namespace KomuDesk.Desktop;
 internal sealed partial class DeskWindow
 {
+    private void GuardYearBoundary(SchoolData candidate)
+    {
+        if(candidate.YearFrom==data.YearFrom&&candidate.YearTo==data.YearTo)return;
+        if(data.Actuals.Count>0||ReadRoster().Any(x=>x.Year==data.YearFrom||x.Year==candidate.YearFrom)||ReadAttendance().Any(x=>x.Key.Year==data.YearFrom||x.Key.Year==candidate.YearFrom)||ReadExams().Any(x=>x.Year==data.YearFrom||x.Year==candidate.YearFrom))
+            throw new InvalidDataException("記録のある年度は「新年度を開始」から切り替えてください。通常の設定・JSON復元では変更できません。");
+    }
     private void DisplayOptions()
     {
         var w=Dialog("表示設定",400,270);var p=new StackPanel{Margin=new Thickness(12)};
@@ -48,16 +54,33 @@ internal sealed partial class DeskWindow
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try
         {
-            var w=Dialog("過年度の記録",820,650);var p=new DockPanel{Margin=new Thickness(12)};var top=new StackPanel();
-            Add(top,Text("過年度の記録（閲覧専用）",20,true),Text("旧年度の確定授業・集計。名列・授業出欠の過年度編集は未対応です。考査出欠は考査管理から参照できます。",12,false,Muted));
+            var w=Dialog("過年度の記録",960,730);var p=new DockPanel{Margin=new Thickness(12)};var top=new StackPanel();
+            Add(top,Text("過年度の記録（閲覧専用）",20,true),Text("旧年度の実績・名列・記録済み出欠を確認します。修正や正式な欠席換算は行いません。考査は考査管理で確認できます。",12,false,Muted));
             var files=demo?Array.Empty<string>():Directory.GetFiles(Path.GetDirectoryName(RosterVault.PathName)!,"year-*.bin").OrderByDescending(x=>x).ToArray();
             var picker=new ComboBox{ItemsSource=files.Select(Path.GetFileName).ToArray(),SelectedIndex=files.Length>0?0:-1};
             var summary=Text("",12,false,Muted);Add(top,picker,summary);DockPanel.SetDock(top,Dock.Top);p.Children.Add(top);
-            var grid=Table();grid.IsReadOnly=true;grid.ClipboardCopyMode=DataGridClipboardCopyMode.None;
-            foreach(var (h,k) in new[]{("日付","Date"),("時限","Period"),("担当授業","Group"),("実施","Held")})grid.Columns.Add(Col(h,k));
-            void Load(){grid.ItemsSource=null;try{if(picker.SelectedIndex<0){summary.Text="保全済みの年度はありません。";return;}var d=PrivateRecovery.ReadYear(files[picker.SelectedIndex]);grid.ItemsSource=d.Actuals.OrderBy(x=>x.Date).ThenBy(x=>x.Period).Select(x=>new{ x.Date,x.Period,Group=d.GroupName(x.GroupId),Held=x.Held?"実施":"未実施"}).ToArray();summary.Text=d.YearFrom+" ～ "+d.YearTo+" · 確定実績 "+d.Actuals.Count+"件";}catch{summary.Text="この保全ファイルを読み込めません。";}}
-            picker.SelectionChanged+=(_,_)=>Load();Load();p.Children.Add(grid);w.Content=p;w.ShowDialog();
-        }finally{privateRosterOpen=previous;}
+            DataGrid Make(params (string Header,string Key)[] cols){var g=Table();g.IsReadOnly=true;g.ClipboardCopyMode=DataGridClipboardCopyMode.None;g.EnableRowVirtualization=true;foreach(var (h,k) in cols)g.Columns.Add(Col(h,k));return g;}
+            var actual=Make(("日付","Date"),("時限","Period"),("担当授業","Group"),("実施","Held"),("メモ","Note"));
+            var rosterGrid=Make(("学年・組","Class"),("番号","Number"),("氏名","Name"),("在籍開始","From"),("在籍終了","To"));
+            var attendance=Make(("日付","Date"),("時限","Period"),("担当授業","Group"),("番号","Number"),("氏名","Name"),("状態","Status"));
+            var tabs=new TabControl();tabs.Items.Add(new TabItem{Header="授業実績",Content=actual});tabs.Items.Add(new TabItem{Header="生徒名列",Content=rosterGrid});tabs.Items.Add(new TabItem{Header="出欠記録",Content=attendance});
+            void Load()
+            {
+                actual.ItemsSource=rosterGrid.ItemsSource=attendance.ItemsSource=null;
+                try{
+                    if(picker.SelectedIndex<0){summary.Text="保全済みの年度はありません。";return;}
+                    var d=PrivateRecovery.ReadYear(files[picker.SelectedIndex]);var roster=ReadRoster().Where(x=>x.Year==d.YearFrom).ToArray();var byId=roster.ToDictionary(x=>x.Id);
+                    string ClassName(string id){var c=d.Classes.Find(x=>x.Id==id);return c==null?"未登録組":(d.Grades.Find(x=>x.Id==c.GradeId)?.Name??"")+" "+c.Name;}
+                    actual.ItemsSource=d.Actuals.OrderBy(x=>x.Date).ThenBy(x=>x.Period).Select(x=>new{x.Date,x.Period,Group=d.GroupName(x.GroupId),Held=x.Held?"実施":"未実施",x.Note}).ToArray();
+                    rosterGrid.ItemsSource=roster.OrderBy(x=>ClassName(x.ClassId)).ThenBy(x=>x.Number).Select(x=>new{Class=ClassName(x.ClassId),x.Number,x.Name,From=x.EnrolledFrom??x.Year,To=x.EnrolledTo??""}).ToArray();
+                    var records=ReadAttendance().Where(x=>x.Key.Year==d.YearFrom).OrderBy(x=>x.Key.Date).ThenBy(x=>x.Key.Period).ThenBy(x=>x.Key.GroupId).ToArray();
+                    var labels=new[]{"出席","欠席","特殊欠席","遅刻","早退"};
+                    attendance.ItemsSource=records.SelectMany(x=>x.Entries.Select(e=>new{Date=x.Key.Date,Period=x.Key.Period,Group=d.GroupName(x.Key.GroupId),Number=byId.TryGetValue(e.StudentId,out var student)?student.Number:0,Name=student?.Name??"名列参照不可",Status=labels[e.Code]})).ToArray();
+                    summary.Text=d.YearFrom+" ～ "+d.YearTo+" · 確定実績 "+d.Actuals.Count+"件 / 名列 "+roster.Length+"件 / 出欠実施単位 "+records.Length+"件";
+                }catch{actual.ItemsSource=rosterGrid.ItemsSource=attendance.ItemsSource=null;summary.Text="保全ファイルまたは個人データを読み込めません。";}
+            }
+            picker.SelectionChanged+=(_,_)=>Load();Load();p.Children.Add(tabs);w.Content=p;w.ShowDialog();
+                }catch{MessageBox.Show(management??this,"過年度の記録を読み込めません。既存記録は変更していません。");}finally{privateRosterOpen=previous;}
     }
     private void PrivateDataRecovery()
     {

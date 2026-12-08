@@ -69,7 +69,7 @@ internal sealed partial class DeskWindow : Window
     private void Error(Exception e) => MessageBox.Show(this, e is InvalidDataException or ArgumentException or InvalidOperationException or FormatException ? e.Message : "処理に失敗しました。元データは維持されています。", "KOMU DESK");
     private bool Commit(SchoolData candidate,bool renderWidget=true)
     {
-        try { candidate.Validate(); SchoolMaster.GuardTransition(data,candidate); GuardRosterMaster(candidate); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); data=candidate; if(renderWidget)Render(); return true; }
+        try { candidate.Validate(); GuardYearBoundary(candidate); SchoolMaster.GuardTransition(data,candidate); GuardRosterMaster(candidate); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); data=candidate; if(renderWidget)Render(); return true; }
         catch(Exception e) { Error(e); return false; }
     }
     private void GuardRosterMaster(SchoolData candidate)
@@ -201,7 +201,7 @@ internal sealed partial class DeskWindow : Window
         var exam=new CheckBox{Content="考査を授業数に含める",IsChecked=data.CountExams,Margin=new Thickness(0,10,0,0)};
         var free=new CheckBox{Content="空き時間を表示",IsChecked=data.Display.ShowFree};
         Add(p,Text("年度開始 (yyyy-MM-dd)"),from,Text("年度終了"),to,exam,free,Text("時間割の有効期間も年度内に設定してください。",12,false,Muted),
-            Btn("保存",()=>{var d=data.Clone();if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime z)return;if(SchoolData.Iso(a)!=data.YearFrom||SchoolData.Iso(z)!=data.YearTo){try{if(data.Actuals.Count>0||ReadRoster().Any(x=>x.Year==data.YearFrom)||ReadAttendance().Any(x=>x.Key.Year==data.YearFrom)||ReadExams().Any(x=>x.Year==data.YearFrom)){MessageBox.Show(w,"記録のある年度は「新年度を開始」から切り替えてください。");return;}}catch{MessageBox.Show(w,"既存記録を確認できません。年度は変更しません。");return;}}d.YearFrom=SchoolData.Iso(a);d.YearTo=SchoolData.Iso(z);d.CountExams=exam.IsChecked==true;d.Display.ShowFree=free.IsChecked==true;if(Commit(d))w.Close();}));
+            Btn("保存",()=>{var d=data.Clone();if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime z)return;d.YearFrom=SchoolData.Iso(a);d.YearTo=SchoolData.Iso(z);d.CountExams=exam.IsChecked==true;d.Display.ShowFree=free.IsChecked==true;if(Commit(d))w.Close();}));
         w.Content=PageScroll(p);w.ShowDialog();
     }
     private void LessonDetail(Lesson l)
