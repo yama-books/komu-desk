@@ -149,7 +149,14 @@ internal sealed partial class DeskWindow
     }
     private FrameworkElement BuildExamHub(Action<Action> modal)
     {
-        var p=new StackPanel();Add(p,Text("考査管理",24,true),Text(data.Academic==null?"学期・考査期間が未設定です。":"学期・考査期間の設定を利用します。",12,false,Muted));
+        var p=new StackPanel();Add(p,Text("考査管理",24,true),Text(data.Academic==null?"自動判定と日別指定を利用します。":"確定済み学期・考査設定を優先します。",12,false,Muted));
+        var auto=new CheckBox{Content="カレンダーの期末考査開始から通常授業を自動停止",IsChecked=data.AutoAcademicEnabled,Margin=new Thickness(0,8,0,8)};
+        auto.Click+=(_,_)=>{var d=data.Clone();d.AutoAcademicEnabled=auto.IsChecked==true;if(!Commit(d))auto.IsChecked=data.AutoAcademicEnabled;else refreshManagement?.Invoke();};
+        p.Children.Add(auto);
+        var resumeAuto=new CheckBox{Content="始業式の翌日から通常授業を再開",IsChecked=data.Academic?.ResumeNextDay??data.AutoAcademicResumeNextDay,IsEnabled=data.Academic==null,Margin=new Thickness(0,0,0,8)};
+        resumeAuto.Click+=(_,_)=>{var d=data.Clone();d.AutoAcademicResumeNextDay=resumeAuto.IsChecked==true;if(!Commit(d))resumeAuto.IsChecked=data.AutoAcademicResumeNextDay;else refreshManagement?.Invoke();};
+        p.Children.Add(resumeAuto);
+        p.Children.Add(Text(data.AutoAcademicContextReady?"終了日が未確認でも開始日から停止。再開予定がなければ年度内は休止を維持します。入力済み出欠・確定実績・日別指定は優先します。":"出欠記録を読めないため自動判定を保留しています。",12,false,Muted));
         p.Children.Add(Tool("calendar","学期・考査の設定",()=>modal(AcademicSettings)));
         p.Children.Add(Primary("spreadsheet","考査出欠を開く",()=>modal(OpenExamAttendance)));p.Children.Add(Text("考査ごとの欠席・欠番・対象外を管理し、確認後に採点ナビ向けExcel（仮形式）を出力します。",13,false,Muted));
         return PageScroll(p);
@@ -391,14 +398,14 @@ internal sealed partial class DeskWindow
         for(int i=0;i<=periods.Length;i++)grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         void Put(UIElement element,int r,int c){Grid.SetRow(element,r);Grid.SetColumn(element,c);grid.Children.Add(element);}
         Put(Text("時限",12,true,Muted),0,0);
-        for(int j=0;j<7;j++){var d=dates[j];var head=WidgetButton(Text(DayText(d)+(days[j].Configured?"":" · 未設定"),11,true),"日別変更 "+DayText(d),()=>modal(()=>EditDay(d)),false);head.ContextMenu=CalendarDayMenu(d,modal);Put(head,0,j+1);}
+        for(int j=0;j<7;j++){var d=dates[j];var head=WidgetButton(Text(DayText(d)+(days[j].AcademicState is "exam" or "closed"?" · 授業休止":days[j].Configured?"":" · 未設定"),11,true),"日別変更 "+DayText(d),()=>modal(()=>EditDay(d)),false);head.ContextMenu=CalendarDayMenu(d,modal);Put(head,0,j+1);}
         for(int i=0;i<periods.Length;i++)
         {
             int n=periods[i];var bell=data.Bells.Find(b=>b.Number==n);var label=new StackPanel();
             Add(label,Text(n+"限",14,true),Text("時刻は各日の授業に表示",10,false,Muted));Put(CardBox(label),i+1,0);
             for(int j=0;j<7;j++)
             {
-                var d=dates[j];var l=days[j].Lessons.FirstOrDefault(l=>l.Period==n);
+                var d=dates[j];var l=days[j].VisibleLessons.FirstOrDefault(l=>l.Period==n);
                 if(l==null){var empty=WidgetButton(Text(days[j].Configured?"＋":"未設定",11,false,Muted),"時限変更 "+DayText(d)+" "+n+"限",()=>modal(()=>EditLedgerSlot(d,n)),false);empty.Margin=new Thickness(2);empty.MinHeight=64;Put(empty,i+1,j+1);continue;}
                 var labels=new WrapPanel();AddGroupLabels(labels,l.GroupId);
                 var cell=new StackPanel();Add(cell,labels,Text(l.Start+"–"+l.End,10,false,Muted),Text(StateText(new AgendaRow(d,"lesson","",data.GroupName(l.GroupId),l.Start,2,l.State,l)),10,false,Muted));

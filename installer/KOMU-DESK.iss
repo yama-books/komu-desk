@@ -4,8 +4,8 @@
 #ifndef OutputDirPath
   #error OutputDirPath must be supplied
 #endif
-#define AppVersion "0.1.31"
-#define AppLabel "0.1.31-preview"
+#define AppVersion "0.1.32"
+#define AppLabel "0.1.32-preview"
 
 [Setup]
 AppId={{6C9F8A23-AB71-462E-93FA-AB38A913167C}

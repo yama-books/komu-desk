@@ -199,17 +199,17 @@ internal sealed partial class DeskWindow
         body.Children.Add(Hairline());
         var now=DateTime.Now;var result=LessonEngine.Day(data,day,now);
         if(nextLessonCard!=null&&LessonEngine.Day(data,now.Date,now).Lessons.Any(l=>l.State=="remaining"))body.Children.Add(nextLessonCard);
-        bool empty=result.Lessons.Count==0;bool expanded=!empty||widgetEmptyExpandedDay==day.Date;
+        var visible=result.VisibleLessons;bool empty=visible.Count==0;bool expanded=!empty||widgetEmptyExpandedDay==day.Date;
         var toggle=WidgetButton(GlyphText(expanded?"chevron-down":"chevron-right",empty?(expanded?"閉じる":result.Configured?"授業なし":"未設定"):"",13),expanded?"時間割を折りたたむ":"空の時間割を展開",()=>{widgetEmptyExpandedDay=expanded?null:day.Date;Render();});
         var editWeek=WidgetButton(GlyphText("edit","編集",14),"週間時間割を編集",PaintWeekly);var editDay=WidgetButton(GlyphText("edit","変更",14),"日別変更",()=>EditDay(day));
         body.Children.Add(empty?Heading("時間割",toggle,editDay):Heading("時間割",editWeek,editDay));
-        if(!expanded)return;
         var schedule=DayScheduleLabel(day);if(schedule!="")body.Children.Add(Text(schedule,12,true,Muted));
+        if(!expanded)return;
         if(!result.Configured)body.Children.Add(Small("この日の時間割は未設定です。"));
         var highlight=day.Date==now.Date?result.Lessons.FirstOrDefault(l=>l.State=="remaining"):null;
-        foreach(var n in data.Bells.Select(x=>x.Number).Concat(result.Lessons.Select(x=>x.Period)).Distinct().Order())
+        foreach(var n in data.Bells.Select(x=>x.Number).Concat(visible.Select(x=>x.Period)).Distinct().Order())
         {
-            var l=result.Lessons.FirstOrDefault(x=>x.Period==n);var change=data.Days.Find(x=>x.Date==SchoolData.Iso(day));var b=SchoolSetup.BellsFor(data,change,day).FirstOrDefault(x=>x.Number==n);
+            var l=visible.FirstOrDefault(x=>x.Period==n);var change=data.Days.Find(x=>x.Date==SchoolData.Iso(day));var b=SchoolSetup.BellsFor(data,change,day).FirstOrDefault(x=>x.Number==n);
             if(l==null&&!data.Display.ShowFree)continue;
             var row=new DockPanel{LastChildFill=true,MinHeight=30};
             var prefix=Small($"{n}限  {l?.Start??b?.Start??""}");prefix.Width=76;DockPanel.SetDock(prefix,Dock.Left);row.Children.Add(prefix);

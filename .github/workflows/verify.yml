@@ -200,7 +200,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $src = (Resolve-Path release-publish).Path
           $version = [System.Reflection.AssemblyName]::GetAssemblyName((Join-Path $src 'KOMU-DESK.dll')).Version
-          if ($version -ne [Version]'0.1.31.0') { throw "Unexpected candidate version $version" }
+          if ($version -ne [Version]'0.1.32.0') { throw "Unexpected candidate version $version" }
           $bad = Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.xlsx','.xls','.csv','.db','.sqlite','.sqlite3','.bin','.ps1','.bat','.cmd' -or $_.Name -match '^(data\.json|roster\.bin|attendance\.bin|exam-attendance\.bin|calendar-state\.bin)(\.previous)?$' -or $_.FullName -match '[/\\]PrivateData[/\\]' }
           if ($bad) { throw 'Prohibited data or script in update package' }
           New-Item -ItemType Directory -Force dist | Out-Null
@@ -213,7 +213,7 @@ jobs:
       - name: Verify actual ZIP using application updater
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath (Resolve-Path release-publish/KOMU-DESK.exe) -ArgumentList @('--verify-update-package','dist/komu-desk-windows-x64-preview.zip','dist/SHA256SUMS.txt','v0.1.31-preview','offline-extracted') -PassThru
+          $p = Start-Process -FilePath (Resolve-Path release-publish/KOMU-DESK.exe) -ArgumentList @('--verify-update-package','dist/komu-desk-windows-x64-preview.zip','dist/SHA256SUMS.txt','v0.1.32-preview','offline-extracted') -PassThru
           if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Package verification timed out' }
           if ($p.ExitCode -ne 0 -or !(Test-Path offline-extracted/KOMU-DESK.exe)) { throw 'Updater rejected package' }
       - name: Launch packaged app with outbound connections blocked
@@ -256,7 +256,7 @@ jobs:
           } finally { $zip.Dispose() }
       - uses: actions/upload-artifact@v4
         with:
-          name: komu-desk-v0.1.31-update-candidate
+          name: komu-desk-v0.1.32-update-candidate
           path: dist/
           if-no-files-found: error
           retention-days: 30
@@ -268,7 +268,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: komu-desk-v0.1.31-update-candidate
+          name: komu-desk-v0.1.32-update-candidate
           path: dist
       - name: Build offline Inno Setup installer from verified ZIP
         shell: pwsh
@@ -315,7 +315,7 @@ jobs:
           Write-Host 'Web installer rejects unattended invocation; live download requires published exact release asset.'
       - uses: actions/upload-artifact@v4
         with:
-          name: komu-desk-v0.1.31-installer
+          name: komu-desk-v0.1.32-installer
           path: setup-dist/
           if-no-files-found: error
           retention-days: 30
