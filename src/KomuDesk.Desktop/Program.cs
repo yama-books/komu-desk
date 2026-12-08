@@ -76,6 +76,7 @@ internal static class Program
             if(smoke&&args.Contains("--menu-preview")){window.Width=600;window.Height=780;window.Content=window.BuildSettingsContent(_=>{},()=>{});}
             if(smoke&&args.Contains("--tray-preview")){window.CheckTrayResources();window.Width=530;window.Height=780;window.Content=window.BuildTraySettings(()=>{});}
             if(smoke&&args.Contains("--retention-test"))CheckRetention();
+            if(smoke&&args.Contains("--recovery-test"))window.CheckRecovery();
             if(smoke&&args.Contains("--roster-test"))window.CheckRosterVault();
             if(smoke&&args.Contains("--attendance-preview")){window.CheckAttendanceVault();window.Width=1040;window.Height=720;window.Content=window.AttendancePreview();}
             if(smoke&&args.Contains("--exam-preview")){window.Width=1040;window.Height=720;window.Content=window.ExamPreview();}

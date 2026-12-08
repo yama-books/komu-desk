@@ -97,7 +97,7 @@ jobs:
       - name: Check roster encrypted local storage
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/roster-vault.png","--roster-test","--generic-roster-test") -PassThru
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/roster-vault.png","--roster-test","--generic-roster-test","--recovery-test") -PassThru
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Roster vault timed out" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/roster-vault.png")) { throw "Roster vault failed" }
       - name: Render fictional exam attendance and verify isolated vault
@@ -235,7 +235,7 @@ jobs:
               if (!($profiles | Where-Object { $_.Name -eq $profile -and $_.Enabled -eq 'True' })) { throw 'Active network profile firewall is disabled' }
             }
             Write-Host 'Application-specific outbound block verified in ActiveStore'
-            $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-offline.png','--roster-test','--generic-roster-test','--setup-interaction','--master-interaction','--academic-interaction') -PassThru
+            $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-offline.png','--roster-test','--generic-roster-test','--recovery-test','--setup-interaction','--master-interaction','--academic-interaction') -PassThru
             if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Offline package smoke timed out' }
             if ($p.ExitCode -ne 0 -or !(Test-Path package-offline.png)) { if (Test-Path package-offline.png.error.txt) { Get-Content package-offline.png.error.txt }; throw 'Offline package smoke failed' }
             $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-attendance.png','--attendance-preview') -PassThru
