@@ -14,11 +14,11 @@ internal static class PrivacyCases
         var calendar=Path.Combine(src,"KomuDesk.Calendar");
         var project=File.ReadAllText(Path.Combine(calendar,"KomuDesk.Calendar.csproj"));
         Check(!project.Contains("ProjectReference"),"privacy calendar assembly has no Core/Desktop reference");
-        var restricted=new Regex(@"\b(RosterStudent|AttendanceSession|RosterVault|AttendanceVault|PrivateVaultLocation|SchoolData|GenericRoster)\b");
+        var restricted=new Regex(@"\b(RosterStudent|AttendanceSession|RosterVault|AttendanceVault|ExamVault|ExamSession|ExamAttendance|PrivateVaultLocation|SchoolData|GenericRoster)\b");
         Check(Directory.EnumerateFiles(calendar,"*.cs",SearchOption.TopDirectoryOnly).All(p=>!restricted.IsMatch(File.ReadAllText(p))),"privacy calendar client no private types");
         Check(!restricted.IsMatch(File.ReadAllText(Path.Combine(src,"KomuDesk.Desktop","UpdateClient.cs"))),"privacy update client no private types");
         var network=new Regex(@"\b(HttpClient|HttpWebRequest|WebClient|TcpClient|TcpListener|Socket|WebRequest)\b");
-        foreach(var file in new[]{"GenericRoster.cs","RosterImport.cs","RosterCommit.cs","Attendance.cs"})
+        foreach(var file in new[]{"GenericRoster.cs","RosterImport.cs","RosterCommit.cs","Attendance.cs","ExamAttendance.cs"})
             Check(!network.IsMatch(File.ReadAllText(Path.Combine(src,"KomuDesk.Core",file))),"privacy no network API in "+file);
         var school=SchoolData.Empty(new DateTime(2026,4,1));SchoolSetup.Register(school,"架空学年","架空科目",new[]{"A"});
         var pupil=new RosterStudent(Guid.NewGuid().ToString("N"),school.YearFrom,school.Classes[0].Id,1,"PRIVATE_NAME_CANARY","","","PRIVATE_ID_CANARY",Extra:new(){{"PRIVATE_KEY_CANARY","PRIVATE_VALUE_CANARY"}});
