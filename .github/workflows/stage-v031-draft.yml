@@ -1,0 +1,81 @@
+name: Stage verified v0.1.31 draft
+on:
+  push:
+    branches: [release/app034-v031-draft]
+    paths: ['.github/workflows/stage-v031-draft.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: app034-v031-draft
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify exact source CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/47958993483 --jq '.head_sha + " " + .conclusion')" = '8a5ea72a4ac56e9f45c4e5247bb81e96d6b650ee success'
+          gh api repos/$GH_REPO/actions/runs/47958993483/jobs --jq '.jobs | length == 5 and all(.[]; .conclusion == "success")' | grep -Fx true
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47958993483
+          name: komu-desk-v0.1.31-update-candidate
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47958993483
+          name: komu-desk-v0.1.31-installer
+          path: dist
+      - name: Validate digests and stage draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v0.1.31-preview
+          target=8a5ea72a4ac56e9f45c4e5247bb81e96d6b650ee
+          ziphash=f4c5132796c4bda75585177eab3960c23a48f48afd2e32844f9259b23bdf596e
+          setuphash=a1b07c109dfb5db297ed22d58841708fd1bff77a3e928a6c51f093370c8e2880
+          webhash=55d57ccd9e4253574ac1380ffa75e573b8833fe399ee02b7920c570d95f2e97e
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          sha256sum -c SETUP-SHA256.txt
+          sha256sum -c WEB-SETUP-SHA256.txt
+          printf '%s  %s\n' "$ziphash" komu-desk-windows-x64-preview.zip | sha256sum -c -
+          printf '%s  %s\n' "$setuphash" KOMU-DESK-Setup.exe | sha256sum -c -
+          printf '%s  %s\n' "$webhash" KOMU-DESK-Web-Setup.exe | sha256sum -c -
+          test "$(stat -c %s komu-desk-windows-x64-preview.zip)" = 77245329
+          test "$(stat -c %s KOMU-DESK-Web-Setup.exe)" = 2121564
+          if gh api --paginate repos/$GH_REPO/releases --jq '.[].tag_name' | grep -Fx "$tag"; then
+            echo 'Release already exists: refusing overwrite.'
+            exit 1
+          fi
+          if gh api repos/$GH_REPO/git/ref/tags/$tag >/dev/null 2>&1; then
+            echo 'Tag already exists: refusing overwrite.'
+            exit 1
+          fi
+          cat >/tmp/notes.md <<'EOF'
+          未署名の架空データ評価候補。公開承認・校務端末実機通信検収は未完。
+          - 7メニュー、授業管理・出欠・帳票統合、Excel風名列取り込み。
+          - 考査出欠、曖昧検索・Enter、欠番・対象外、一括Excel/TSV仮出力。
+          - 年度保全、過年度閲覧、同一Windowsユーザー暗号化バックアップ・復元。
+          - オフライン版、バージョンとハッシュを固定した軽量Web版、更新ZIP。
+          - Core各455件、Windows、通信遮断下の配布物、インストーラー検証合格。
+          - 正式な採点ナビ様式・実機IME・通信監査・更新・Web版の実ダウンロードは未確認。実データ投入不可。Google編集無効。電子署名未取得。
+          Source: 8a5ea72a4ac56e9f45c4e5247bb81e96d6b650ee
+          CI: https://github.com/yama-books/komu-desk/actions/runs/47958993483
+          EOF
+          gh release create "$tag" komu-desk-windows-x64-preview.zip SHA256SUMS.txt KOMU-DESK-Setup.exe SETUP-SHA256.txt KOMU-DESK-Web-Setup.exe WEB-SETUP-SHA256.txt --target "$target" --draft --prerelease --title "KOMU DESK v0.1.31-preview" --notes-file /tmp/notes.md
+          id="$(gh api repos/$GH_REPO/releases --jq '.[] | select(.tag_name=="v0.1.31-preview" and .draft) | .id')"
+          test -n "$id"
+          gh api repos/$GH_REPO/releases/$id > /tmp/staged.json
+          jq -e --arg target "$target" --arg zip "sha256:$ziphash" --arg setup "sha256:$setuphash" --arg web "sha256:$webhash" '.draft and .target_commitish==$target and (.assets|length)==6 and any(.assets[]; .name=="komu-desk-windows-x64-preview.zip" and .size==77245329 and .digest==$zip) and any(.assets[]; .name=="KOMU-DESK-Setup.exe" and .digest==$setup) and any(.assets[]; .name=="KOMU-DESK-Web-Setup.exe" and .size==2121564 and .digest==$web) and any(.assets[]; .name=="SHA256SUMS.txt") and any(.assets[]; .name=="SETUP-SHA256.txt") and any(.assets[]; .name=="WEB-SETUP-SHA256.txt")' /tmp/staged.json
+          jq '{id,tag_name,draft,prerelease,target_commitish,assets:[.assets[]|{name,size,digest}]}' /tmp/staged.json
+          echo 'Draft only; no publication.'
