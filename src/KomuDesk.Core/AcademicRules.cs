@@ -4,14 +4,21 @@ namespace KomuDesk.Core;
 
 // S1a: pure preview. No mutation, persistence, network, or automatic application.
 // Inputs use the school's local calendar dates. Google normalization/selection is a caller responsibility.
-public sealed record AcademicEvent(string Source, string SourceId, string EventId, string Revision, string Date, string Title);
+public sealed record AcademicEvent(string Source, string SourceId, string EventId, string Revision, string Date, string Title)
+{
+    public string? CalendarEndDate {get;init;}
+}
 public sealed record AcademicTitleRule(string Title, string Kind);
 public sealed record AcademicCandidate(string Date, string Kind, AcademicEvent[] Sources);
 public sealed record AcademicSourceDiff(string Kind,string ApprovedDate,string CurrentDate,string Status);
 public sealed record AcademicBoundary(string Date, string Kind, AcademicEvent[] Sources);
 public sealed record AcademicExamWindow(string Id, AcademicBoundary Start, AcademicBoundary? End, string ProfileId);
 public sealed record AcademicTermPlan(AcademicBoundary? Start, AcademicExamWindow? Final, AcademicExamWindow[] Midterms);
-public sealed record AcademicDay(string Date, string State, string Reason, string? ExamId = null, string? ProfileId = null);
+public sealed record AcademicDay(string Date, string State, string Reason, string? ExamId = null, string? ProfileId = null)
+{
+    // null means all grades; populated only for calendar-derived partial closures.
+    public string[]? AutomaticGradeIds {get;init;}
+}
 public sealed record AcademicPreview(AcademicDay[] Days, string[] Issues);
 
 public static class AcademicRules
@@ -22,17 +29,7 @@ public static class AcademicRules
         new("中間考査開始","mid-start"), new("中間考査終了","mid-end")
     };
     public static string NormalizeTitle(string s) => string.Concat(s.Normalize(NormalizationForm.FormKC).Where(c=>!char.IsWhiteSpace(c)));
-    public static string? MatchKind(string title,IEnumerable<AcademicTitleRule> rules)
-    {
-        var normalized=NormalizeTitle(title);
-        var exact=rules.FirstOrDefault(r=>NormalizeTitle(r.Title)==normalized);
-        if(exact!=null)return exact.Kind;
-        const string prefix=@"(?:第?[123一二三]学期)?";
-        if(System.Text.RegularExpressions.Regex.IsMatch(normalized,"^"+prefix+@"期末考査(?:開始|第?[1一]日(?:目)?)$"))return "final-start";
-        if(System.Text.RegularExpressions.Regex.IsMatch(normalized,"^"+prefix+@"期末考査(?:終了|最終日)$"))return "final-end";
-        if(System.Text.RegularExpressions.Regex.IsMatch(normalized,"^"+prefix+@"始業式$"))return "term-start";
-        return null;
-    }
+    public static string? MatchKind(string title,IEnumerable<AcademicTitleRule> rules)=>AcademicTitleParser.Parse(title,rules)?.Kind;
     private static void Need(bool ok,string message) { if(!ok) throw new InvalidDataException(message); }
     private static bool Known(string k) => DefaultTitles.Any(t=>t.Kind==k);
     public static AcademicTitleRule[] ParseTitles(string text)

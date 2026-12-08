@@ -47,6 +47,7 @@ public class SchoolData
     [System.Text.Json.Serialization.JsonIgnore] public AcademicEvent[] AutoGoogleEvents {get;set;}=Array.Empty<AcademicEvent>();
     [System.Text.Json.Serialization.JsonIgnore] public HashSet<string> AutoGoogleSelected {get;set;}=new();
     [System.Text.Json.Serialization.JsonIgnore] public HashSet<string> AutoProtectedDates {get;set;}=new();
+    [System.Text.Json.Serialization.JsonIgnore] public HashSet<AttendanceKey> AutoProtectedLessons {get;set;}=new();
     [System.Text.Json.Serialization.JsonIgnore] public bool AutoAcademicContextReady {get;set;}=true;
     public static SchoolData Empty(DateTime today)
     {
@@ -67,6 +68,7 @@ public class SchoolData
         copy.AutoGoogleEvents=AutoGoogleEvents.ToArray();
         copy.AutoGoogleSelected=new(AutoGoogleSelected);
         copy.AutoProtectedDates=new(AutoProtectedDates);
+        copy.AutoProtectedLessons=new(AutoProtectedLessons);
         copy.AutoAcademicContextReady=AutoAcademicContextReady;
         return copy;
     }

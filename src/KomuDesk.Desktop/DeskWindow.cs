@@ -69,7 +69,7 @@ internal sealed partial class DeskWindow : Window
     private void Error(Exception e) => MessageBox.Show(this, e is InvalidDataException or ArgumentException or InvalidOperationException or FormatException ? e.Message : "処理に失敗しました。元データは維持されています。", "KOMU DESK");
     private bool Commit(SchoolData candidate,bool renderWidget=true)
     {
-        try { candidate.Validate(); GuardYearBoundary(candidate); SchoolMaster.GuardTransition(data,candidate); GuardRosterMaster(candidate); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); data=candidate; RefreshAutomaticAcademicGoogle(); if(renderWidget)Render(); return true; }
+        try { candidate.Validate(); GuardYearBoundary(candidate); SchoolMaster.GuardTransition(data,candidate); GuardRosterMaster(candidate); RefreshAutomaticAcademicGoogle(candidate); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); data=candidate; RefreshAutomaticAcademicGoogle(); if(renderWidget)Render(); return true; }
         catch(Exception e) { Error(e); return false; }
     }
     private void GuardRosterMaster(SchoolData candidate)
