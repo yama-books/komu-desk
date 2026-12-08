@@ -293,6 +293,26 @@ jobs:
       - name: Verify install, shortcuts, reinstall and uninstall
         shell: pwsh
         run: ./installer/verify-installer.ps1 -Setup setup-dist/KOMU-DESK-Setup.exe
+      - name: Build lightweight pinned web installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $out = (Resolve-Path setup-dist).Path
+          $hash = (Get-FileHash setup-dist/KOMU-DESK-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          & $compiler "/DOutputDirPath=$out" "/DFullSetupSHA256=$hash" installer/KOMU-DESK-Web.iss
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path setup-dist/KOMU-DESK-Web-Setup.exe)) { throw 'Web ISCC failed' }
+          $web = Get-Item setup-dist/KOMU-DESK-Web-Setup.exe
+          if ($web.Length -gt 5000000) { throw 'Web setup exceeded 5 MB' }
+          $digest = (Get-FileHash $web.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $out 'WEB-SETUP-SHA256.txt'),"$digest  KOMU-DESK-Web-Setup.exe`n",[Text.UTF8Encoding]::new($false))
+          Write-Host "Web installer bytes: $($web.Length)"
+          Write-Host "Web installer SHA256: $digest"
+          Write-Host "Web installer pinned full setup SHA256: $hash"
+          $p = Start-Process -FilePath $web.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru
+          if (!$p.WaitForExit(15000)) { $p.Kill(); throw 'Web installer unattended rejection timed out' }
+          if ($p.ExitCode -eq 0) { throw 'Web installer unattended invocation unexpectedly succeeded' }
+          Write-Host 'Web installer rejects unattended invocation; live download requires published exact release asset.'
       - uses: actions/upload-artifact@v4
         with:
           name: komu-desk-v0.1.31-installer
