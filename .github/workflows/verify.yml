@@ -210,6 +210,26 @@ jobs:
           [IO.File]::WriteAllText((Join-Path (Resolve-Path dist).Path 'SHA256SUMS.txt'),"$sha  komu-desk-windows-x64-preview.zip`n",[Text.UTF8Encoding]::new($false))
           Write-Host "Package SHA256: $sha"
           Write-Host "Package bytes: $((Get-Item $zip).Length)"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compute exact local package audit inputs
+        id: af_package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-Item -LiteralPath 'dist/komu-desk-windows-x64-preview.zip'
+          $digest = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "sha=$digest" >> $env:GITHUB_OUTPUT
+          "size=$($zip.Length)" >> $env:GITHUB_OUTPUT
+      - name: AF-Windows shared read-only package audit
+        uses: moyashimisosoup/app-factory/.github/actions/windows-legacy-audit@a29c0b968759c5e8faa9371e560d384cc0357ef0
+        with:
+          app: komu-desk
+          archive: dist/komu-desk-windows-x64-preview.zip
+          checksum: dist/SHA256SUMS.txt
+          expected-sha256: ${{ steps.af_package.outputs.sha }}
+          expected-size: ${{ steps.af_package.outputs.size }}
       - name: Verify actual ZIP using application updater
         shell: pwsh
         run: |
