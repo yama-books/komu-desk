@@ -1,6 +1,9 @@
 namespace KomuDesk.Core;
 
-public sealed record Lesson(string Date, int Period, string GroupId, string Start, string End, string Kind, string State, string Note = "", bool Countable = true, bool? EffectiveCount = null);
+public sealed record Lesson(string Date, int Period, string GroupId, string Start, string End, string Kind, string State, string Note = "", bool Countable = true, bool? EffectiveCount = null)
+{
+    public bool AutomaticSuppression {get;init;}
+}
 public sealed record DayResult(string Date, bool Configured, IReadOnlyList<Lesson> Lessons, string AcademicState = "", string AcademicNote = "")
 {
     public IReadOnlyList<Lesson> VisibleLessons=>Lessons.Where(l=>!AutomaticAcademic.HideCancelled(l)).ToArray();

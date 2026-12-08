@@ -83,7 +83,7 @@ public static class AcademicSchedule
                 // Explicit overrides are visible but conflicting derived periods are not counted.
                 lessons.Add(l with{State="unresolved",Note="学期・考査期間と個別変更が競合"});continue;
             }
-            lessons.Add(l with{State="cancelled",Note=state.Reason});
+            lessons.Add(l with{State="cancelled",Note=state.Reason,AutomaticSuppression=AutomaticAcademic.IsAutomatic(state)});
         }
         foreach(var row in assignments)
         {

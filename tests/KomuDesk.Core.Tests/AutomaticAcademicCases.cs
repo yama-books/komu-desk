@@ -33,6 +33,10 @@ internal static class AutomaticAcademicCases
         Check(!System.Text.Json.JsonSerializer.Serialize(google).Contains("AutoGoogle")&&!System.Text.Json.JsonSerializer.Serialize(recorded).Contains("AutoProtectedDates"),"auto runtime context not serialized");
         google.AutoAcademicContextReady=false;Check(Day(google,start).AcademicState=="","auto unreadable attendance fail closed");
         var falseTitle=d.Clone();falseTitle.Events.Clear();falseTitle.Events.Add(new LocalEvent{Date=SchoolData.Iso(start),Title="期末考査開始のお知らせ"});Check(Day(falseTitle,start).AcademicState=="","auto not substring notice");
+        var cancelledActual=confirmed.Clone();cancelledActual.Actuals[0].Held=false;cancelledActual.Actuals[0].Note="自動判定：架空の確定休講";
+        Check(Day(cancelledActual,start).VisibleLessons.Single().State=="cancelled","auto never hides confirmed cancelled record");
+        var overlap=d.Clone();overlap.Events.RemoveAll(e=>e.Title=="第三学期始業式");overlap.Events.Add(new LocalEvent{Date=SchoolData.Iso(end),Title="始業式"});
+        Check(Day(overlap,end).AcademicState=="exam"&&Day(overlap,end.AddDays(3)).Lessons.Single().State=="remaining","auto same-day end and resume preserves inclusive exam end");
         return passed;
     }
 }

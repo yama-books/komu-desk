@@ -3,7 +3,7 @@ public static class AutomaticAcademic
 {
     public const string Prefix="自動判定：";
     public static bool IsAutomatic(AcademicDay day)=>day.Reason.StartsWith(Prefix,StringComparison.Ordinal);
-    public static bool HideCancelled(Lesson l)=>l.State=="cancelled"&&l.Note.StartsWith(Prefix,StringComparison.Ordinal);
+    public static bool HideCancelled(Lesson l)=>l.State=="cancelled"&&l.AutomaticSuppression;
     public static AcademicPreview? Combine(SchoolData data,AcademicPreview? approved)
     {
         if(!data.AutoAcademicEnabled||!data.AutoAcademicContextReady)return approved;
@@ -29,7 +29,12 @@ public static class AutomaticAcademic
                 else if(stopped&&(kinds.Contains("term-start")||kinds.Contains("first-start")))
                 {
                     bool nextDay=kinds.Contains("term-start")&&(data.Academic?.ResumeNextDay??data.AutoAcademicResumeNextDay);
-                    if(nextDay){resume=date.AddDays(1);ended=true;}else{stopped=false;ended=false;resume=null;}
+                    if(kinds.Contains("final-end"))
+                    {
+                        resume=date.AddDays(1);ended=false;
+                        issues.Add(iso+"：考査終了と授業再開が同日。考査終了日を含めて休止します。");
+                    }
+                    else if(nextDay){resume=date.AddDays(1);ended=true;}else{stopped=false;ended=false;resume=null;}
                 }
             }
             prior.TryGetValue(iso,out var confirmed);
