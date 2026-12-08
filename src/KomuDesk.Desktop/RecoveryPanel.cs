@@ -43,7 +43,7 @@ internal sealed partial class DeskWindow
                     var dir=Path.GetDirectoryName(RosterVault.PathName)!;PrivateVaultLocation.VerifyDirectory(dir);
                     PrivateRecovery.Archive(data,dir);
                     // Explicit year migration only. Old year is archived before the single ordinary-store replacement.
-                    store.Save(next);data=next;countFrom=countTo=null;lessonGroupFilter="";rosterClassFilter="";day=agendaDate=a.Date;agendaFrom=a.Date;agendaTo=a.Date.AddDays(30);Render();w.Close();
+                    store.Save(next);data=next;RefreshAutomaticAcademicContext();countFrom=countTo=null;lessonGroupFilter="";rosterClassFilter="";day=agendaDate=a.Date;agendaFrom=a.Date;agendaTo=a.Date.AddDays(30);Render();w.Close();
                 }catch{note.Text="年度切替を完了できませんでした。元年度の記録を確認してください。作成済みの保全ファイルは残します。";}
             }),note);w.Content=PageScroll(p);w.ShowDialog();
         }finally{privateRosterOpen=previous;}
@@ -124,7 +124,7 @@ internal sealed partial class DeskWindow
                     else{var dlg=new OpenFileDialog{Filter="暗号化保全ファイル (*.bin)|*.bin",CheckFileExists=true,Multiselect=false};if(dlg.ShowDialog(w)!=true)return;source=dlg.FileName;PrivateRecovery.CheckExternal(source,PrivateVaultLocation.AppRoot);}
                     Validate(PrivateRecovery.LocalFile(source),true);
                     if(MessageBox.Show(w,"選択した種類の全年度記録を置き換えます。現在の暗号化ファイルは別名で保全します。他の種類のデータは変更しません。よろしいですか？","復元確認",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-                    PrivateRecovery.Restore(source,target,path=>Validate(path,true));note.Text="復元しました。元のファイルは別名で保持しています。";
+                    PrivateRecovery.Restore(source,target,path=>Validate(path,true));RefreshAutomaticAcademicContext();note.Text="復元しました。元のファイルは別名で保持しています。";
                 }catch{note.Text="復元できません。同じWindowsユーザーで作成した正常なファイルと、名列・出欠の対応を確認してください。";}
             }
             Add(p,Text("個人データ専用",22,true),Text("通常のJSONバックアップには含まれません。暗号化されたまま1種類ずつ保存・復元します。同じWindowsユーザーでの復旧専用で、PC間移行には対応しません。同期フォルダへの保存は避けてください。",13,false,Muted));Field(p,"対象",type);

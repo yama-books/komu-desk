@@ -95,7 +95,7 @@ internal sealed partial class DeskWindow
         string initial=Fingerprint(),reviewed="";
         var finish=ProtectDraft(w,()=>{End();return initial!=Fingerprint();});
         var cached=googleState?.Snapshot;var selectedGoogle=googleState?.Session.SelectedIds.ToHashSet()??new HashSet<string>();
-        var useGoogle=new CheckBox{Content="選択済みGoogleカレンダーの保存済み予定も候補に含める",IsEnabled=cached!=null&&selectedGoogle.Count>0,IsChecked=false};
+        var useGoogle=new CheckBox{Content="選択済みGoogleカレンダーの保存済み予定も候補に含める",IsEnabled=cached!=null&&selectedGoogle.Count>0,IsChecked=cached!=null&&selectedGoogle.Count>0};
         var candidateText=Text("",12,false,Muted);candidateText.TextWrapping=TextWrapping.Wrap;
         var candidates=Array.Empty<AcademicCandidate>();
         bool candidatesValid=false;
@@ -107,9 +107,9 @@ internal sealed partial class DeskWindow
             {
                 foreach(var e in cached.Events.Where(e=>selectedGoogle.Contains(e.CalendarId)))
                 {
-                    var rule=rules.SingleOrDefault(r=>AcademicRules.NormalizeTitle(r.Title)==AcademicRules.NormalizeTitle(e.Title));
-                    if(rule==null)continue;
-                    string date=AcademicRules.EventDate(e.Start,e.End,e.AllDay,rule.Kind,TimeZoneInfo.Local);
+                    var kind=AcademicRules.MatchKind(e.Title,rules);
+                    if(kind==null)continue;
+                    string date=AcademicRules.EventDate(e.Start,e.End,e.AllDay,kind,TimeZoneInfo.Local);
                     if(string.CompareOrdinal(date,cached.From)<0||string.CompareOrdinal(date,cached.To)>0)continue;
                     events.Add(new("google",e.CalendarId,e.Id,e.Start+"|"+e.End+"|"+e.Title,date,e.Title));
                 }

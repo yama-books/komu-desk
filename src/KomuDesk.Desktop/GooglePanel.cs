@@ -80,7 +80,7 @@ internal sealed partial class DeskWindow
             try{await task(cts.Token);status.Text=googleStatus;Build();}
             catch(OperationCanceledException){googleStatus="処理を中止しました。保存済み予定を維持します。";status.Text=googleStatus;}
             catch(Exception){googleStatus="連携処理に失敗しました。保存済みの予定は維持しています。";status.Text=googleStatus;}
-            finally{operation=null;ButtonStates();choices.IsEnabled=true;Render();}
+            finally{operation=null;ButtonStates();choices.IsEnabled=true;RefreshAutomaticAcademicGoogle();Render();refreshManagement?.Invoke();}
         }
         Button ActionButton(string title,Func<Task> work)
         {
@@ -148,7 +148,7 @@ internal sealed partial class DeskWindow
                 var from=SchoolData.ParseDate(data.YearFrom);var to=SchoolData.ParseDate(data.YearTo);
                 using var client=new GoogleCalendarClient();
                 var snapshot=await client.SyncAsync(session,from,to,ct);
-                var nextState=new GoogleState(session,snapshot);googleVault.Save(nextState);googleState=nextState;
+                var nextState=new GoogleState(session,snapshot);googleVault.Save(nextState);googleState=nextState;RefreshAutomaticAcademicGoogle();
                 var draft=data.Clone();int applied=ApplyAutomatic(draft);if(applied>0)Commit(draft);
                 googleStatus="同期成功 · "+snapshot.Events.Count+"件 · 手動同期";
             });
