@@ -1,0 +1,494 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using KomuDesk.Core;
+
+namespace KomuDesk.Desktop;
+internal sealed partial class DeskWindow
+{
+    private Window? management;
+    private string managementPage="home";
+    // Stable page IDs remain compatible with widget, search, update and report shortcuts.
+    private sealed record NavigationPage(string Id,string Icon,string Label);
+    private sealed record NavigationGroup(string Id,string Icon,string Label,NavigationPage[] Pages);
+    private static readonly NavigationGroup[] ManagementGroups=
+    [
+        new("home","home","ホーム",[new("home","home","ホーム")]),
+        new("calendar","calendar","カレンダー",[new("calendar","calendar","カレンダー")]),
+        new("lessons","notebook","授業管理",[new("timetable","timetable","時間割"),new("counts","lesson-count","授業数"),new("lesson-days","calendar","授業日・進度"),new("reports","printer","帳票")]),
+        new("students","classes","生徒・出欠",[new("attendance","spreadsheet","授業出欠"),new("roster","classes","生徒名列")]),
+        new("exams","calendar-month","考査管理",[new("exams","calendar","考査日程")]),
+        new("tasks","tasks","タスク",[new("tasks","tasks","タスク一覧"),new("timer","clock","タイマー")]),
+        new("settings","settings","設定",[new("settings","settings","環境・データ"),new("master","classes","学校・年度"),new("google","connection","Google連携"),new("updates","update","更新")])
+    ];
+    private readonly Dictionary<string,string> lastManagementPages=new();
+    private static NavigationGroup GroupFor(string id)=>ManagementGroups.FirstOrDefault(g=>g.Pages.Any(p=>p.Id==id))??ManagementGroups[0];
+    private static string CanonicalPage(string id)=>GroupFor(id).Pages.Any(p=>p.Id==id)?id:"home";
+    private DateTime agendaDate=DateTime.Today;
+    private string agendaMode="月";
+    private DateTime agendaFrom=DateTime.Today,agendaTo=DateTime.Today.AddDays(30);
+    private bool[] agendaSources={true,true,true,true};
+    private bool showCompleted,showAgendaFilters;
+    private Action? refreshManagement;
+    private static readonly string[] SourceIds={"local","google","lesson","task"};
+    private static readonly string[] SourceNames={"ローカル予定","Google予定","授業","タスク"};
+    private static string DayText(DateTime d)=>d.ToString("M月d日（ddd）",System.Globalization.CultureInfo.GetCultureInfo("ja-JP"));
+    private static Border CardBox(UIElement child)=>new(){Background=White,BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Padding=new Thickness(12),Margin=new Thickness(3),Child=child};
+    private static ScrollViewer PageScroll(UIElement child)=>new(){Content=child,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+    private void OpenManagement(string page="home",DateTime? date=null)
+    {
+        if(date.HasValue){agendaDate=date.Value.Date;agendaFrom=agendaDate;agendaTo=agendaDate.AddDays(30);}
+        managementPage=CanonicalPage(page);
+        if(management!=null){refreshManagement?.Invoke();if(management.WindowState==WindowState.Minimized)management.WindowState=WindowState.Normal;management.Activate();return;}
+        var w=Dialog("KOMU DESK · 管理",1360,900);
+        w.MinWidth=Math.Min(720,SystemParameters.WorkArea.Width);w.MinHeight=Math.Min(480,SystemParameters.WorkArea.Height);
+        management=w;w.Closing+=(_,e)=>{if(!ConfirmCalendarDraftClose())e.Cancel=true;};w.Closed+=(_,_)=>{ClearCalendarDraft();management=null;refreshManagement=null;};
+        w.Content=BuildManagementContent(page);
+        w.Show();
+    }
+    private void OpenAgenda()=>OpenManagement("calendar",day);
+    internal FrameworkElement BuildManagementContent(string initial)
+    {
+        managementPage=CanonicalPage(initial);
+        var root=new Grid();
+        var navCol=new ColumnDefinition{Width=new GridLength(176)};
+        root.ColumnDefinitions.Add(navCol);root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        var nav=new StackPanel{Margin=new Thickness(7)};
+        var panel=new Border{Background=Soft,Child=PageScroll(nav)};Grid.SetColumn(panel,0);root.Children.Add(panel);
+        var main=new ContentControl{Margin=new Thickness(5,4,5,6),HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};
+        var workspace=new Grid();workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});workspace.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(0)});workspace.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});workspace.RowDefinitions.Add(new RowDefinition{Height=new GridLength(0)});workspace.Children.Add(main);
+        var draftHost=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch,Margin=new Thickness(4),Visibility=Visibility.Collapsed};workspace.Children.Add(draftHost);
+        void ArrangeDraft(){bool visible=managementPage=="calendar"&&calendarDraft!=null;bool side=workspace.ActualWidth>=960;draftHost.Visibility=visible?Visibility.Visible:Visibility.Collapsed;workspace.ColumnDefinitions[1].Width=visible&&side?new GridLength(350):new GridLength(0);workspace.RowDefinitions[1].Height=visible&&!side?new GridLength(1,GridUnitType.Star):new GridLength(0);Grid.SetColumn(draftHost,side?1:0);Grid.SetRow(draftHost,side?0:1);if(!ReferenceEquals(draftHost.Content,calendarDraft))draftHost.Content=calendarDraft;}
+        workspace.SizeChanged+=(_,_)=>ArrangeDraft();
+        var content=new DockPanel{Margin=new Thickness(8,4,8,4)};
+        var commandBar=new StackPanel{Margin=new Thickness(8,4,8,0)};
+        var quick=new WrapPanel();Add(quick,Tool("add","新しい予定",()=>{if(managementPage=="calendar")StartCalendarDraft(false,agendaDate);else{EditAgendaEvent(DateTime.Today);refreshManagement?.Invoke();}}),Tool("tasks","新しいタスク",()=>{if(managementPage=="calendar")StartCalendarDraft(true,agendaDate);else{EditAgendaTask(null);refreshManagement?.Invoke();}}));
+        var search=BuildGlobalSearch(false);var subnav=new WrapPanel{Margin=new Thickness(0,2,0,3)};Add(commandBar,search,quick,subnav);DockPanel.SetDock(commandBar,Dock.Top);content.Children.Add(commandBar);content.Children.Add(workspace);Grid.SetColumn(content,1);root.Children.Add(content);
+        root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){FocusSearch(search);e.Handled=true;}};
+        bool compact=false;bool? manualCompact=null;
+        bool ShouldCompact()=>root.ActualWidth>0&&root.ActualWidth<760||(manualCompact??managementPage=="calendar");
+        void Select(string id){managementPage=CanonicalPage(id);Refresh();}
+        void Nav()
+        {
+            var active=GroupFor(managementPage);lastManagementPages[active.Id]=managementPage;
+            nav.Children.Clear();navCol.Width=new GridLength(compact?52:164);
+            var toggle=Tool("menu",compact?"メニュー展開":"メニュー折りたたみ",()=>{manualCompact=!compact;compact=ShouldCompact();Nav();},false);nav.Children.Add(toggle);
+            foreach(var group in ManagementGroups)
+            {
+                if(group.Id=="settings")nav.Children.Add(Hairline());
+                var b=Tool(group.Icon,group.Label,()=>Select(lastManagementPages.GetValueOrDefault(group.Id,group.Pages[0].Id)),!compact);
+                b.HorizontalContentAlignment=compact?HorizontalAlignment.Center:HorizontalAlignment.Left;
+                if(group.Id==active.Id){b.Background=White;b.BorderBrush=Ink;}
+                nav.Children.Add(b);
+            }
+            subnav.Children.Clear();subnav.Visibility=active.Pages.Length>1?Visibility.Visible:Visibility.Collapsed;
+            if(active.Pages.Length>1)foreach(var item in active.Pages)
+            {
+                var b=Tool(item.Icon,item.Label,()=>Select(item.Id));
+                if(item.Id==managementPage){b.Background=Soft;b.BorderBrush=Ink;}
+                subnav.Children.Add(b);
+            }
+            quick.Visibility=managementPage is "home" or "calendar"?Visibility.Visible:Visibility.Collapsed;
+        }
+        void Modal(Action action){action();if(!closing&&PendingUpdate==null)Refresh();}
+        void Refresh()
+        {
+            compact=ShouldCompact();Nav();
+            if(management!=null)management.Title="KOMU DESK · "+GroupFor(managementPage).Pages.First(x=>x.Id==managementPage).Label;
+            main.Content=managementPage switch{
+                "calendar"=>BuildAgenda(()=>Refresh(),Modal),
+                "timetable"=>BuildTimetablePage(Modal),
+                "counts"=>BuildCountsPage(Modal),
+                "lesson-days"=>BuildLessonDaysPage(Modal),
+                "attendance"=>BuildAttendanceHub(Modal,()=>Select("roster")),
+                "roster"=>BuildRosterHub(Modal),
+                "exams"=>BuildExamHub(Modal),
+                "tasks"=>BuildTasksPage(Modal),
+                "timer"=>SimplePage("タイマー","指定時刻・逆算・作業時間計測を小さな独立ウィンドウで利用できます。",("clock","タイマーを開く",OpenFocus),("settings","新しいタイマー",()=>{OpenFocus();ShowFocusSetup();}),("notebook","作業記録",()=>{OpenFocus();ShowFocusHistory();})),
+                "reports"=>BuildReportsContent(management??this),
+                "google"=>BuildGoogleOverview(Modal),
+                "master"=>BuildBasicSettingsPage(Modal),
+                "settings"=>BuildSettingsPage(Modal),
+                "updates"=>PageScroll(BuildUpdateContent()),
+                _=>BuildHome(Select,Modal)
+            };ArrangeDraft();calendarContextChanged?.Invoke();
+        }
+        root.SizeChanged+=(_,_)=>{bool next=ShouldCompact();if(next!=compact){compact=next;Nav();}};
+        refreshManagement=Refresh;
+        Refresh();return root;
+    }
+    private string rosterClassFilter="";
+    private FrameworkElement BuildRosterHub(Action<Action> modal)
+    {
+        var p=new StackPanel();Add(p,Text("生徒名列",24,true),Text("名列の確認・取り込み。氏名は専用画面でのみ表示します。",12,false,Muted));
+        var classes=new ComboBox{ItemsSource=new[]{new Choice("","全クラス")}.Concat(data.Classes.Select(c=>new Choice(c.Id,(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=data.Classes.Any(c=>c.Id==rosterClassFilter)?rosterClassFilter:"",MinWidth=180};
+        System.Windows.Automation.AutomationProperties.SetName(classes,"名列対象クラス");
+        classes.SelectionChanged+=(_,_)=>rosterClassFilter=classes.SelectedValue as string??"";
+        var actions=new WrapPanel();Add(actions,Primary("classes","名列を開く",()=>modal(()=>RosterSettings(false,classes.SelectedValue as string))),Tool("spreadsheet","名列取り込み",()=>modal(GenericRosterPreview)));
+        Add(p,Text("対象クラス",13,true),classes,actions,Text("年度 "+data.YearFrom+" ～ "+data.YearTo,12,false,Muted));
+        p.Children.Add(new Expander{Header="詳細",Content=Tool("spreadsheet","従来の名列貼り付け",()=>modal(()=>RosterSettings(true,classes.SelectedValue as string)))});
+        return PageScroll(p);
+    }
+    private FrameworkElement BuildAttendanceHub(Action<Action> modal,Action roster)
+    {
+        var p=new StackPanel();Add(p,Text("授業出欠",24,true),Text("担当授業と期間を選択します。氏名・出欠は専用画面内で扱います。",12,false,Muted));
+        var groups=new ComboBox{ItemsSource=GroupChoices(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=ValidLessonGroup(),MinWidth=180};
+        System.Windows.Automation.AutomationProperties.SetName(groups,"出欠対象授業");
+        var first=SchoolData.ParseDate(data.YearFrom);var last=SchoolData.ParseDate(data.YearTo);
+        var from=new DatePicker{SelectedDate=countFrom is DateTime a&&a>=first&&a<=last?a:first};
+        var to=new DatePicker{SelectedDate=countTo is DateTime b&&b>=first&&b<=last?b:last};
+        System.Windows.Automation.AutomationProperties.SetName(from,"出欠開始日");System.Windows.Automation.AutomationProperties.SetName(to,"出欠終了日");
+        var note=Text("",12,false,Muted);
+        bool Valid()=>groups.SelectedValue is string id&&data.Groups.Any(g=>g.Id==id)&&from.SelectedDate is DateTime a&&to.SelectedDate is DateTime b&&a>=first&&a<=b&&b<=last;
+        var open=Primary("spreadsheet","出欠簿を開く",()=>{if(!Valid())return;lessonGroupFilter=(string)groups.SelectedValue;countFrom=from.SelectedDate;countTo=to.SelectedDate;modal(()=>OpenAttendance(groupId:lessonGroupFilter,rangeFrom:countFrom,rangeTo:countTo));});
+        void Check(){open.IsEnabled=Valid();note.Text=open.IsEnabled?"未入力と出席確定は区別します。":"対象授業と年度内の期間を選択してください。";}
+        groups.SelectionChanged+=(_,_)=>{lessonGroupFilter=groups.SelectedValue as string??"";Check();};from.SelectedDateChanged+=(_,_)=>Check();to.SelectedDateChanged+=(_,_)=>Check();
+        var dates=new WrapPanel();Add(dates,from,Text("～"),to,Tool("calendar","年度全体",()=>{from.SelectedDate=first;to.SelectedDate=last;}));
+        var actions=new WrapPanel();Add(actions,open,Tool("classes","生徒名列へ",roster));Add(p,Text("担当授業",13,true),groups,Text("期間",13,true),dates,actions,note);Check();return PageScroll(p);
+    }
+    private FrameworkElement BuildExamHub(Action<Action> modal)
+    {
+        var p=new StackPanel();Add(p,Text("考査管理",24,true),Text(data.Academic==null?"学期・考査期間が未設定です。":"学期・考査期間の設定を利用します。",12,false,Muted));
+        p.Children.Add(Tool("calendar","学期・考査の設定",()=>modal(AcademicSettings)));
+        p.Children.Add(Primary("spreadsheet","考査出欠を開く",()=>modal(OpenExamAttendance)));p.Children.Add(Text("考査ごとの欠席・欠番・対象外を管理し、確認後に採点ナビ向けExcel（仮形式）を出力します。",13,false,Muted));
+        return PageScroll(p);
+    }
+    private static FrameworkElement SimplePage(string title,string detail,params (string Icon,string Label,Action Action)[] entries)
+    {
+        var p=new StackPanel();Add(p,Text(title,24,true),Text(detail,13,false,Muted));
+        foreach(var e in entries){var b=Tool(e.Icon,e.Label,e.Action);b.HorizontalAlignment=HorizontalAlignment.Left;p.Children.Add(b);}
+        return PageScroll(p);
+    }
+    private string GoogleSummary(DateTime date)
+    {
+        var s=googleState?.Snapshot;
+        if(googleState==null)return demo?"Google：デモ（通信なし）":"Google：未連携 / "+googleStatus;
+        if(s==null)return "Google：未取得 / "+googleStatus;
+        return "Google：最終取得 "+s.LastSuccessUtc.ToLocalTime().ToString("M/d HH:mm")+" / "+(string.CompareOrdinal(SchoolData.Iso(date),s.From)<0||string.CompareOrdinal(SchoolData.Iso(date),s.To)>0?"同期範囲外":googleStatus);
+    }
+    private IReadOnlyList<AgendaRow> Rows(DateTime d,bool filtered=true)
+    {
+        var rows=Agenda.Local(data,d,DateTime.Now,showCompleted).ToList();
+        var s=googleState?.Snapshot;
+        if(s!=null&&googleState!=null&&string.CompareOrdinal(SchoolData.Iso(d),s.From)>=0&&string.CompareOrdinal(SchoolData.Iso(d),s.To)<=0)
+            rows.AddRange(s.Events.Where(e=>googleState.Session.SelectedIds.Contains(e.CalendarId)&&e.OnDate(d)).Select(e=>{
+                int? from=null,to=null;
+                if(!e.AllDay)
+                {
+                    var a=DateTimeOffset.Parse(e.Start,System.Globalization.CultureInfo.InvariantCulture).LocalDateTime;
+                    var b=DateTimeOffset.Parse(e.End,System.Globalization.CultureInfo.InvariantCulture).LocalDateTime;
+                    from=(int)Math.Clamp((a-d.Date).TotalMinutes,0,1439);to=(int)Math.Clamp(Math.Ceiling((b-d.Date).TotalMinutes),0,1440);
+                }
+                return new AgendaRow(d.Date,"google",e.CalendarId+":"+e.Id+":"+e.Start,e.Title,e.DisplayTime(d),e.AllDay?0:e.DisplayTime(d)=="継続"?1:2,StartMinute:from,EndMinute:to);
+            }));
+        return Agenda.Sort(rows.Where(r=>!filtered||agendaSources[Array.IndexOf(SourceIds,r.Source)]));
+    }
+    private static string StateText(AgendaRow r)=>r.Source=="lesson"?(r.Lesson?.Kind=="exam"?"考査 · ":"")+(r.State switch{"confirmed"=>"確定","estimated"=>"推定","cancelled"=>"休講","unresolved"=>"要確認",_=>"予定"}):r.Source=="task"?(r.State=="done"?"完了":"未完了"):r.Source=="google"?"Google · 読取専用":"ローカル";
+    private static string SourceIcon(string source)=>source switch{"lesson"=>"timetable","task"=>"tasks","google"=>"connection",_=>"calendar"};
+    private FrameworkElement AgendaLine(AgendaRow r,Action<Action> modal)
+    {
+        var tone=ToneFor(r);var line=new DockPanel{Margin=new Thickness(0,2,0,2)};
+        var mark=ToneMark(tone,24);DockPanel.SetDock(mark,Dock.Left);line.Children.Add(mark);
+        var content=new StackPanel();
+        var meta=new WrapPanel();var icon=Glyph(SourceIcon(r.Source),13);icon.Margin=new Thickness(0,0,5,0);
+        Add(meta,icon,Text(r.Time,11,true,tone.Accent),Text(" · "+(r.Source=="task"&&r.State!="done"&&r.Day<DateTime.Today?"期限超過":StateText(r)),10,false,tone.Accent));
+        var title=Text(r.Title,14,true,Ink);title.TextWrapping=TextWrapping.Wrap;title.TextTrimming=TextTrimming.None;
+        System.Windows.Automation.AutomationProperties.SetName(title,"予定名");
+        Add(content,meta,title,Text(r.Source=="google"?"詳細・Googleで開く":r.Source=="lesson"?"授業詳細":"編集・削除",10,false,tone.Accent));
+        var button=WidgetButton(content,r.Title+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)),false);
+        button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Padding=new Thickness(3);button.MinWidth=0;button.ContextMenu=AgendaContextMenu(r,modal);
+        if(r.Lesson is Lesson lesson&&lesson.State is "confirmed" or "estimated" or "remaining")
+        {meta.Children.Add(Text(" · "+AttendanceStatus(lesson),10,false,Muted));var shortcut=Tool("spreadsheet","出欠簿",()=>modal(()=>OpenAttendance(lesson)),false);DockPanel.SetDock(shortcut,Dock.Right);line.Children.Add(shortcut);}
+        line.Children.Add(button);return ToneCard(line,tone);
+    }
+    private void OpenAgendaRow(AgendaRow r)
+    {
+        if(r.Lesson!=null){LessonDetail(r.Lesson);return;}
+        if(r.Source=="local"){EditAgendaEvent(r.Day,r.Key);return;}
+        if(r.Source=="task"){EditAgendaTask(r.Key,r.Day);return;}
+        var w=Dialog("Google予定",450,340);var p=new StackPanel{Margin=new Thickness(16)};
+        Add(p,Text(r.Title,20,true),Text(DayText(r.Day)+" "+r.Time),Text("Google予定は読み取り専用です。Googleカレンダーで該当日を開いて編集し、その後KOMU DESKで手動同期してください。",12,false,Muted));
+        var actions=new WrapPanel();Add(actions,Primary("calendar","Googleで該当日を開く",()=>{if(demo)return;try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://calendar.google.com/calendar/r/day/"+r.Day.ToString("yyyy/MM/dd",System.Globalization.CultureInfo.InvariantCulture)){UseShellExecute=true});}catch(Exception ex){Error(ex);}}),Tool("close","閉じる",w.Close));if(GoogleEditBuildEnabled&&googleState?.Session.EditMode==true&&googleState.Snapshot is {} snapshot){var matches=snapshot.Events.Where(x=>x.CalendarId+":"+x.Id+":"+x.Start==r.Key&&googleState.Session.SelectedIds.Contains(x.CalendarId)).ToArray();if(matches.Length==1)actions.Children.Add(Btn("所有予定を限定編集",()=>GoogleOwnedEdit(matches[0],w)));}
+        p.Children.Add(actions);w.Content=PageScroll(p);w.ShowDialog();
+    }
+    private void EditAgendaEvent(DateTime d,string? id=null)
+    {
+        var w=Dialog(id==null?"予定を追加":"予定を編集",490,570);Action done=w.Close;
+        w.Content=EventEditor(d,id,()=>done(),dirty=>done=ProtectDraft(w,dirty));w.ShowDialog();
+    }
+    private void EditAgendaTask(string? id,DateTime? due=null)
+    {
+        var w=Dialog(id==null?"タスク追加":"タスク編集",490,520);Action done=w.Close;
+        w.Content=TaskEditor(id,due,()=>done(),dirty=>done=ProtectDraft(w,dirty));w.ShowDialog();
+    }
+    private void EditDay(DateTime d)
+    {
+        var draft=data.Clone();var date=SchoolData.Iso(d);var item=draft.Days.SingleOrDefault(x=>x.Date==date);
+        var w=Dialog("日別変更 · "+DayText(d),460,520);var p=new StackPanel{Margin=new Thickness(16)};
+        var closed=new CheckBox{Content="この日は全休",IsChecked=item?.Closed==true,Margin=new Thickness(0,8,0,8)};
+        var forceNormal=new CheckBox{Content="学期自動判定にかかわらず通常授業を実施",IsChecked=item?.ForceNormalLessons==true,Margin=new Thickness(0,8,0,8)};
+        closed.Checked+=(_,_)=>forceNormal.IsChecked=false;forceNormal.Checked+=(_,_)=>closed.IsChecked=false;
+        var choices=new ComboBox{ItemsSource=new[]{"通常曜日","日曜日","月曜日","火曜日","水曜日","木曜日","金曜日","土曜日"},SelectedIndex=item?.Weekday is int n?n+1:0,MinHeight=32};
+        var reason=new TextBox{Text=item?.Reason??"",MinHeight=32};
+        var profile=new ComboBox{ItemsSource=new[]{new Choice("","日付の曜日時程（自動）"),new Choice("__normal__","通常時程（固定）")}.Concat(data.BellProfiles.Select(p=>new Choice(p.Id,p.Name))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=item?.UseNormalBells==true?"__normal__":item?.ProfileId??""};
+        var limit=new ComboBox{ItemsSource=new[]{"全時限"}.Concat(Enumerable.Range(1,20).Select(n=>n+"限まで")).ToArray(),SelectedIndex=item?.MaxPeriod??0};
+        var actions=new WrapPanel();
+        Add(actions,Tool("save","保存",()=>{
+            draft.Days.RemoveAll(x=>x.Date==date);
+            if(closed.IsChecked==true||forceNormal.IsChecked==true||choices.SelectedIndex>0||reason.Text.Trim()!=""||profile.SelectedIndex>0||limit.SelectedIndex>0)draft.Days.Add(new DayChange{Date=date,Closed=closed.IsChecked==true,ForceNormalLessons=forceNormal.IsChecked==true,Weekday=choices.SelectedIndex>0?choices.SelectedIndex-1:null,UseNormalBells=(string?)profile.SelectedValue=="__normal__",ProfileId=(string?)profile.SelectedValue=="__normal__"?"":(string?)profile.SelectedValue??"",MaxPeriod=limit.SelectedIndex>0?limit.SelectedIndex:null,Reason=reason.Text.Trim()});
+            if(Commit(draft))w.Close();
+        }),Tool("close","取消",w.Close),Tool("edit","個別時限・一括変更",()=>{w.Close();DayChanges();}));
+        var modes=new WrapPanel();var details=new StackPanel();
+        void Choose(string mode){details.Children.Clear();if(mode=="closed"){details.Children.Add(closed);details.Children.Add(forceNormal);}else if(mode=="weekday"){details.Children.Add(Text("変更先の曜日",13,true));details.Children.Add(choices);}else if(mode=="profile"){details.Children.Add(Text("変更先の時程",13,true));details.Children.Add(profile);}else if(mode=="limit"){details.Children.Add(Text("上限時限",13,true));details.Children.Add(limit);}else if(mode=="slots"){foreach(var period in data.Bells.Select(b=>b.Number).Order()){int n=period;var l=LessonEngine.Day(data,d,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);details.Children.Add(Btn(n+"限　"+(l==null?"空き":data.GroupName(l.GroupId)),()=>{w.Close();EditLedgerSlot(d,n);}));}}}
+        foreach(var m in new[]{("calendar","通常・全休","closed"),("calendar-week","曜日変更","weekday"),("bell","特別時程","profile"),("clock","短縮・上限","limit"),("timetable","個別時限","slots")}){var mode=m.Item3;modes.Children.Add(Tile(m.Item1,m.Item2,"選択して設定",()=>Choose(mode)));}
+        var state=Text("",12,false,Muted);void State()=>state.Text=$"全休 {(closed.IsChecked==true?"あり":"なし")} · 通常指定 {(forceNormal.IsChecked==true?"あり":"なし")} · 曜日 {choices.SelectedItem} · 時程 {(profile.SelectedItem as Choice)?.Label} · {limit.SelectedItem}";closed.Click+=(_,_)=>State();forceNormal.Click+=(_,_)=>State();choices.SelectionChanged+=(_,_)=>State();profile.SelectionChanged+=(_,_)=>State();limit.SelectionChanged+=(_,_)=>State();State();
+        Add(p,Text(DayText(d),18,true),Text("変更したい項目を選択。確定済み実績は保持します。",12,false,Muted),modes,state,details,Text("理由"),reason,actions);Choose(item?.Closed==true?"closed":item?.Weekday!=null?"weekday":item!=null&&item.ProfileId!=""?"profile":"closed");
+        w.Content=PageScroll(p);w.ShowDialog();
+    }
+    private FrameworkElement DayDetail(DateTime d,Action<Action> modal)
+    {
+        var p=new StackPanel();Add(p,Text(DayText(d),18,true),Text(GoogleSummary(d),11,false,Muted));
+        if(DayScheduleLabel(d)!="")p.Children.Add(Text(DayScheduleLabel(d),13,true));
+        var dayResult=LessonEngine.Day(data,d,DateTime.Now);
+        if(!dayResult.Configured)p.Children.Add(Text(dayResult.AcademicState=="unresolved"?"学期境界未確定：従来の時間割を暫定表示しています。":"この日の時間割は未設定です。",12,false,Muted));
+        var rows=Rows(d);
+        if(rows.Count==0)p.Children.Add(Text("表示する予定はありません。",13,false,Muted));
+        var lessons=rows.Where(r=>r.Source=="lesson").ToArray();if(lessons.Length>0){p.Children.Add(Text("授業",14,true));p.Children.Add(LessonBadges(lessons,modal));}
+        foreach(var section in new[]{("予定",new[]{"local","google"}),("タスク",new[]{"task"})}){var list=rows.Where(r=>section.Item2.Contains(r.Source)).ToArray();if(list.Length==0)continue;p.Children.Add(Text(section.Item1,14,true));foreach(var r in list)p.Children.Add(AgendaLine(r,modal));}
+        var actions=new WrapPanel();Add(actions,Tool("add","予定追加",()=>{if(managementPage=="calendar")StartCalendarDraft(false,d);else modal(()=>EditAgendaEvent(d));}),Tool("edit","日別変更",()=>modal(()=>EditDay(d))),Tool("add","タスク追加",()=>{if(managementPage=="calendar")StartCalendarDraft(true,d);else modal(()=>EditAgendaTask(null,d));}));p.Children.Add(actions);
+        return CardBox(p);
+    }
+    private FrameworkElement BuildAgenda(Action refresh,Action<Action> modal)
+    {
+        var outer=new DockPanel{AllowDrop=!demo};var header=new StackPanel();
+        outer.DragOver+=(_,e)=>{e.Effects=e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] a&&a.Length==1&&System.IO.Path.GetExtension(a[0]).Equals(".xlsx",StringComparison.OrdinalIgnoreCase)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
+        outer.Drop+=(_,e)=>{if(!demo&&e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] a&&a.Length==1&&System.IO.Path.GetExtension(a[0]).Equals(".xlsx",StringComparison.OrdinalIgnoreCase))modal(()=>ImportEventsFile(a[0]));e.Handled=true;};
+        Add(header,Text("カレンダー",24,true));
+        var toolbar=new WrapPanel();
+        void Shift(int n){agendaDate=agendaMode=="月"?agendaDate.AddMonths(n):agendaDate.AddDays(n*(agendaMode=="週"?7:1));if(agendaMode=="一覧"){int length=(agendaTo-agendaFrom).Days+1;agendaFrom=agendaFrom.AddDays(n*length);agendaTo=agendaTo.AddDays(n*length);agendaDate=agendaFrom;}refresh();}
+        Add(toolbar,Tool("chevron-left","前へ",()=>Shift(-1),false),Tool("calendar-today","今日",()=>{agendaDate=DateTime.Today;agendaFrom=agendaDate;agendaTo=agendaDate.AddDays(30);refresh();}),Tool("chevron-right","次へ",()=>Shift(1),false));
+        var pick=new DatePicker{SelectedDate=agendaDate,Width=135,Margin=new Thickness(3),VerticalAlignment=VerticalAlignment.Center};
+        pick.SelectedDateChanged+=(_,_)=>{if(pick.SelectedDate is DateTime d){agendaDate=d.Date;if(agendaMode=="一覧"){agendaFrom=d;agendaTo=d.AddDays(30);}refresh();}};toolbar.Children.Add(pick);
+        foreach(var pair in new[]{("月","calendar-month"),("週","calendar-week"),("日","calendar-day"),("一覧","calendar-list")})
+        {var b=Tool(pair.Item2,pair.Item1,()=>{agendaMode=pair.Item1;refresh();});if(agendaMode==pair.Item1){b.Background=Soft;b.BorderBrush=Ink;}toolbar.Children.Add(b);}
+        header.Children.Add(toolbar);
+        var imports=new WrapPanel();Add(imports,Tool("sync","Google同期",()=>modal(GoogleSettings)),Tool("spreadsheet","Excel予定",()=>modal(ImportMore)),Tool("spreadsheet","予定貼付",()=>modal(PasteEvents)),Tool("calendar","変更候補",()=>modal(ScheduleReview)),Tool("edit","ローカル予定の一括編集",()=>modal(Events)));
+        header.Children.Add(new Expander{Header="予定の取り込み・時間割連動",Content=imports,Margin=new Thickness(3,1,3,2)});
+        var filters=new WrapPanel{Margin=new Thickness(0,5,0,5)};filters.Children.Add(Glyph("filter",18));
+        for(int i=0;i<SourceIds.Length;i++){int n=i;var cb=new CheckBox{Content=SourceNames[i],IsChecked=agendaSources[i],Margin=new Thickness(5),VerticalContentAlignment=VerticalAlignment.Center};cb.Click+=(_,_)=>{agendaSources[n]=cb.IsChecked==true;refresh();};filters.Children.Add(cb);}
+        var completed=new CheckBox{Content="完了も表示",IsChecked=showCompleted,Margin=new Thickness(5)};completed.Click+=(_,_)=>{showCompleted=completed.IsChecked==true;refresh();};filters.Children.Add(completed);var filterBox=new Expander{Header="表示する予定・色の説明",Content=new StackPanel{Children={filters,ColorLegend()}},IsExpanded=showAgendaFilters,Margin=new Thickness(2)};filterBox.Expanded+=(_,_)=>showAgendaFilters=true;filterBox.Collapsed+=(_,_)=>showAgendaFilters=false;header.Children.Add(filterBox);
+        if(agendaMode=="一覧")
+        {
+            var ranges=new WrapPanel();
+            void Range(DateTime a,DateTime b){agendaFrom=a;agendaTo=b;agendaDate=a;refresh();}
+            Add(ranges,Btn("今日",()=>Range(DateTime.Today,DateTime.Today)),Btn("今週",()=>Range(Agenda.WeekStart(DateTime.Today),Agenda.WeekStart(DateTime.Today).AddDays(6))),Btn("今月",()=>Range(Agenda.MonthStart(DateTime.Today),Agenda.MonthStart(DateTime.Today).AddMonths(1).AddDays(-1))));
+            var a=new DatePicker{SelectedDate=agendaFrom,Width=130};var b=new DatePicker{SelectedDate=agendaTo,Width=130};
+            Add(ranges,a,Text("～"),b,Btn("表示",()=>{try{if(a.SelectedDate is DateTime x&&b.SelectedDate is DateTime z){Agenda.Range(x,z);Range(x,z);}}catch(Exception ex){Error(ex);}}));header.Children.Add(ranges);
+        }
+        DockPanel.SetDock(header,Dock.Top);outer.Children.Add(header);
+        if(agendaMode=="日"){outer.Children.Add(PageScroll(DayDetail(agendaDate,modal)));return outer;}
+        if(agendaMode=="一覧"){outer.Children.Add(AgendaList(modal));return outer;}
+        if(agendaMode=="週"){outer.Children.Add(WeekTimeline(refresh,modal));return outer;}
+        var days=new Grid{MinWidth=630};for(int i=0;i<7;i++)days.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        days.RowDefinitions.Add(new RowDefinition{Height=new GridLength(29)});
+        int gridRows=agendaMode=="月"?6:1;for(int i=0;i<gridRows;i++)days.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        void Place(UIElement element,int row,int col){Grid.SetRow(element,row);Grid.SetColumn(element,col);days.Children.Add(element);}
+        var first=agendaMode=="月"?Agenda.WeekStart(Agenda.MonthStart(agendaDate)):Agenda.WeekStart(agendaDate);
+        int headerIndex=0;foreach(string label in new[]{"月","火","水","木","金","土","日"}){var h=Text(label,12,true,Muted);h.TextAlignment=TextAlignment.Center;Place(h,0,headerIndex++);}
+        int length=agendaMode=="月"?42:7;
+        for(int i=0;i<length;i++)
+        {
+            var d=first.AddDays(i);var rows=Rows(d);var content=new StackPanel();
+            var dateNumber=Text(d.Day.ToString(),15,d==agendaDate||d==DateTime.Today,d.Month!=agendaDate.Month?Muted:d.DayOfWeek==DayOfWeek.Sunday?LateTone.Accent:d.DayOfWeek==DayOfWeek.Saturday?LocalTone.Accent:Ink);dateNumber.TextAlignment=TextAlignment.Center;if(d==DateTime.Today)dateNumber.Foreground=White;content.Children.Add(new Border{Background=d==DateTime.Today?Ink:Brushes.Transparent,CornerRadius=new CornerRadius(13),Width=28,Height=28,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,0,0,4),Child=dateNumber});
+            var lessons=rows.Where(r=>r.Source=="lesson").ToArray();if(lessons.Length>0)content.Children.Add(LessonBadges(lessons,modal));
+            var ordinary=rows.Where(r=>r.Source!="lesson").ToArray();foreach(var r in ordinary.Take(4))content.Children.Add(MonthEntry(r,modal));if(ordinary.Length>4)content.Children.Add(Text("ほか "+(ordinary.Length-4)+"件",11,false,Muted));
+            var b=WidgetButton(content,DayText(d)+" "+rows.Count+"件",()=>{agendaDate=d;refresh();});b.MinHeight=138;b.Padding=new Thickness(6,5,6,5);b.Margin=new Thickness(2);b.HorizontalContentAlignment=HorizontalAlignment.Stretch;b.VerticalContentAlignment=VerticalAlignment.Top;
+            if(d==agendaDate){b.Background=Soft;b.BorderBrush=Ink;b.BorderThickness=new Thickness(2);}else if(d==DateTime.Today)b.BorderBrush=Muted;else if(d.Month!=agendaDate.Month)b.Background=Paper;
+            b.ContextMenu=CalendarDayMenu(d,modal);
+            Place(b,i/7+1,i%7);
+        }
+        var monthPanel=new StackPanel();var monthHeader=new WrapPanel();Add(monthHeader,Text(agendaDate.ToString("yyyy年M月"),22,true),Tool("add","予定追加",()=>StartCalendarDraft(false,agendaDate)),Tool("tasks","タスク追加",()=>StartCalendarDraft(true,agendaDate)));Add(monthPanel,monthHeader,days,DayDetail(agendaDate,modal));
+        var monthScroll=new ScrollViewer{Content=monthPanel,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};monthPanel.Width=630;monthScroll.ScrollChanged+=(_,e)=>{if(e.ViewportWidthChange!=0&&monthScroll.ViewportWidth>0)monthPanel.Width=Math.Max(630,monthScroll.ViewportWidth);};outer.Children.Add(monthScroll);return outer;
+    }
+    internal void SetAgendaModeForSmoke(string mode){agendaMode=mode;}
+    internal void CheckUi3Interactions()
+    {
+        if(!demo)throw new InvalidOperationException("demo only");
+        agendaMode="月";agendaDate=new DateTime(2026,11,27);
+        Content=BuildManagementContent("calendar");UpdateLayout();
+        IEnumerable<DependencyObject> Walk(DependencyObject node)
+        {
+            yield return node;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
+                foreach(var item in Walk(VisualTreeHelper.GetChild(node,i)))yield return item;
+        }
+        Button Find(string label)=>Walk(this).OfType<Button>().First(b=>System.Windows.Automation.AutomationProperties.GetName(b)==label);
+        void Click(string label){Find(label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();}
+        if(Template.FindName("captionButtons",this) is not StackPanel caption||caption.Children.Count<2)throw new InvalidOperationException("chrome buttons");
+        Click("次へ");if(agendaDate.Month!=12)throw new InvalidOperationException("next month");
+        Click("前へ");if(agendaDate!=new DateTime(2026,11,27))throw new InvalidOperationException("previous month");
+        Click(DayText(new DateTime(2026,11,26))+" "+Rows(new DateTime(2026,11,26)).Count+"件");
+        if(agendaDate.Day!=26)throw new InvalidOperationException("date selection");
+        foreach(string mode in new[]{"週","日","一覧","月"}){Click(mode);if(agendaMode!=mode)throw new InvalidOperationException("calendar mode");}
+        var exp=Walk(this).OfType<Expander>().First(x=>Equals(x.Header,"表示する予定・色の説明"));exp.IsExpanded=true;UpdateLayout();var box=Walk(this).OfType<CheckBox>().First(x=>Equals(x.Content,"授業"));box.IsChecked=false;box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+        if(agendaSources[2])throw new InvalidOperationException("agenda filter");
+        Click("タスク");if(managementPage!="tasks")throw new InvalidOperationException("navigation");
+        Click("カレンダー");if(managementPage!="calendar"||agendaDate.Day!=26)throw new InvalidOperationException("navigation persistence");
+        Click("授業管理");if(managementPage!="timetable")throw new InvalidOperationException("lesson group");
+        Click("授業数");if(managementPage!="counts")throw new InvalidOperationException("lesson tab");
+        Click("生徒・出欠");if(managementPage!="attendance")throw new InvalidOperationException("student group");
+        var selector=Walk(this).OfType<ComboBox>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="出欠対象授業");selector.SelectedValue=data.Groups.First().Id;UpdateLayout();
+        if(!Find("出欠簿を開く").IsEnabled)throw new InvalidOperationException("attendance hub selection");
+        Click("生徒名列");if(managementPage!="roster")throw new InvalidOperationException("roster tab");
+        Find("名列を開く");Find("名列取り込み");
+        var rosterSelector=Walk(this).OfType<ComboBox>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="名列対象クラス");rosterSelector.SelectedValue=data.Classes.First().Id;UpdateLayout();
+        Click("授業出欠");if((string?)Walk(this).OfType<ComboBox>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="出欠対象授業").SelectedValue!=data.Groups.First().Id)throw new InvalidOperationException("attendance group memory");
+        Click("生徒名列");if((string?)Walk(this).OfType<ComboBox>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)=="名列対象クラス").SelectedValue!=data.Classes.First().Id)throw new InvalidOperationException("roster class memory");
+        CheckRosterWorkspace(Find("名列を開く"),data.Classes.First().Id);
+        Click("考査管理");if(managementPage!="exams")throw new InvalidOperationException("exam group");
+        Click("授業管理");if(managementPage!="counts")throw new InvalidOperationException("group tab memory");
+        Click("設定");if(managementPage!="settings")throw new InvalidOperationException("settings group");
+        Click("学校・年度");if(managementPage!="master")throw new InvalidOperationException("master tab");
+        Click("更新");if(managementPage!="updates")throw new InvalidOperationException("updates tab");
+        Click("カレンダー");if(agendaDate.Day!=26||managementPage!="calendar")throw new InvalidOperationException("return calendar");
+        agendaSources[2]=true;agendaDate=DateTime.Today;agendaMode="月";Content=BuildManagementContent("calendar");UpdateLayout();
+    }
+    internal void CheckUiGlyphs(){foreach(var id in GlyphPaths.Keys){var g=Glyph(id);g.Measure(new Size(30,30));}}
+    private FrameworkElement BuildHome(Action<string> select,Action<Action> modal)
+    {
+        var p=new StackPanel();Add(p,Text("ホーム",24,true),Text(DayText(DateTime.Today)+"  "+DateTime.Now.ToString("HH:mm"),18));
+        var dayRows=LessonEngine.Day(data,DateTime.Today,DateTime.Now).Lessons;
+        var nextLesson=dayRows.FirstOrDefault(l=>l.State=="remaining");
+        var nextCard=new StackPanel();Add(nextCard,Text("次の授業",12,false,Muted),Text(nextLesson==null?"本日の次の授業はありません":nextLesson.Period+"限  "+data.GroupName(nextLesson.GroupId),20,true));
+        p.Children.Add(CardBox(nextCard));
+        var daily=new UniformGrid{Columns=2};daily.SizeChanged+=(_,_)=>{int n=daily.ActualWidth<540?1:2;if(daily.Columns!=n)daily.Columns=n;};
+        foreach(var section in new[]{("今日の授業",new[]{"lesson"}),("今日の予定",new[]{"local","google"})})
+        {
+            var card=new StackPanel();Add(card,Text(section.Item1,16,true));
+            var rows=Rows(DateTime.Today,false).Where(r=>section.Item2.Contains(r.Source)).ToArray();
+            if(rows.Length==0)card.Children.Add(Text("表示する項目はありません。",12,false,Muted));
+            foreach(var r in rows)card.Children.Add(AgendaLine(r,modal));
+            daily.Children.Add(CardBox(card));
+        }
+        p.Children.Add(daily);
+        var tasks=new StackPanel();Add(tasks,Text("期限超過・今日のタスク",16,true));
+        foreach(var t in data.Tasks.Where(t=>!t.Done&&t.Due!=""&&string.CompareOrdinal(t.Due,SchoolData.Iso(DateTime.Today))<=0).OrderBy(t=>t.Due))tasks.Children.Add(Btn(t.Due+"  "+t.Title,()=>modal(()=>EditAgendaTask(t.Id))));
+        tasks.Children.Add(Tool("tasks","タスク一覧",()=>select("tasks")));p.Children.Add(CardBox(tasks));
+        var tools=new WrapPanel();Add(tools,Tool("spreadsheet","授業出欠を開く",()=>select("attendance")),Tool("classes","名列取り込み",()=>modal(GenericRosterPreview)));p.Children.Add(tools);return PageScroll(p);
+    }
+    private FrameworkElement BuildTimetablePage(Action<Action> modal)
+    {
+        var p=new StackPanel();Add(p,Text("時間割",24,true));
+        var bar=new WrapPanel();Add(bar,Tool("edit","時間割を編集",()=>modal(PaintWeekly)),Tool("spreadsheet","Excel取り込み",()=>modal(ImportWeeklyFile)),Tool("edit","日別変更",()=>modal(()=>EditDay(agendaDate))));p.Children.Add(bar);
+        var advanced=new WrapPanel();Add(advanced,Tool("spreadsheet","写真・AI転記テキスト",()=>modal(()=>PaintWeekly(true))),Tool("calendar","授業なし日を一括設定",()=>modal(BulkClosedDays)),Tool("classes","担当授業登録",()=>modal(RegisterGroups)),Tool("bell","特別時程",()=>modal(SpecialProfiles)),Tool("timetable","時間割の版",()=>modal(Versions)),Tool("bell","時程",()=>modal(Bells)),Tool("edit","従来の一括表",()=>modal(DayChanges)));p.Children.Add(new Expander{Header="詳細",Content=advanced});
+        var start=Agenda.WeekStart(agendaDate);var grid=new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(78)});
+        for(int i=0;i<7;i++)grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(112)});
+        var dates=Enumerable.Range(0,7).Select(i=>start.AddDays(i)).ToArray();
+        var days=dates.Select(d=>LessonEngine.Day(data,d,DateTime.Now)).ToArray();
+        var periods=data.Bells.Select(x=>x.Number).Concat(days.SelectMany(d=>d.Lessons.Select(l=>l.Period))).Distinct().Order().ToArray();
+        for(int i=0;i<=periods.Length;i++)grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        void Put(UIElement element,int r,int c){Grid.SetRow(element,r);Grid.SetColumn(element,c);grid.Children.Add(element);}
+        Put(Text("時限",12,true,Muted),0,0);
+        for(int j=0;j<7;j++){var d=dates[j];var head=WidgetButton(Text(DayText(d)+(days[j].Configured?"":" · 未設定"),11,true),"日別変更 "+DayText(d),()=>modal(()=>EditDay(d)),false);head.ContextMenu=CalendarDayMenu(d,modal);Put(head,0,j+1);}
+        for(int i=0;i<periods.Length;i++)
+        {
+            int n=periods[i];var bell=data.Bells.Find(b=>b.Number==n);var label=new StackPanel();
+            Add(label,Text(n+"限",14,true),Text("時刻は各日の授業に表示",10,false,Muted));Put(CardBox(label),i+1,0);
+            for(int j=0;j<7;j++)
+            {
+                var d=dates[j];var l=days[j].Lessons.FirstOrDefault(l=>l.Period==n);
+                if(l==null){var empty=WidgetButton(Text(days[j].Configured?"＋":"未設定",11,false,Muted),"時限変更 "+DayText(d)+" "+n+"限",()=>modal(()=>EditLedgerSlot(d,n)),false);empty.Margin=new Thickness(2);empty.MinHeight=64;Put(empty,i+1,j+1);continue;}
+                var labels=new WrapPanel();AddGroupLabels(labels,l.GroupId);
+                var cell=new StackPanel();Add(cell,labels,Text(l.Start+"–"+l.End,10,false,Muted),Text(StateText(new AgendaRow(d,"lesson","",data.GroupName(l.GroupId),l.Start,2,l.State,l)),10,false,Muted));
+                var button=WidgetButton(cell,"授業詳細 "+DayText(d)+" "+n+"限",()=>modal(()=>EditLedgerSlot(d,n)));button.Margin=new Thickness(2);button.MinHeight=64;button.HorizontalContentAlignment=HorizontalAlignment.Left;
+                if(l.State is "confirmed" or "estimated" or "remaining"){cell.Children.Add(Text(AttendanceStatus(l),10,false,Muted));button.ContextMenu=AgendaContextMenu(new AgendaRow(d,"lesson","",data.GroupName(l.GroupId),l.Start,2,l.State,l),modal);}
+                Put(button,i+1,j+1);
+            }
+        }
+        var nav=new WrapPanel();Add(nav,Tool("chevron-left","前週",()=>{agendaDate=agendaDate.AddDays(-7);refreshManagement?.Invoke();}),Text(DayText(start)+" ～ "+DayText(start.AddDays(6))),Tool("chevron-right","翌週",()=>{agendaDate=agendaDate.AddDays(7);refreshManagement?.Invoke();}));Add(p,nav,new ScrollViewer{Content=grid,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled});return PageScroll(p);
+    }
+    private string lessonGroupFilter="";
+    private string ValidLessonGroup()=>data.Groups.Any(g=>g.Id==lessonGroupFilter)?lessonGroupFilter:"";
+    private sealed record CountEntry(string Id,string Name,int Confirmed,int Estimated,int Remaining,int Forecast,int Cancelled,int Unresolved);
+    private FrameworkElement BuildCountsPage(Action<Action> modal)
+    {
+        var root=new DockPanel();var top=new StackPanel();Add(top,Text("授業数",24,true),Text("実績・推定・残予定を区別します。考査は"+(data.CountExams?"含む":"除く")+"設定です。",12,false,Muted));
+        var yearStart=SchoolData.ParseDate(data.YearFrom);var yearEnd=SchoolData.ParseDate(data.YearTo);
+        var a=new DatePicker{SelectedDate=countFrom is DateTime ca&&ca>=yearStart&&ca<=yearEnd?ca:yearStart};
+        var b=new DatePicker{SelectedDate=countTo is DateTime cb&&cb>=yearStart&&cb<=yearEnd?cb:yearEnd};
+        var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Single;
+        foreach(var (label,key) in new[]{("授業","Name"),("確定","Confirmed"),("推定","Estimated"),("残予定","Remaining"),("見込み","Forecast"),("休講","Cancelled"),("要確認","Unresolved")})grid.Columns.Add(Col(label,key));
+        var summary=Text("",12,false,Muted);
+        var filter=new ComboBox{ItemsSource=new[]{new Choice("","すべての授業")}.Concat(GroupChoices()).ToArray(),SelectedValuePath="Id",DisplayMemberPath="Label",SelectedValue=ValidLessonGroup(),MinWidth=160};
+        System.Windows.Automation.AutomationProperties.SetName(filter,"集計対象授業");
+        bool valid=false;
+        void Count()
+        {
+            try
+            {
+                valid=false;
+                if(a.SelectedDate is not DateTime from||b.SelectedDate is not DateTime to){grid.ItemsSource=null;summary.Text="期間を指定してください。";return;}
+                var group=filter.SelectedValue as string??"";
+                var counts=LessonEngine.Count(data,from,to,DateTime.Now).Where(c=>group==""||c.GroupId==group).ToArray();
+                lessonGroupFilter=group;valid=true;
+                grid.ItemsSource=counts.Select(c=>new CountEntry(c.GroupId,data.GroupName(c.GroupId),c.Confirmed,c.Estimated,c.Remaining,c.Forecast,c.Cancelled,c.Unresolved)).ToArray();
+                countFrom=from;countTo=to;
+                var missing=Enumerable.Range(0,(to-from).Days+1).Count(n=>!LessonEngine.Day(data,from.AddDays(n),DateTime.Now).Configured);
+                summary.Text=$"確定 {counts.Sum(c=>c.Confirmed)} / 推定 {counts.Sum(c=>c.Estimated)} / 残予定 {counts.Sum(c=>c.Remaining)} / 未設定 {missing}日";
+            }
+            catch(Exception){grid.ItemsSource=null;summary.Text="期間を確認してください。";valid=false;}
+        }
+        void Go(string page,bool selectedOnly=false)
+        {
+            var selected=grid.SelectedItem as CountEntry;Count();if(!valid)return;
+            if(selected!=null)lessonGroupFilter=selected.Id;
+            else if(selectedOnly)return;
+            managementPage=page;refreshManagement?.Invoke();
+        }
+        var bar=new WrapPanel();Add(bar,a,Text("～"),b,filter,Primary("lesson-count","集計",Count));
+        var actions=new WrapPanel();var details=Tool("calendar","授業日を確認",()=>Go("lesson-days"));var output=Tool("printer","帳票へ",()=>Go("reports"));var attendance=Tool("spreadsheet","選択授業の出欠簿",()=>{
+            var id=(grid.SelectedItem as CountEntry)?.Id??ValidLessonGroup();if(id=="")return;
+            Count();if(!valid)return;lessonGroupFilter=id;
+            modal(()=>OpenAttendance(groupId:id,rangeFrom:countFrom,rangeTo:countTo));
+        });
+        Add(actions,details,output,attendance);Add(top,bar,summary,actions);DockPanel.SetDock(top,Dock.Top);Add(root,top,grid);
+        grid.SelectionChanged+=(_,_)=>{if(grid.SelectedItem is CountEntry item)lessonGroupFilter=item.Id;attendance.IsEnabled=valid&&(grid.SelectedItem is CountEntry||ValidLessonGroup()!="");};
+        grid.MouseDoubleClick+=(_,_)=>Go("lesson-days",true);
+        filter.SelectionChanged+=(_,_)=>{Count();attendance.IsEnabled=valid&&ValidLessonGroup()!="";};Count();attendance.IsEnabled=valid&&ValidLessonGroup()!="";
+        return root;
+    }
+    private FrameworkElement BuildTasksPage(Action<Action> modal)
+    {
+        var p=new StackPanel();Add(p,Text("タスク",24,true));var actions=new WrapPanel();Add(actions,Tool("add","タスク追加",()=>modal(()=>EditAgendaTask(null))),Tool("edit","一括編集",()=>modal(Tasks)));p.Children.Add(actions);
+        var search=new TextBox{Text=taskSearch,MinHeight=30,Margin=new Thickness(3)};var completed=new CheckBox{Content="完了済みも表示",IsChecked=taskCompleted,Margin=new Thickness(4)};Add(p,Text("この一覧を絞り込む",12,false,Muted),search,completed);
+        var items=new StackPanel();p.Children.Add(items);
+        void Fill(){taskSearch=search.Text;taskCompleted=completed.IsChecked==true;items.Children.Clear();string now=SchoolData.Iso(DateTime.Today);
+            string Group(Todo t)=>t.Done?"完了":t.Due==""?"期限なし":string.CompareOrdinal(t.Due,now)<0?"期限超過":t.Due==now?"今日":"近日";
+            foreach(string group in new[]{"期限超過","今日","近日","期限なし","完了"})
+            {
+                var rows=data.Tasks.Where(t=>Group(t)==group&&DeskSearch.Matches(t.Title+" "+t.Due+" "+Group(t),search.Text)).OrderBy(t=>t.Due).ToArray();
+                if(rows.Length==0||group=="完了"&&!taskCompleted)continue;items.Children.Add(Text(group+"  "+rows.Length+"件",14,true,group=="期限超過"?LateTone.Accent:Ink));
+                foreach(var t in rows){var row=new DockPanel();var cb=new CheckBox{IsChecked=t.Done,Margin=new Thickness(5),VerticalAlignment=VerticalAlignment.Center};System.Windows.Automation.AutomationProperties.SetName(cb,t.Title+" 完了切替");DockPanel.SetDock(cb,Dock.Left);row.Children.Add(cb);var label=Text(t.Title+"  "+t.Due,13,false,t.Done?Muted:Ink);if(t.Done)label.TextDecorations=TextDecorations.Strikethrough;var edit=WidgetButton(label,"編集",()=>modal(()=>EditAgendaTask(t.Id)),false);edit.HorizontalContentAlignment=HorizontalAlignment.Left;edit.ContextMenu=AgendaContextMenu(new AgendaRow(DateTime.Today,"task",t.Id,t.Title,"期限",4,t.Done?"done":"open"),modal);row.Children.Add(edit);var card=TaskVisualCard(row,t.Done?QuietTone:t.Due!=""&&string.CompareOrdinal(t.Due,now)<0?LateTone:TaskTone);items.Children.Add(card);cb.Click+=(_,_)=>ChangeTaskDone(t.Id,cb,card,false,Fill); }
+            }
+            if(items.Children.Count==0)items.Children.Add(Text("タスクはありません。",13,false,Muted));
+        }
+        search.TextChanged+=(_,_)=>Fill();completed.Click+=(_,_)=>Fill();Fill();return PageScroll(p);
+    }
+    private FrameworkElement BuildSettingsPage(Action<Action> modal)
+    {
+        var p=new StackPanel();Add(p,Text("環境・データ",24,true),Text("学校・年度、Google連携、更新は上のタブから。",12,false,Muted));
+        void Section(string title,string hint,params (string Icon,string Label,Action Open)[] items)
+        {
+            var body=new StackPanel();Add(body,Text(title,15,true),Text(hint,12,false,Muted));var bar=new WrapPanel();
+            foreach(var item in items)bar.Children.Add(Tool(item.Icon,item.Label,()=>modal(item.Open)));
+            body.Children.Add(bar);p.Children.Add(CardBox(body));
+        }
+        Section("外観・ウィンドウ","常駐ウィジェットの表示、猫アイコン",("appearance","表示設定",DisplayOptions),("cat","アイコン",TraySettings));
+        Section("データ管理","通常バックアップには名列・出欠・認証情報を含みません。",("backup","バックアップ",Backup),("restore","復元",Restore),("backup","暗号化データの保全・復元",PrivateDataRecovery));
+        var advanced=new WrapPanel();Add(advanced,Tool("spreadsheet","Excel初期移行",()=>modal(ImportExcel)),Tool("spreadsheet","Excel予定追加",()=>modal(ImportMore)));
+        p.Children.Add(new Expander{Header="詳細なデータ取り込み",Content=advanced});
+        return PageScroll(p);
+    }
+}

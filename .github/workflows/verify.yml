@@ -1,0 +1,321 @@
+name: Verify local desktop
+on:
+  pull_request:
+  push:
+    branches: [main, 'feature/**']
+permissions:
+  contents: read
+jobs:
+  core:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet run --project tests/KomuDesk.Core.Tests/KomuDesk.Core.Tests.csproj -c Release
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet publish src/KomuDesk.Desktop/KomuDesk.Desktop.csproj -c Release -r win-x64 --self-contained true -o publish
+      - name: Verify publish contains no personal data files
+        shell: pwsh
+        run: |
+          $bad = Get-ChildItem publish -Recurse -File | Where-Object { $_.Name -match "^(roster|attendance|exam-attendance|calendar-state)\\.bin(\\.previous)?$|^data\\.json(\\.previous)?$" -or $_.FullName -match "[/\\\\]PrivateData[/\\\\]" }
+          if ($bad) { throw "Private data path found in publish" }
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          if (!(Test-Path publish/KOMU-DESK.exe)) { throw "Missing executable" }
+          Get-FileHash publish/KOMU-DESK.exe -Algorithm SHA256
+      - name: Launch and render offline fictional demo
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke", "demo-preview.png") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "WPF smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path demo-preview.png)) { throw "WPF smoke failed" }
+      - name: Render settings bento menu with embedded icons
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke", "menu-preview.png", "--menu-preview") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Bento smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path menu-preview.png)) { throw "Bento smoke failed" }
+      - name: Verify all ten tray resources and render picker
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke", "tray-preview.png", "--tray-preview") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Tray smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path tray-preview.png)) { throw "Tray smoke failed" }
+      - name: Exercise retention on isolated fictional package directories
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke", "retention-preview.png", "--retention-test") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Retention test timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path retention-preview.png)) { throw "Retention test failed" }
+      - name: Render management pages and all calendar modes
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ui3-preview | Out-Null
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/interactions.png","--page=calendar","--ui3-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "UI3 interaction timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/interactions.png")) { throw "UI3 interaction failed" }
+          $cases = @('home','calendar','timetable','counts','lesson-days','attendance','roster','exams','tasks','timer','reports','master','google','settings','updates')
+          foreach ($page in $cases) {
+            $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/$page.png","--page=$page") -PassThru
+            if (!$p.WaitForExit(30000)) { $p.Kill(); throw "UI3 $page timed out" }
+            if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/$page.png")) { throw "UI3 $page failed" }
+          }
+          foreach ($mode in @(@("week","週"),@("day","日"),@("list","一覧"))) {
+            $file = "ui3-preview/calendar-$($mode[0]).png"
+            $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke",$file,"--page=calendar","--mode=$($mode[1])") -PassThru
+            if (!$p.WaitForExit(30000)) { $p.Kill(); throw "UI3 calendar timed out" }
+            if ($p.ExitCode -ne 0 -or !(Test-Path $file)) { throw "UI3 calendar failed" }
+          }
+      - name: Verify editor validation and search, render narrow layout and forms
+        shell: pwsh
+        run: |
+          foreach ($case in @(@("form-events","--event-form"),@("form-tasks","--task-form"),@("form-interactions","--form-interaction"),@("narrow-calendar","--page=calendar","--narrow"),@("narrow-reports","--page=reports","--narrow"))) {
+            $file = "ui3-preview/$($case[0]).png"
+            $argsForApp = @("--smoke",$file) + $case[1..($case.Length-1)]
+            $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList $argsForApp -PassThru
+            if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Form smoke timed out: $file" }
+            if ($p.ExitCode -ne 0 -or !(Test-Path $file)) { throw "Form smoke failed: $file" }
+          }
+      - name: Verify school setup registration, paint and approval
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/school-setup.png","--setup-interaction","--master-interaction","--academic-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "School setup smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/school-setup.png")) { throw "School setup smoke failed" }
+      - name: Check roster encrypted local storage
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/roster-vault.png","--roster-test","--generic-roster-test","--recovery-test") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Roster vault timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/roster-vault.png")) { throw "Roster vault failed" }
+      - name: Render fictional exam attendance and verify isolated vault
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/exam.png","--exam-preview") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Exam smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/exam.png")) { if (Test-Path "ui3-preview/exam.png.error.txt") { Get-Content "ui3-preview/exam.png.error.txt" }; throw "Exam smoke failed" }
+      - name: Render fictional attendance ledger and verify encrypted vault
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/attendance.png","--attendance-preview") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Attendance smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/attendance.png")) { throw "Attendance smoke failed" }
+      - name: Verify custom calendar picker popup and date change
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/calendar-picker.png","--picker-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Calendar picker timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/calendar-picker.png")) { throw "Calendar picker failed" }
+      - name: Verify cross-source search and candidate selection
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/global-search.png","--search-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Search smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/global-search.png")) { throw "Search smoke failed" }
+      - name: Verify ledger totals and widget order and narrow agenda card
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/ledger-widget.png","--ledger-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Ledger smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/ledger-widget.png")) { throw "Ledger smoke failed" }
+      - name: Verify inline update page and navigation without network
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/update-inline.png","--page=updates","--update-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Inline update smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/update-inline.png")) { throw "Inline update smoke failed" }
+      - name: Verify rounded controls, enlarged calendar and task completion
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/m9-widget.png","--m9-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "M9 smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/m9-widget.png")) { throw "M9 smoke failed" }
+      - name: Verify practical calendar composition, reports and empty timetable
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/m10-calendar.png","--m10-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "M10 smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/m10-calendar.png")) { throw "M10 smoke failed" }
+      - name: Verify floating timer, overrun, deferred stage, hide and archive
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/m13-timer.png","--m13-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "M13 smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/m13-timer.png")) { throw "M13 smoke failed" }
+      - name: Display fictional smoke diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path . -Recurse -Filter "*.png.error.txt" | ForEach-Object { Write-Host $_.FullName; Get-Content $_.FullName }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: komu-desk-ui3-images
+          path: ui3-preview/
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: komu-desk-tray-picker-image
+          path: tray-preview.png
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: komu-desk-bento-menu-image
+          path: menu-preview.png
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: komu-desk-fictional-demo-image
+          path: demo-preview.png
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: komu-desk-windows-x64-preview
+          path: publish/
+          retention-days: 14
+
+  package-preview:
+    needs: [core, windows-build]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: komu-desk-windows-x64-preview
+          path: release-publish
+      - name: Create exact updater ZIP and checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = (Resolve-Path release-publish).Path
+          $version = [System.Reflection.AssemblyName]::GetAssemblyName((Join-Path $src 'KOMU-DESK.dll')).Version
+          if ($version -ne [Version]'0.1.31.0') { throw "Unexpected candidate version $version" }
+          $bad = Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.xlsx','.xls','.csv','.db','.sqlite','.sqlite3','.bin','.ps1','.bat','.cmd' -or $_.Name -match '^(data\.json|roster\.bin|attendance\.bin|exam-attendance\.bin|calendar-state\.bin)(\.previous)?$' -or $_.FullName -match '[/\\]PrivateData[/\\]' }
+          if ($bad) { throw 'Prohibited data or script in update package' }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $zip = Join-Path (Resolve-Path dist).Path 'komu-desk-windows-x64-preview.zip'
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($src,$zip,[System.IO.Compression.CompressionLevel]::Optimal,$false)
+          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path dist).Path 'SHA256SUMS.txt'),"$sha  komu-desk-windows-x64-preview.zip`n",[Text.UTF8Encoding]::new($false))
+          Write-Host "Package SHA256: $sha"
+          Write-Host "Package bytes: $((Get-Item $zip).Length)"
+      - name: Verify actual ZIP using application updater
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path release-publish/KOMU-DESK.exe) -ArgumentList @('--verify-update-package','dist/komu-desk-windows-x64-preview.zip','dist/SHA256SUMS.txt','v0.1.31-preview','offline-extracted') -PassThru
+          if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Package verification timed out' }
+          if ($p.ExitCode -ne 0 -or !(Test-Path offline-extracted/KOMU-DESK.exe)) { throw 'Updater rejected package' }
+      - name: Launch packaged app with outbound connections blocked
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path offline-extracted/KOMU-DESK.exe).Path
+          $rule = 'KOMU DESK synthetic package offline test'
+          try {
+            New-NetFirewallRule -DisplayName $rule -Direction Outbound -Action Block -Program $exe -Profile Any -Enabled True | Out-Null
+            $checked = Get-NetFirewallRule -DisplayName $rule -PolicyStore ActiveStore | Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Block' -and $_.Direction -eq 'Outbound' }
+            if (!$checked) { throw 'Outbound block missing' }
+            $filter = $checked | Get-NetFirewallApplicationFilter
+            if ($filter.Program -ne $exe) { throw 'Outbound block executable mismatch' }
+            $profiles = Get-NetFirewallProfile -PolicyStore ActiveStore
+            $connections = Get-NetConnectionProfile
+            foreach ($connection in $connections) {
+              $profile = if ($connection.NetworkCategory -eq 'DomainAuthenticated') { 'Domain' } else { [string]$connection.NetworkCategory }
+              if (!($profiles | Where-Object { $_.Name -eq $profile -and $_.Enabled -eq 'True' })) { throw 'Active network profile firewall is disabled' }
+            }
+            Write-Host 'Application-specific outbound block verified in ActiveStore'
+            $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-offline.png','--roster-test','--generic-roster-test','--recovery-test','--setup-interaction','--master-interaction','--academic-interaction') -PassThru
+            if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Offline package smoke timed out' }
+            if ($p.ExitCode -ne 0 -or !(Test-Path package-offline.png)) { if (Test-Path package-offline.png.error.txt) { Get-Content package-offline.png.error.txt }; throw 'Offline package smoke failed' }
+            $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-attendance.png','--attendance-preview') -PassThru
+            if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Offline attendance timed out' }
+            if ($p.ExitCode -ne 0 -or !(Test-Path package-attendance.png)) { if (Test-Path package-attendance.png.error.txt) { Get-Content package-attendance.png.error.txt }; throw 'Offline attendance failed' }
+            $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-exam.png','--exam-preview') -PassThru
+            if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Offline exam timed out' }
+            if ($p.ExitCode -ne 0 -or !(Test-Path package-exam.png)) { if (Test-Path package-exam.png.error.txt) { Get-Content package-exam.png.error.txt }; throw 'Offline exam failed' }
+          } finally {
+            Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
+          }
+      - name: Scan ZIP contents for prohibited files
+        shell: pwsh
+        run: |
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path dist/komu-desk-windows-x64-preview.zip).Path)
+          try {
+            if ($zip.Entries.Count -eq 0 -or ($zip.Entries | Where-Object { $_.FullName -match '(^|[/\\])PrivateData([/\\]|$)|(^|[/\\])(roster|attendance|exam-attendance|calendar-state)\.bin(\.previous)?$|(^|[/\\])data\.json(\.previous)?$' })) { throw 'Prohibited ZIP content' }
+          } finally { $zip.Dispose() }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: komu-desk-v0.1.31-update-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  installer-preview:
+    needs: package-preview
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: komu-desk-v0.1.31-update-candidate
+          path: dist
+      - name: Build offline Inno Setup installer from verified ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = (Resolve-Path dist/komu-desk-windows-x64-preview.zip).Path
+          $expected = ((Get-Content dist/SHA256SUMS.txt -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath installer-publish
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) { throw 'Inno Setup 6 unavailable on runner' }
+          Write-Host "Inno Setup compiler: $((Get-Item $compiler).VersionInfo.FileVersion)"
+          New-Item -ItemType Directory setup-dist -Force | Out-Null
+          $src = (Resolve-Path installer-publish).Path
+          $out = (Resolve-Path setup-dist).Path
+          & $compiler "/DPublishDir=$src" "/DOutputDirPath=$out" installer/KOMU-DESK.iss
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path setup-dist/KOMU-DESK-Setup.exe)) { throw 'ISCC failed' }
+          $hash = (Get-FileHash setup-dist/KOMU-DESK-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $out 'SETUP-SHA256.txt'),"$hash  KOMU-DESK-Setup.exe`n",[Text.UTF8Encoding]::new($false))
+          Write-Host "Installer SHA256: $hash"
+          Write-Host "Installer signature: $((Get-AuthenticodeSignature setup-dist/KOMU-DESK-Setup.exe).Status)"
+      - name: Verify install, shortcuts, reinstall and uninstall
+        shell: pwsh
+        run: ./installer/verify-installer.ps1 -Setup setup-dist/KOMU-DESK-Setup.exe
+      - name: Build lightweight pinned web installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $out = (Resolve-Path setup-dist).Path
+          $hash = (Get-FileHash setup-dist/KOMU-DESK-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          & $compiler "/DOutputDirPath=$out" "/DFullSetupSHA256=$hash" installer/KOMU-DESK-Web.iss
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path setup-dist/KOMU-DESK-Web-Setup.exe)) { throw 'Web ISCC failed' }
+          $web = Get-Item setup-dist/KOMU-DESK-Web-Setup.exe
+          if ($web.Length -gt 5000000) { throw 'Web setup exceeded 5 MB' }
+          $digest = (Get-FileHash $web.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $out 'WEB-SETUP-SHA256.txt'),"$digest  KOMU-DESK-Web-Setup.exe`n",[Text.UTF8Encoding]::new($false))
+          Write-Host "Web installer bytes: $($web.Length)"
+          Write-Host "Web installer SHA256: $digest"
+          Write-Host "Web installer pinned full setup SHA256: $hash"
+          $p = Start-Process -FilePath $web.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru
+          if (!$p.WaitForExit(15000)) { $p.Kill(); throw 'Web installer unattended rejection timed out' }
+          if ($p.ExitCode -eq 0) { throw 'Web installer unattended invocation unexpectedly succeeded' }
+          Write-Host 'Web installer rejects unattended invocation; live download requires published exact release asset.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: komu-desk-v0.1.31-installer
+          path: setup-dist/
+          if-no-files-found: error
+          retention-days: 30
