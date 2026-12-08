@@ -14,7 +14,7 @@ internal sealed partial class DeskWindow
     private List<AttendanceSession> demoAttendance=new();
     private Dictionary<AttendanceKey,bool>? attendanceStatusCache;
     private bool attendanceStatusError;
-    private void CacheAttendanceStatus(IEnumerable<AttendanceSession> rows){attendanceStatusCache=rows.ToDictionary(s=>s.Key,s=>s.Complete);attendanceStatusError=false;}
+    private void CacheAttendanceStatus(IEnumerable<AttendanceSession> rows){attendanceStatusCache=rows.ToDictionary(s=>s.Key,s=>s.Complete);attendanceStatusError=false;data.AutoProtectedDates=attendanceStatusCache.Keys.Where(k=>k.Year==data.YearFrom).Select(k=>k.Date).ToHashSet();data.AutoAcademicContextReady=true;}
     private string AttendanceStatus(Lesson lesson)
     {
         if(lesson.State is "cancelled" or "unresolved")return "";
@@ -44,7 +44,7 @@ internal sealed partial class DeskWindow
     private bool GuardAttendanceSchedule(SchoolData candidate)
     {
         if(!demo&&!File.Exists(AttendanceVault.PathName))return true;
-        string Fingerprint(SchoolData d)=>System.Text.Json.JsonSerializer.Serialize(new{d.YearFrom,d.YearTo,d.Groups,d.Bells,d.BellProfiles,d.WeekdayProfiles,d.Timetables,d.Days,d.Changes,d.Actuals,d.CountExams,d.Academic});
+        string Fingerprint(SchoolData d)=>System.Text.Json.JsonSerializer.Serialize(new{d.YearFrom,d.YearTo,d.Groups,d.Bells,d.BellProfiles,d.WeekdayProfiles,d.Timetables,d.Days,d.Changes,d.Actuals,d.CountExams,d.Academic,d.AutoAcademicEnabled,d.AutoAcademicResumeNextDay,d.Events});
         if(Fingerprint(data)==Fingerprint(candidate))return true;
         var saved=ReadAttendance();
         if(System.Text.Json.JsonSerializer.Serialize(data.Academic)!=System.Text.Json.JsonSerializer.Serialize(candidate.Academic))

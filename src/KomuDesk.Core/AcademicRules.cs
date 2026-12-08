@@ -22,6 +22,17 @@ public static class AcademicRules
         new("中間考査開始","mid-start"), new("中間考査終了","mid-end")
     };
     public static string NormalizeTitle(string s) => string.Concat(s.Normalize(NormalizationForm.FormKC).Where(c=>!char.IsWhiteSpace(c)));
+    public static string? MatchKind(string title,IEnumerable<AcademicTitleRule> rules)
+    {
+        var normalized=NormalizeTitle(title);
+        var exact=rules.FirstOrDefault(r=>NormalizeTitle(r.Title)==normalized);
+        if(exact!=null)return exact.Kind;
+        const string prefix=@"(?:第?[123一二三]学期)?";
+        if(System.Text.RegularExpressions.Regex.IsMatch(normalized,"^"+prefix+@"期末考査(?:開始|第?[1一]日(?:目)?)$"))return "final-start";
+        if(System.Text.RegularExpressions.Regex.IsMatch(normalized,"^"+prefix+@"期末考査(?:終了|最終日)$"))return "final-end";
+        if(System.Text.RegularExpressions.Regex.IsMatch(normalized,"^"+prefix+@"始業式$"))return "term-start";
+        return null;
+    }
     private static void Need(bool ok,string message) { if(!ok) throw new InvalidDataException(message); }
     private static bool Known(string k) => DefaultTitles.Any(t=>t.Kind==k);
     public static AcademicTitleRule[] ParseTitles(string text)
@@ -58,13 +69,13 @@ public static class AcademicRules
         var from=SchoolData.ParseDate(data.YearFrom);var to=SchoolData.ParseDate(data.YearTo);
         var names=(rules??DefaultTitles).ToArray();
         ValidateTitles(names);
-        var map=names.ToDictionary(r=>NormalizeTitle(r.Title),r=>r.Kind,StringComparer.Ordinal);
         return events.Where(e=>e.Source=="local"||e.Source=="google"&&selectedGoogle.Contains(e.SourceId))
-            .Where(e=>!string.IsNullOrWhiteSpace(e.EventId)&&map.ContainsKey(NormalizeTitle(e.Title)))
-            .Where(e=>{var date=SchoolData.ParseDate(e.Date);return date>=from&&date<=to;})
-            .GroupBy(e=>(e.Date,Kind:map[NormalizeTitle(e.Title)]))
+            .Select(e=>(Event:e,Kind:MatchKind(e.Title,names)))
+            .Where(x=>!string.IsNullOrWhiteSpace(x.Event.EventId)&&x.Kind!=null)
+            .Where(x=>{var date=SchoolData.ParseDate(x.Event.Date);return date>=from&&date<=to;})
+            .GroupBy(x=>(x.Event.Date,Kind:x.Kind!))
             .OrderBy(g=>g.Key.Date,StringComparer.Ordinal).ThenBy(g=>g.Key.Kind,StringComparer.Ordinal)
-            .Select(g=>new AcademicCandidate(g.Key.Date,g.Key.Kind,g.Distinct().ToArray())).ToArray();
+            .Select(g=>new AcademicCandidate(g.Key.Date,g.Key.Kind,g.Select(x=>x.Event).Distinct().ToArray())).ToArray();
     }
     public static string EventDate(string start,string end,bool allDay,string kind,TimeZoneInfo zone)
     {

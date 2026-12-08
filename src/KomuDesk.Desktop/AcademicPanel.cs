@@ -43,8 +43,37 @@ internal sealed partial class DeskWindow
             data.BellProfiles.Add(new BellProfile{Name="架空考査",ExamOnly=true,Bells=new(){new Bell{Number=2,Start="09:30",End="10:20"}}});
             data.Events.AddRange(new[]{new LocalEvent{Date="2026-04-07",Title="授業開始"},new LocalEvent{Date="2027-03-01",Title="期末考査開始"},new LocalEvent{Date="2027-03-05",Title="期末考査終了"}});
             AcademicSettings(true);if(data.Academic!=null)throw new InvalidOperationException("academic preview mutated data");
+            CheckAutomaticAcademicCachedUi();
         }
         finally{data=original;}
+    }
+    private void CheckAutomaticAcademicCachedUi()
+    {
+        var original=data;var originalGoogle=googleState;
+        try
+        {
+            var start=new DateTime(2026,12,7);var next=new DateTime(2027,1,8);
+            data=SchoolData.Empty(start);
+            SchoolSetup.Register(data,"架空学年","架空科目",new[]{"A"});
+            var group=data.Groups.Single().Id;
+            data.Timetables[0].Slots.Add(new Slot{Day=1,Period=1,GroupId=group});
+            data.Timetables[0].Slots.Add(new Slot{Day=5,Period=1,GroupId=group});
+            var session=new KomuDesk.Calendar.CalendarSession(new("fictional-client","fictional-secret"),"fictional-token",new(){new("chosen","架空"),new("ignored","架空別")},new(){"chosen"});
+            var snapshot=new KomuDesk.Calendar.CalendarSnapshot(data.YearFrom,data.YearTo,DateTimeOffset.UtcNow,new(){
+                new("chosen","start","二学期期末考査開始","2026-12-07","2026-12-08",true),
+                new("chosen","end","期末考査終了","2026-12-11","2026-12-12",true),
+                new("chosen","resume","第三学期始業式","2027-01-08","2027-01-09",true),
+                new("ignored","other","始業式","2026-12-08","2026-12-09",true)});
+            googleState=new GoogleState(session,snapshot);
+            RefreshAutomaticAcademicGoogle();
+            if(Rows(start,false).Any(r=>r.Source=="lesson")||!DayScheduleLabel(start).Contains("自動")||!Rows(start,false).Any(r=>r.Source=="google"))
+                throw new InvalidOperationException("cached Google academic agenda suppression failed");
+            if(LessonEngine.Day(data,start.AddDays(4),start).AcademicState!="exam"||!Rows(next,false).Any(r=>r.Source=="lesson"))
+                throw new InvalidOperationException("cached Google academic resume or selected-source isolation failed");
+            data.AutoAcademicEnabled=false;
+            if(!Rows(start,false).Any(r=>r.Source=="lesson"))throw new InvalidOperationException("cached Google academic opt out failed");
+        }
+        finally{data=original;googleState=originalGoogle;}
     }
     private void AcademicSettings()=>AcademicSettings(false);
     private void AcademicSettings(bool smoke)
@@ -95,7 +124,7 @@ internal sealed partial class DeskWindow
         string initial=Fingerprint(),reviewed="";
         var finish=ProtectDraft(w,()=>{End();return initial!=Fingerprint();});
         var cached=googleState?.Snapshot;var selectedGoogle=googleState?.Session.SelectedIds.ToHashSet()??new HashSet<string>();
-        var useGoogle=new CheckBox{Content="選択済みGoogleカレンダーの保存済み予定も候補に含める",IsEnabled=cached!=null&&selectedGoogle.Count>0,IsChecked=false};
+        var useGoogle=new CheckBox{Content="選択済みGoogleカレンダーの保存済み予定も候補に含める",IsEnabled=cached!=null&&selectedGoogle.Count>0,IsChecked=cached!=null&&selectedGoogle.Count>0};
         var candidateText=Text("",12,false,Muted);candidateText.TextWrapping=TextWrapping.Wrap;
         var candidates=Array.Empty<AcademicCandidate>();
         bool candidatesValid=false;
@@ -107,9 +136,9 @@ internal sealed partial class DeskWindow
             {
                 foreach(var e in cached.Events.Where(e=>selectedGoogle.Contains(e.CalendarId)))
                 {
-                    var rule=rules.SingleOrDefault(r=>AcademicRules.NormalizeTitle(r.Title)==AcademicRules.NormalizeTitle(e.Title));
-                    if(rule==null)continue;
-                    string date=AcademicRules.EventDate(e.Start,e.End,e.AllDay,rule.Kind,TimeZoneInfo.Local);
+                    var kind=AcademicRules.MatchKind(e.Title,rules);
+                    if(kind==null)continue;
+                    string date=AcademicRules.EventDate(e.Start,e.End,e.AllDay,kind,TimeZoneInfo.Local);
                     if(string.CompareOrdinal(date,cached.From)<0||string.CompareOrdinal(date,cached.To)>0)continue;
                     events.Add(new("google",e.CalendarId,e.Id,e.Start+"|"+e.End+"|"+e.Title,date,e.Title));
                 }

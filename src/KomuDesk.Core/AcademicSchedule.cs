@@ -21,7 +21,8 @@ public static class AcademicSchedule
 {
     private static void Need(bool ok,string message){if(!ok)throw new InvalidDataException(message);}
     public static bool HasSettings(SchoolData d)=>d.Academic!=null||d.Days.Any(x=>x.ForceNormalLessons)||d.Actuals.Any(x=>x.EffectiveCount.HasValue);
-    public static AcademicPreview? Derive(SchoolData d)=>d.Academic==null?null:AcademicRules.Preview(d,d.Academic.Terms,d.Academic.ResumeNextDay);
+    private static AcademicPreview? Confirmed(SchoolData d)=>d.Academic==null?null:AcademicRules.Preview(d,d.Academic.Terms,d.Academic.ResumeNextDay);
+    public static AcademicPreview? Derive(SchoolData d)=>AutomaticAcademic.Combine(d,Confirmed(d));
     public static void Validate(SchoolData d)
     {
         Need(d.Days.All(x=>!x.ForceNormalLessons||!x.Closed),"通常実施と全休を同時に指定できません。");
@@ -30,7 +31,7 @@ public static class AcademicSchedule
         var plan=d.Academic;
         Need(plan.Terms.Length is >=1 and <=12,"学期数を確認してください。");
         AcademicRules.ValidateTitles(plan.TitleRules);
-        var preview=Derive(d)!;
+        var preview=Confirmed(d)!;
         var windows=plan.Terms.SelectMany(t=>t.Midterms.Concat(t.Final==null?Array.Empty<AcademicExamWindow>():new[]{t.Final!})).ToDictionary(w=>w.Id);
         var days=preview.Days.ToDictionary(x=>x.Date);
         var occupied=new HashSet<(string,int)>();
@@ -69,7 +70,7 @@ public static class AcademicSchedule
         if(state.State=="normal")return legacy with{AcademicState=state.State,AcademicNote=state.Reason};
         var actuals=d.Actuals.Where(x=>x.Date==legacy.Date).Select(x=>x.Period).ToHashSet();
         var edits=d.Changes.Where(x=>x.Date==legacy.Date).ToDictionary(x=>x.Period);
-        var assignments=state.State=="exam"?d.Academic!.Exams.Where(x=>x.Status=="scheduled"&&x.Date==legacy.Date&&x.ExamId==state.ExamId).ToArray():Array.Empty<ExamDecision>();
+        var assignments=state.State=="exam"&&state.ExamId!=null&&d.Academic!=null?d.Academic.Exams.Where(x=>x.Status=="scheduled"&&x.Date==legacy.Date&&x.ExamId==state.ExamId).ToArray():Array.Empty<ExamDecision>();
         var assigned=assignments.Select(x=>x.Period!.Value).ToHashSet();
         var lessons=new List<Lesson>();
         foreach(var l in legacy.Lessons)
@@ -78,10 +79,11 @@ public static class AcademicSchedule
             if(assigned.Contains(l.Period))continue;
             if(edits.TryGetValue(l.Period,out var e)&&e.Action=="replace")
             {
+                if(AutomaticAcademic.IsAutomatic(state)&&(l.State is "estimated" or "remaining")){lessons.Add(l);continue;}
                 // Explicit overrides are visible but conflicting derived periods are not counted.
                 lessons.Add(l with{State="unresolved",Note="学期・考査期間と個別変更が競合"});continue;
             }
-            lessons.Add(l with{State="cancelled",Note=state.Reason});
+            lessons.Add(l with{State="cancelled",Note=state.Reason,AutomaticSuppression=AutomaticAcademic.IsAutomatic(state)});
         }
         foreach(var row in assignments)
         {
