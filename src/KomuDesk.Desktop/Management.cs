@@ -151,7 +151,7 @@ internal sealed partial class DeskWindow
     {
         var p=new StackPanel();Add(p,Text("考査管理",24,true),Text(data.Academic==null?"学期・考査期間が未設定です。":"学期・考査期間の設定を利用します。",12,false,Muted));
         p.Children.Add(Tool("calendar","学期・考査の設定",()=>modal(AcademicSettings)));
-        p.Children.Add(CardBox(Text("考査出欠・欠番管理・採点ナビ出力は今後の実装項目です。通常の授業出欠とは別に扱います。",13,false,Muted)));
+        p.Children.Add(Primary("spreadsheet","考査出欠を開く",()=>modal(OpenExamAttendance)));p.Children.Add(Text("考査ごとの欠席・欠番・対象外を管理し、確認後に採点ナビ向けExcel（仮形式）を出力します。",13,false,Muted));
         return PageScroll(p);
     }
     private static FrameworkElement SimplePage(string title,string detail,params (string Icon,string Label,Action Action)[] entries)

@@ -73,6 +73,7 @@ passed+=ImportCases.Run();
 passed+=await CalendarCases.Run();
 passed+=await GoogleEditCases.Run();
 passed+=ReportCases.Run();
+passed+=ExamCases.Run();
 passed+=UpdateCases.Run();
 var leap=new DateTime(2028,2,29);
 Equal(Agenda.WeekStart(new DateTime(2026,11,1)),new DateTime(2026,10,26),"agenda Sunday starts Monday");

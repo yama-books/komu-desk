@@ -78,6 +78,7 @@ internal static class Program
             if(smoke&&args.Contains("--retention-test"))CheckRetention();
             if(smoke&&args.Contains("--roster-test"))window.CheckRosterVault();
             if(smoke&&args.Contains("--attendance-preview")){window.CheckAttendanceVault();window.Width=1040;window.Height=720;window.Content=window.AttendancePreview();}
+            if(smoke&&args.Contains("--exam-preview")){window.Width=1040;window.Height=720;window.Content=window.ExamPreview();}
             var pageArg=args.FirstOrDefault(a=>a.StartsWith("--page=",StringComparison.Ordinal));
             if(smoke&&pageArg!=null){window.Width=args.Contains("--narrow")?720:1040;window.Height=args.Contains("--narrow")?520:720;window.CheckUiGlyphs();var mode=args.FirstOrDefault(a=>a.StartsWith("--mode=",StringComparison.Ordinal));if(mode!=null)window.SetAgendaModeForSmoke(mode[7..]);window.Content=window.BuildManagementContent(pageArg[7..]);}
             if(smoke&&args.Contains("--event-form")){window.Width=470;window.Height=570;window.Content=window.BuildFormForSmoke(false);}
@@ -100,6 +101,7 @@ internal static class Program
                         if(args.Contains("--m10-interaction"))window.CheckM10PracticalUi();
                         if(args.Contains("--m13-interaction"))window.CheckFocusUi(Array.IndexOf(args,"--smoke")+1<args.Length?args[Array.IndexOf(args,"--smoke")+1]:null);
                         if(args.Contains("--attendance-preview"))window.CheckAttendanceInteractions();
+                        if(args.Contains("--exam-preview"))window.CheckExamInteractions();
                         if(args.Contains("--setup-interaction"))window.CheckSchoolSetupInteractions();
                         if(args.Contains("--master-interaction"))window.CheckSchoolMasterUi();
                         if(args.Contains("--academic-interaction"))window.CheckAcademicUi();
