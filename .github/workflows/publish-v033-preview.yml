@@ -1,0 +1,105 @@
+name: Publish approved v0.1.33 evaluation preview
+on:
+  push:
+    branches: [release/app034-v033-preview]
+    paths: ['.github/workflows/publish-v033-preview.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: app034-v033-preview-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify exact successful source CI and identical merged tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          target=9c6d905b6b5218f00f3ac4d7e22dd168b8b07ee8
+          main=076b86af51514128cab9a3b42dd7889e3cf58ee0
+          test "$(gh api repos/$GH_REPO/branches/main --jq .commit.sha)" = "$main"
+          test "$(gh api repos/$GH_REPO/git/commits/$main --jq .tree.sha)" = "$(gh api repos/$GH_REPO/git/commits/$target --jq .tree.sha)"
+          test "$(gh api repos/$GH_REPO/actions/runs/47976639236 --jq '.head_sha + " " + .conclusion')" = "$target success"
+          gh api repos/$GH_REPO/actions/runs/47976639236/jobs --jq '.jobs | length == 5 and all(.[]; .conclusion == "success")' | grep -Fx true
+          test "$(gh api repos/$GH_REPO/actions/runs/47976876320 --jq '.head_sha + " " + .conclusion')" = 'cce60dc8dffea29a5e3962eef35329cc8b3539e2 success'
+      - name: Publish exact approved draft with fixed six asset digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          id=473186072
+          tag=v0.1.33-preview
+          target=9c6d905b6b5218f00f3ac4d7e22dd168b8b07ee8
+          gh api repos/$GH_REPO/releases/$id > /tmp/draft.json
+          jq -e --arg target "$target" --arg tag "$tag" '.draft and .prerelease and .tag_name==$tag and .target_commitish==$target and (.assets|length)==6' /tmp/draft.json
+          cat >/tmp/assets <<'EOF'
+          KOMU-DESK-Setup.exe 54509424 df6dece6874401004921e25c1a516a10086fd663ea22e90e856ef296a6a0fec1
+          KOMU-DESK-Web-Setup.exe 2121556 5e785190c5349df98f2b8b36e286d8858799f03504d7d552797c1cc3967ac77c
+          komu-desk-windows-x64-preview.zip 77263427 06d18b1bf1d6cbae535823223d76ea58f8c859de8d0d51d5dc9f53cc51cb4760
+          SETUP-SHA256.txt 86 e8a0345e1edc0e2b5c4a8de9f5813746bf0778c96bbaab843cde43674b9daa05
+          SHA256SUMS.txt 100 48d6dcdaf1aecf4dc3f9e595bab7c9fe5e13d0f702de1183ba37006a6745fffa
+          WEB-SETUP-SHA256.txt 90 1e8bee76567cac3f28a34b73631419eb55b4182302ad6749822fbc4ebaebe0cb
+          EOF
+          while read -r name size hash; do
+            jq -e --arg n "$name" --argjson s "$size" --arg d "sha256:$hash" 'any(.assets[]; .name==$n and .size==$s and .digest==$d and .state=="uploaded")' /tmp/draft.json
+          done </tmp/assets
+          if gh api repos/$GH_REPO/git/ref/tags/$tag > /tmp/tag.json 2>/dev/null; then
+            jq -e --arg target "$target" '.object.sha==$target and .object.type=="commit"' /tmp/tag.json
+          fi
+          jq -r .body /tmp/draft.json | sed 's/正式公開は別承認。/2026-12-08 本人承認に基づく試用版公開。/' > /tmp/notes.md
+          printf '\nCore各500件・Windows・更新ZIP・インストーラー検査合格。main統合: 076b86af51514128cab9a3b42dd7889e3cf58ee0（同一ツリー）。実機・正式校務利用の安全検収は未完了。\n' >> /tmp/notes.md
+          gh release edit "$tag" --notes-file /tmp/notes.md --draft=false --prerelease=true
+          gh api repos/$GH_REPO/releases/$id > /tmp/public.json
+          jq -e '.draft==false and .prerelease and (.assets|length)==6' /tmp/public.json
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$tag --jq .object.sha)" = "$target"
+          while read -r name size hash; do
+            jq -e --arg n "$name" --argjson s "$size" --arg d "sha256:$hash" 'any(.assets[]; .name==$n and .size==$s and .digest==$d)' /tmp/public.json
+          done </tmp/assets
+  public-download:
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9c6d905b6b5218f00f3ac4d7e22dd168b8b07ee8
+      - name: Verify six public files without authentication
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://github.com/yama-books/komu-desk/releases/download/v0.1.33-preview'
+          $expected = @{
+            'KOMU-DESK-Setup.exe' = 'df6dece6874401004921e25c1a516a10086fd663ea22e90e856ef296a6a0fec1'
+            'KOMU-DESK-Web-Setup.exe' = '5e785190c5349df98f2b8b36e286d8858799f03504d7d552797c1cc3967ac77c'
+            'komu-desk-windows-x64-preview.zip' = '06d18b1bf1d6cbae535823223d76ea58f8c859de8d0d51d5dc9f53cc51cb4760'
+            'SETUP-SHA256.txt' = 'e8a0345e1edc0e2b5c4a8de9f5813746bf0778c96bbaab843cde43674b9daa05'
+            'SHA256SUMS.txt' = '48d6dcdaf1aecf4dc3f9e595bab7c9fe5e13d0f702de1183ba37006a6745fffa'
+            'WEB-SETUP-SHA256.txt' = '1e8bee76567cac3f28a34b73631419eb55b4182302ad6749822fbc4ebaebe0cb'
+          }
+          New-Item -ItemType Directory dist | Out-Null
+          foreach($name in $expected.Keys) {
+            $out=Join-Path dist $name
+            & curl.exe --fail --location --retry 3 --max-time 180 "$base/$name" --output $out
+            if($LASTEXITCODE -ne 0 -or (Get-FileHash $out -Algorithm SHA256).Hash -ne $expected[$name]) { throw "Public asset mismatch: $name" }
+            Write-Host "Public SHA256 PASS: $name"
+          }
+      - name: Verify published update package and offline installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive -LiteralPath dist/komu-desk-windows-x64-preview.zip -DestinationPath public-app
+          $exe=(Resolve-Path public-app/KOMU-DESK.exe).Path
+          $p=Start-Process -FilePath $exe -ArgumentList @('--verify-update-package','dist/komu-desk-windows-x64-preview.zip','dist/SHA256SUMS.txt','v0.1.33-preview','public-extracted') -PassThru
+          if(!$p.WaitForExit(120000)){$p.Kill();throw 'Package verification timeout'}
+          if($p.ExitCode -ne 0 -or !(Test-Path public-extracted/KOMU-DESK.exe)){throw 'Published update package rejected'}
+          ./installer/verify-installer.ps1 -Setup dist/KOMU-DESK-Setup.exe
+          Write-Host 'Public assets and offline installer PASS.'
