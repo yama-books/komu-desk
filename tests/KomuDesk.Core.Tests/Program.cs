@@ -386,6 +386,7 @@ var masterFolder=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"komu-maste
 passed+=AcademicCases.Run();
 passed+=AcademicScheduleCases.Run();
 passed+=AutomaticAcademicCases.Run();
+passed+=ScopedAcademicCases.Run();
 passed+=GenericRosterCases.Run();
 passed+=RosterCommitCases.Run();
 passed+=PrivacyCases.Run();

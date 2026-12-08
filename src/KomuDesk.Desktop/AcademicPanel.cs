@@ -68,7 +68,7 @@ internal sealed partial class DeskWindow
             data.Timetables[0].Slots.Add(new Slot{Day=5,Period=1,GroupId=group});
             var session=new KomuDesk.Calendar.CalendarSession(new("fictional-client","fictional-secret"),"fictional-token",new(){new("chosen","架空"),new("ignored","架空別")},new(){"chosen"});
             var snapshot=new KomuDesk.Calendar.CalendarSnapshot(data.YearFrom,data.YearTo,DateTimeOffset.UtcNow,new(){
-                new("chosen","start","二学期期末考査開始","2026-12-07","2026-12-08",true),
+                new("chosen","start","二学期期末考査開始(～11)","2026-12-07","2026-12-08",true),
                 new("chosen","end","期末考査終了","2026-12-11","2026-12-12",true),
                 new("chosen","resume","第三学期始業式","2027-01-08","2027-01-09",true),
                 new("ignored","other","始業式","2026-12-08","2026-12-09",true)});
