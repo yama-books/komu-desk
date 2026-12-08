@@ -23,6 +23,16 @@ internal static class ExamCases
         s=ExamAttendance.Confirm(s);Check(ExamAttendance.Export(s,"1","A").Rows[0][4]==null,"exam present blank");
         Reject(()=>ExamAttendance.Validate(new[]{s,s with{Id=Guid.NewGuid().ToString("N")}}),"exam duplicate slot refused");
         var next=ExamAttendance.Create(data,roster,"架空別考査",date,3,g.Id);Check(next.Seats.All(x=>x.Status==ExamStatus.Unknown),"exam session isolation");
+        var reused=ExamAttendance.ReuseExceptions(next,s);
+        Check(reused.Seats.Single(x=>x.Number==2).Status==ExamStatus.Vacant&&reused.Seats.Single(x=>x.Number==3).Status==ExamStatus.Exempt&&reused.Seats.Single(x=>x.Number==1).Status==ExamStatus.Unknown,"exam reuse exceptions only");
+        Reject(()=>ExamAttendance.ReuseExceptions(ExamAttendance.Set(next,3,ExamStatus.Absent),s),"exam reuse refuses overwrite");
+        var other=s with{Id=Guid.NewGuid().ToString("N"),GroupId="fictional-group-b",ClassName="B"};
+        var batch=ExamAttendance.BatchExport(new[]{(s,"1","A"),(other,"1","B")});
+        Check(batch.Rows.Count==6&&Equals(batch.Rows[3][1],"B"),"exam batch class export");
+        Reject(()=>ExamAttendance.BatchExport(new[]{(s,"1","A"),(other,"1","A")}),"exam batch duplicate class code refused");
+        Check(ExamAttendance.ToTsv(batch).Split('\n').Length==7,"exam clipboard TSV");
+        Reject(()=>ExamAttendance.ToTsv(ExamAttendance.Export(s,"=1","A")),"exam clipboard formula refused");
+        Check(ExamAttendance.CanDiscard(next)&&!ExamAttendance.CanDiscard(s)&&ExamAttendance.Rename(s,"架空修正").Confirmed,"exam safe cancellation and rename");
         var dir=Path.Combine(Path.GetTempPath(),"exam-case-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         try{var file=Path.Combine(dir,"exam.xlsx");LessonReports.WriteXlsx(file,new[]{ExamAttendance.Export(s,"1","A")});using var zip=ZipFile.OpenRead(file);using var r=new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());var xml=r.ReadToEnd();Check(xml.Contains("inlineStr")&&xml.Contains("欠席")&&!xml.Contains("<f>")&&xml.Contains("E3"),"exam xlsx literal cells and gap");}finally{Directory.Delete(dir,true);}
         return passed;

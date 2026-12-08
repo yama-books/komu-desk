@@ -79,6 +79,45 @@ public static class ExamAttendance
         }
         return live.Where(Match).OrderBy(x=>x.Number).ToArray();
     }
+    // Reuse only confirmed exceptional seats; never infer absence or overwrite an entered state.
+    public static ExamSession ReuseExceptions(ExamSession target,ExamSession source)
+    {
+        Need(target.Id!=source.Id&&target.Year==source.Year&&target.Grade==source.Grade&&target.ClassName==source.ClassName&&source.Confirmed&&!target.Confirmed);
+        var next=target;
+        foreach(var seat in source.Seats.Where(x=>x.Status==ExamStatus.Exempt))
+        {
+            var match=next.Seats.SingleOrDefault(x=>x.StudentId==seat.StudentId);
+            Need(match!=null&&match.Number==seat.Number&&(match.Status==ExamStatus.Unknown||match.Status==ExamStatus.Exempt&&match.Reason==seat.Reason));
+            next=Set(next,match!.Number,ExamStatus.Exempt,seat.Reason);
+        }
+        foreach(var seat in source.Seats.Where(x=>x.Status==ExamStatus.Vacant))
+        {
+            var match=next.Seats.SingleOrDefault(x=>x.Number==seat.Number);
+            Need(match==null||match.Status==ExamStatus.Vacant);
+            if(match==null)next=AddVacant(next,seat.Number);
+        }
+        return next;
+    }
+    public static ExamSession Rename(ExamSession s,string title)
+    {
+        var next=s with{Title=title.Trim()};Validate(new[]{next});return next;
+    }
+    public static bool CanDiscard(ExamSession s)=>!s.Confirmed&&s.Seats.All(x=>x.Status==ExamStatus.Unknown);
+    public static ReportTable BatchExport(IReadOnlyList<(ExamSession Session,string Grade,string Class)> items)
+    {
+        Need(items.Count is >0 and <=100&&items.Select(x=>x.Session.Id).Distinct().Count()==items.Count);
+        var first=items[0].Session;
+        Need(items.All(x=>x.Session.Year==first.Year&&x.Session.Date==first.Date&&x.Session.Period==first.Period&&x.Session.Title==first.Title&&x.Session.Subject==first.Subject&&x.Session.Grade==first.Grade));
+        Need(items.Select(x=>(x.Grade.Trim(),x.Class.Trim())).Distinct().Count()==items.Count&&items.Select(x=>x.Session.ClassName).Distinct().Count()==items.Count);
+        var rows=new List<object?[]>();foreach(var item in items.OrderBy(x=>x.Grade,StringComparer.Ordinal).ThenBy(x=>x.Class,StringComparer.Ordinal))rows.AddRange(Export(item.Session,item.Grade,item.Class).Rows);
+        return new("考査名列",new[]{"年","組","番号","氏名","欠席"},rows);
+    }
+    public static string ToTsv(ReportTable table)
+    {
+        // Clipboard spreadsheet paste must not activate a formula from any text cell.
+        string Cell(object? o){var v=o?.ToString()??"";Need(!v.Any(char.IsControl));if(o is string)Need(!v.TrimStart().StartsWith("=")&&!v.TrimStart().StartsWith("+")&&!v.TrimStart().StartsWith("-")&&!v.TrimStart().StartsWith("@"));return v;}
+        return string.Join("\r\n",new[]{string.Join("\t",table.Headers.Select(Cell))}.Concat(table.Rows.Select(r=>string.Join("\t",r.Select(Cell)))));
+    }
     public static ReportTable Export(ExamSession s,string grade,string cls)
     {
         Validate(new[]{s});Need(s.Confirmed&&Str(grade,40,true)&&Str(cls,40,true));
