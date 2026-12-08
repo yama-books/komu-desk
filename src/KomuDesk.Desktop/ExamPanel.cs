@@ -113,22 +113,51 @@ internal sealed partial class DeskWindow
             if(current==null)return;var count=current.Seats.Count(x=>x.Status==ExamStatus.Unknown);
             if(MessageBox.Show(owner,$"未確認 {count}人を出席として確定します。欠番・留学等の対象外と名列範囲を確認しましたか？","考査出欠確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)Change(ExamAttendance.Confirm);
         }
+        void Reuse()
+        {
+            if(current==null||current.Confirmed)return;
+            var sources=saved.Where(x=>x.Id!=current.Id&&x.Confirmed&&x.Year==current.Year&&x.Grade==current.Grade&&x.ClassName==current.ClassName&&x.Seats.Any(z=>z.Status is ExamStatus.Exempt or ExamStatus.Vacant)).OrderByDescending(x=>x.Date).ToArray();
+            var w=Dialog("欠番・対象外の引継ぎ",540,350);w.Owner=owner;var p=new StackPanel{Margin=new Thickness(12)};
+            var source=new ComboBox{ItemsSource=sources.Select(x=>new ExamChoice(x.Id,Label(x))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=sources.Length>0?0:-1};var error=Text("",12,false,Muted);
+            Field(p,"参照する確認済み考査",source);Add(p,Text("欠席は引き継ぎません。欠番と対象外が今回も該当することを確認してください。番号・生徒ID・入力済み状態が競合した場合は変更しません。",12,false,Muted));
+            Add(p,Primary("spreadsheet","確認して引き継ぐ",()=>{try{if(current==null||source.SelectedValue is not string id)throw new InvalidDataException();var next=ExamAttendance.ReuseExceptions(current,sources.Single(x=>x.Id==id));if(MessageBox.Show(w,"選択した考査の欠番・対象外を引き継ぎますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes&&Persist(next))w.Close();}catch{error.Text="欠番・対象外が現在の名列と一致しません。変更していません。";}}),error);w.Content=PageScroll(p);w.ShowDialog();
+        }
+        void RenameOrDiscard()
+        {
+            if(current==null)return;
+            var w=Dialog("考査情報の修正",480,320);w.Owner=owner;var p=new StackPanel{Margin=new Thickness(12)};var title=new TextBox{Text=current.Title};var error=Text("",12,false,Muted);
+            Field(p,"考査名",title);Add(p,Text("日付・時限・担当授業の修正は、まだ一切入力していない考査に限り、登録を取り消して作り直します。記録済み考査は削除しません。",12,false,Muted));
+            var discard=Tool("trash","未入力考査の登録取消",()=>{
+                try{if(current==null||!ExamAttendance.CanDiscard(current))return;if(MessageBox.Show(w,"未入力の考査を取り消しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var list=saved.Where(x=>x.Id!=current.Id).ToList();SaveExams(list);saved=list;List(saved.OrderByDescending(x=>x.Date).FirstOrDefault()?.Id);w.Close();}catch{error.Text="取り消しに失敗しました。";}
+            });discard.IsEnabled=ExamAttendance.CanDiscard(current);
+            Add(p,Primary("save","考査名を保存",()=>{try{if(current!=null&&Persist(ExamAttendance.Rename(current,title.Text))){List(current.Id);w.Close();}}catch{error.Text="考査名を確認してください。";}}),discard,error);w.Content=PageScroll(p);w.ShowDialog();
+        }
         void Export()
         {
-            if(current?.Confirmed!=true)return;var w=Dialog("採点ナビ向け名列出力（仮形式）",470,400);w.Owner=owner;var p=new StackPanel{Margin=new Thickness(12)};
-            var grade=new TextBox{Text=current.Grade};var cls=new TextBox{Text=current.ClassName};
-            Field(p,"出力する年の表記",grade);Field(p,"出力する組の表記",cls);
-            Add(p,Text("年・組・番号・氏名・欠席。欠席／欠番／対象外は1、出席は空欄です。正式な採点ナビの取込仕様は未照合です。",12,false,Muted),Text("氏名を含む非暗号化Excelです。学校で許可されたローカル保存先を選び、同期フォルダには保存しないでください。",12,false,Muted));
+            if(current?.Confirmed!=true)return;var selected=current;
+            var w=Dialog("採点ナビ向け名列出力（仮形式）",650,520);w.Owner=owner;var p=new StackPanel{Margin=new Thickness(12)};
+            var eligible=saved.Where(x=>x.Confirmed&&x.Year==selected.Year&&x.Date==selected.Date&&x.Period==selected.Period&&x.Title==selected.Title&&x.Subject==selected.Subject&&x.Grade==selected.Grade).OrderBy(x=>x.ClassName).ToArray();
+            var options=new List<(ExamSession Session,CheckBox Use,TextBox Grade,TextBox Class)>();
+            Add(p,Text("出力対象を選択",18,true),Text("同じ実施日・時限・考査名・科目・学年で確認済みのクラスをまとめられます。年・組の表記は採点ナビに合わせて指定してください。",12,false,Muted));
+            foreach(var item in eligible)
+            {
+                var use=new CheckBox{Content=item.ClassName,IsChecked=item.Id==selected.Id,MinWidth=110};var grade=new TextBox{Text=item.Grade,MinWidth=110};var cls=new TextBox{Text=item.ClassName,MinWidth=90};
+                var row=new WrapPanel();Add(row,use,Text("年"),grade,Text("組"),cls);p.Children.Add(row);options.Add((item,use,grade,cls));
+            }
+            Add(p,Text("年・組・番号・氏名・欠席。欠席／欠番／対象外は1、出席は空欄です。正式な採点ナビ取込仕様は未照合です。",12,false,Muted),Text("氏名を含む非暗号化Excelです。許可されたローカル保存先を選び、同期フォルダは避けてください。",12,false,Muted));
             var error=Text("",12,false,Muted);
+            ReportTable Output()=>ExamAttendance.BatchExport(options.Where(x=>x.Use.IsChecked==true).Select(x=>(x.Session,x.Grade.Text,x.Class.Text)).ToArray());
             Add(p,Primary("spreadsheet","Excelに保存",()=>{
                 try{
-                    if(current==null)return;var table=ExamAttendance.Export(current,grade.Text,cls.Text);
-                    var dlg=new SaveFileDialog{Filter="Excel (*.xlsx)|*.xlsx",FileName="exam-roster-"+current.Date+".xlsx",OverwritePrompt=false};
-                    if(dlg.ShowDialog(w)!=true)return;var full=Path.GetFullPath(dlg.FileName);var drive=new DriveInfo(Path.GetPathRoot(full)!);
-                    if(drive.DriveType!=DriveType.Fixed)throw new InvalidDataException();
-                    for(var dir=new DirectoryInfo(Path.GetDirectoryName(full)!);dir!=null;dir=dir.Parent)if((dir.Attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException();
-                    LessonReports.WriteXlsx(full,new[]{table});note.Text="Excelを保存しました。";w.Close();
-                }catch{error.Text="新規のローカルxlsx保存先と年・組表記を確認してください。";}
+                    var table=Output();var dlg=new SaveFileDialog{Filter="Excel (*.xlsx)|*.xlsx",FileName="exam-roster-"+selected.Date+".xlsx",OverwritePrompt=false};
+                    if(dlg.ShowDialog(w)!=true)return;PrivateRecovery.CheckExternal(dlg.FileName,PrivateVaultLocation.AppRoot);LessonReports.WriteXlsx(dlg.FileName,new[]{table});note.Text="Excelを保存しました。";w.Close();
+                }catch{error.Text="対象・年組の重複・新規ローカルxlsx保存先を確認してください。";}
+            }),Tool("spreadsheet","貼り付け用にコピー",()=>{
+                try{
+                    var value=ExamAttendance.ToTsv(Output());
+                    if(MessageBox.Show(w,"氏名をOSのクリップボードへコピーします。クリップボード履歴・端末間同期が無効であることを確認し、許可された採点ナビだけに貼り付けてください。続けますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                    Clipboard.SetText(value);note.Text="コピーしました。貼り付け後にクリップボードを消去してください。";w.Close();
+                }catch{error.Text="対象・年組表記・クリップボードを確認してください。数式として扱われる文字列はコピーできません。";}
             }),error);w.Content=PageScroll(p);w.ShowDialog();
         }
         sessions.SelectionChanged+=(_,_)=>{if(!refreshing){current=saved.SingleOrDefault(s=>s.Id==(sessions.SelectedValue as string));undo=null;search.Clear();Refresh();}};
@@ -150,7 +179,8 @@ internal sealed partial class DeskWindow
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         confirm=Primary("check","出欠確認完了",Confirm);export=Tool("spreadsheet","採点ナビ向けExcel出力",Export);
         var actions=new WrapPanel();Add(actions,confirm,export,Tool("edit","状態を修正",StatusEdit),Btn("直前の取消",Undo),Tool("close","閉じる",owner.Close));
-        Add(footer,note,actions,new Expander{Header="詳細・欠番",Content=Tool("add","欠番を追加",Vacant)});DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);root.Children.Add(grid);
+        var details=new WrapPanel();Add(details,Tool("add","欠番を追加",Vacant),Tool("spreadsheet","欠番・対象外を引き継ぐ",Reuse),Tool("edit","考査情報を修正",RenameOrDiscard));
+        Add(footer,note,actions,new Expander{Header="詳細・欠番",Content=details});DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);root.Children.Add(grid);
         List(saved.OrderByDescending(s=>s.Date).FirstOrDefault()?.Id);return root;
     }
     internal FrameworkElement ExamPreview()
