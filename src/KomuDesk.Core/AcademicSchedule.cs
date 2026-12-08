@@ -77,13 +77,14 @@ public static class AcademicSchedule
         {
             if(actuals.Contains(l.Period)){lessons.Add(l);continue;}
             if(assigned.Contains(l.Period))continue;
+            if(AutomaticAcademic.IsAutomatic(state)&&(!AutomaticAcademic.AppliesTo(d,state,l)||d.AutoProtectedLessons.Contains(new(d.YearFrom,l.Date,l.Period,l.GroupId)))){lessons.Add(l);continue;}
             if(edits.TryGetValue(l.Period,out var e)&&e.Action=="replace")
             {
                 if(AutomaticAcademic.IsAutomatic(state)&&(l.State is "estimated" or "remaining")){lessons.Add(l);continue;}
                 // Explicit overrides are visible but conflicting derived periods are not counted.
                 lessons.Add(l with{State="unresolved",Note="学期・考査期間と個別変更が競合"});continue;
             }
-            lessons.Add(l with{State="cancelled",Note=state.Reason,AutomaticSuppression=AutomaticAcademic.IsAutomatic(state)});
+            lessons.Add(l with{State="cancelled",Note=state.Reason,AutomaticSuppression=true});
         }
         foreach(var row in assignments)
         {
