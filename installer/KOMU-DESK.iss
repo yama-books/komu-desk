@@ -216,7 +216,8 @@ begin
         Result := CustomMessage('NewerVersion');
         Exit;
       end;
-      if ComparePackedVersion(V, PackVersionComponents(0,1,31,0)) > 0 then begin
+      if ComparePackedVersion(V, PackVersionComponents(0,1,32,0)) > 0 then begin
+        Log('Registered executable version exceeds installer version.');
         Result := CustomMessage('NewerVersion');
         Exit;
       end;
@@ -232,6 +233,7 @@ begin
   if CurPageID = wpSelectDir then begin
     S := CheckDestination(WizardDirValue);
     if S <> '' then begin
+      Log('Destination validation refused: ' + S);
       if not WizardSilent then MsgBox(S, mbError, MB_OK);
       Result := False;
     end;
