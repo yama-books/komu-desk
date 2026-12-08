@@ -37,13 +37,17 @@ internal static class ImportCases
             Check(weeklyPlan.AddedGroups==2&&weeklyPlan.Data.Timetables[0].Slots.Count==2&&target.Groups.Count==0,"weekly preview nonmutating");
             Check(WeeklyImport.Prepare(weeklyPlan.Data,weeklyPlan.Data.Timetables[0].Id,"架空学年",weekly).AddedGroups==0,"weekly group reuse");
             Check(weeklyPlan.Data.Events.Count==target.Events.Count,"weekly preserves events");
+            Build(path,false,true);
+            var autoPlan=LegacyImport.Prepare(path,"架空学年",true);
+            Check(autoPlan.TotalCached==4&&autoPlan.TotalRecalculated==4&&autoPlan.Data.AutoAcademicEnabled,"legacy reconciliation before automatic closure");
+            Check(LessonEngine.Count(autoPlan.Data,new DateTime(2026,4,6),new DateTime(2026,4,8),new DateTime(2026,4,9)).Sum(c=>c.Forecast)==2,"legacy explicit exam assignments remain after automatic closure");
             Build(path,true);
             try{LegacyImport.Prepare(path,"架空学年",true);throw new Exception("missing cache accepted");}catch(InvalidDataException){Check(true,"missing cache rejected");}
         }
         finally{Directory.Delete(dir,true);}
         return passed;
     }
-    private static void Build(string path,bool broken)
+    private static void Build(string path,bool broken,bool academic=false)
     {
         const string ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         const string rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -55,7 +59,7 @@ internal static class ImportCases
         Put("xl/workbook.xml",$"<workbook xmlns='{ns}' xmlns:r='{rel}'><sheets><sheet name='{LegacyImport.EventsSheet}' sheetId='1' r:id='rId1'/><sheet name='{LegacyImport.TimetableSheet}' sheetId='2' r:id='rId2'/><sheet name='{LegacyImport.DailySheet}' sheetId='3' r:id='rId3'/></sheets></workbook>");
         Put("xl/_rels/workbook.xml.rels","<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"+string.Concat(Enumerable.Range(1,3).Select(i=>$"<Relationship Id='rId{i}' Type='{rel}/worksheet' Target='worksheets/sheet{i}.xml'/>"))+"</Relationships>");
         Put("xl/sharedStrings.xml",$"<sst xmlns='{ns}'><si><t>A・国語</t><rPh sb='0' eb='1'><t>よみ</t></rPh></si></sst>");
-        Put("xl/worksheets/sheet1.xml",Sheet(Row(1,Cell("B1","2026-04-06")+Cell("C1","架空行事"))+Row(2,Cell("B2","2026-04-06")+Cell("C2","架空行事"))));
+        Put("xl/worksheets/sheet1.xml",Sheet(Row(1,Cell("B1","2026-04-06")+Cell("C1",academic?"期末考査開始":"架空行事"))+Row(2,Cell("B2","2026-04-06")+Cell("C2","架空行事"))));
         string week=Row(2,string.Concat("BCDEFGHI".Select((c,i)=>Cell(c+"2",(i+1).ToString()))));
         for(int r=3;r<=8;r++)week+=Row(r,Cell("A"+r,(r-2).ToString())+(r==3?$"<c r='B{r}' t='s'><v>0</v></c>":r==4?Cell("B"+r,"B・国語"):""));
         Put("xl/worksheets/sheet2.xml",Sheet(week));

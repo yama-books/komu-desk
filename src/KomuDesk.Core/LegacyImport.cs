@@ -108,14 +108,16 @@ public static class LegacyImport
             data.Events.Add(new LocalEvent{Date=SchoolData.Iso(workbook.Date(date)),Title=title});
         }
         data.Validate();
-        var counts=LessonEngine.Count(data,days[0].Date,days[^1].Date,days[^1].Date.AddDays(1));
+        // Reconcile the workbook's own cached rows, before optional derived calendar closures.
+        var baseline=data.Clone();baseline.AutoAcademicEnabled=false;
+        var counts=LessonEngine.Count(baseline,days[0].Date,days[^1].Date,days[^1].Date.AddDays(1));
         int recalculated=counts.Sum(x=>x.Forecast);
         if(recalculated!=total||counts.Any(c=>c.Forecast!=expected.GetValueOrDefault(c.GroupId)))throw new InvalidDataException("取り込み後の授業数が日別キャッシュと一致しません。");
         return new ImportPlan(data,days.Count,data.Events.Count,data.Groups.Count,examDays,total,recalculated,new[]{
             "計算式ではなく、Excelが最後に保存した値を読み取ります。実施確定にはせず、予定として登録します。",
             "期間外の時間割は未設定になります。時程は仮値です。設定画面で確認してください。",
             "学年は仮分類です。色、学年・科目名を編集できます。名列・出欠・進度シートは取り込みません。",
-            "年間予定は表示のみ。授業への影響は日別授業表の結果から反映し、予定名から自動取消しません。"
+            "元の授業表は自動判定前の件数で照合します。登録後の授業予定・集計には期末考査の自動判定が反映され、照合値と異なる場合があります。"
         });
     }
 }
