@@ -1,0 +1,90 @@
+name: Stage verified v0.1.32 draft
+on:
+  push:
+    branches: [release/app034-v032-draft]
+    paths: ['.github/workflows/stage-v032-draft.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: app034-v032-draft
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Require exact source and all five CI jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 48); do
+            gh api repos/$GH_REPO/actions/runs/47968681167 > /tmp/run.json
+            jq -e '.head_sha=="1fa6946fd86f5272a3cbc23735bfb7be22e6b0ea"' /tmp/run.json
+            if jq -e '.status=="completed"' /tmp/run.json >/dev/null; then break; fi
+            sleep 15
+          done
+          jq -e '.status=="completed" and .conclusion=="success"' /tmp/run.json
+          gh api repos/$GH_REPO/actions/runs/47968681167/jobs --jq '.jobs | length == 5 and all(.[]; .conclusion == "success")' | grep -Fx true
+          test "$(gh api repos/$GH_REPO/branches/feature/app034-auto-academic-v032 --jq .commit.sha)" = 1fa6946fd86f5272a3cbc23735bfb7be22e6b0ea
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47968681167
+          name: komu-desk-v0.1.32-update-candidate
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47968681167
+          name: komu-desk-v0.1.32-installer
+          path: dist
+      - name: Verify exact CI files and stage unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v0.1.32-preview
+          target=1fa6946fd86f5272a3cbc23735bfb7be22e6b0ea
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          sha256sum -c SETUP-SHA256.txt
+          sha256sum -c WEB-SETUP-SHA256.txt
+          test "$(stat -c %s KOMU-DESK-Web-Setup.exe)" -le 5000000
+          assets=(komu-desk-windows-x64-preview.zip SHA256SUMS.txt KOMU-DESK-Setup.exe SETUP-SHA256.txt KOMU-DESK-Web-Setup.exe WEB-SETUP-SHA256.txt)
+          for name in "${assets[@]}"; do
+            test -s "$name"
+            printf '%s %s %s\n' "$name" "$(stat -c %s "$name")" "$(sha256sum "$name" | cut -d ' ' -f1)"
+          done >/tmp/assets
+          if gh api --paginate repos/$GH_REPO/releases --jq '.[].tag_name' | grep -Fx "$tag"; then
+            echo 'Release already exists: refusing overwrite.'
+            exit 1
+          fi
+          if gh api repos/$GH_REPO/git/ref/tags/$tag >/dev/null 2>&1; then
+            echo 'Tag already exists: refusing overwrite.'
+            exit 1
+          fi
+          cat >/tmp/notes.md <<'EOF'
+          未署名の架空データ評価候補。正式公開は別承認。
+          - 選択済みGoogle保存予定・ローカル予定の期末考査開始から通常授業を自動停止。既定ON。
+          - 終了日がなくても休止し、次学期始業式または授業開始から再開。翌日再開設定あり。
+          - 確定済み境界・実績・出欠記録のある日・手動指定を優先。考査割当は自動生成しない。
+          - 通常授業の休講表示をカレンダー・ウィジェットから除き、時数・出欠も共通判定。
+          - 旧Excel取り込み照合を保全し、インストーラーの版番号チェックを修正。
+          - 実機、学校通信監査、正式採点ナビ互換、署名は未検収。
+          Source: 1fa6946fd86f5272a3cbc23735bfb7be22e6b0ea
+          CI: https://github.com/yama-books/komu-desk/actions/runs/47968681167
+          EOF
+          gh release create "$tag" "${assets[@]}" --target "$target" --draft --prerelease --title "KOMU DESK v0.1.32-preview" --notes-file /tmp/notes.md
+          id="$(gh api repos/$GH_REPO/releases --jq '.[] | select(.tag_name=="v0.1.32-preview" and .draft) | .id')"
+          test -n "$id"
+          gh api repos/$GH_REPO/releases/$id > /tmp/staged.json
+          jq -e --arg target "$target" '.draft and .prerelease and .target_commitish==$target and (.assets|length)==6' /tmp/staged.json
+          while read -r name size hash; do
+            jq -e --arg n "$name" --argjson s "$size" --arg d "sha256:$hash" 'any(.assets[]; .name==$n and .size==$s and .digest==$d and .state=="uploaded")' /tmp/staged.json
+          done </tmp/assets
+          jq '{id,tag_name,draft,prerelease,target_commitish,assets:[.assets[]|{name,size,digest}]}' /tmp/staged.json
+          echo 'Draft only; no publication.'
