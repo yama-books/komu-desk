@@ -31,9 +31,15 @@ public static class AutomaticAcademic
     public static AcademicPreview? Combine(SchoolData data,AcademicPreview? approved)
     {
         if(!data.AutoAcademicEnabled||!data.AutoAcademicContextReady)return approved;
-        var markers=Inspect(data);
+        var observed=Inspect(data);
+        // A confirmed teaching-start boundary is also valid resume evidence, even when Google does not contain that event.
+        var confirmedStarts=(data.Academic?.Terms??Array.Empty<AcademicTermPlan>()).Select(t=>t.Start).OfType<AcademicBoundary>()
+            .Select(b=>new AcademicMarker(b.Date,b.Kind,"",null,null,new AcademicEvent("confirmed","local","confirmed:"+b.Date,"",b.Date,"確定済み授業開始")));
+        var markers=observed.Concat(confirmedStarts).ToArray();
         var issues=new List<string>(approved?.Issues??Array.Empty<string>());
-        foreach(var marker in markers.Where(x=>!x.Resolved))issues.Add(marker.Date+"：対象学年を照合できません。学年名・番号・別名を確認してください。");
+        foreach(var marker in observed.Where(x=>!x.Resolved))issues.Add(marker.Date+"：対象学年を照合できません。学年名・番号・別名を確認してください。");
+        if(observed.Any(m=>m.GradeIds!=null)&&data.Grades.Any(g=>AcademicTitleParser.GradeOrdinal(g)==null))
+            issues.Add("学年限定の予定がありますが、学年区分を照合できない登録学年があります。基本設定の学年名・番号・別名を確認してください。");
         if(!markers.Any(m=>m.Resolved&&m.Kind is "final-start" or "mid-start"))
             return approved==null?(issues.Count==0?null:new(Array.Empty<AcademicDay>(),issues.Distinct().ToArray())):approved with{Issues=issues.Distinct().ToArray()};
         var from=SchoolData.ParseDate(data.YearFrom);var to=SchoolData.ParseDate(data.YearTo);
@@ -62,7 +68,11 @@ public static class AutomaticAcademic
                 else if(final&&(Has("term-start")||Has("first-start")))
                 {
                     bool nextDay=Has("term-start")&&(data.Academic?.ResumeNextDay??data.AutoAcademicResumeNextDay);
-                    if(Has("final-end")){resume=date.AddDays(1);ended=false;issues.Add(iso+"：考査終了と授業再開が同日。終了日を含めて休止します。");}
+                    if(Has("final-end")||finalEnd!=null&&string.CompareOrdinal(iso,finalEnd)<=0)
+                    {
+                        resume=finalEnd!=null&&string.CompareOrdinal(iso,finalEnd)<=0?SchoolData.ParseDate(finalEnd).AddDays(1):date.AddDays(1);
+                        ended=false;issues.Add(iso+"：考査終了と授業再開が競合。明示された考査終了日を含めて休止します。");
+                    }
                     else if(nextDay){resume=date.AddDays(1);ended=true;}
                     else{final=false;ended=false;resume=null;finalEnd=null;}
                 }

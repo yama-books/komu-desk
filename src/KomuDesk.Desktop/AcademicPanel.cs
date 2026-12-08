@@ -10,6 +10,7 @@ internal sealed partial class DeskWindow
 {
     private sealed class AcademicOverviewRow
     {
+        public string Term {get;set;}="";
         public string Scope {get;set;}="";
         public string Kind {get;set;}="";
         public string Start {get;set;}="";
@@ -52,6 +53,7 @@ internal sealed partial class DeskWindow
             data.Events.AddRange(new[]{new LocalEvent{Date="2026-04-07",Title="授業開始"},new LocalEvent{Date="2027-03-01",Title="期末考査開始"},new LocalEvent{Date="2027-03-05",Title="期末考査終了"}});
             AcademicSettings(true);if(data.Academic!=null)throw new InvalidOperationException("academic preview mutated data");
             CheckAutomaticAcademicCachedUi();
+            CheckScopedAcademicCachedUi();
         }
         finally{data=original;}
     }
@@ -80,6 +82,30 @@ internal sealed partial class DeskWindow
                 throw new InvalidOperationException("cached Google academic resume or selected-source isolation failed");
             data.AutoAcademicEnabled=false;
             if(!Rows(start,false).Any(r=>r.Source=="lesson"))throw new InvalidOperationException("cached Google academic opt out failed");
+        }
+        finally{data=original;googleState=originalGoogle;}
+    }
+    private void CheckScopedAcademicCachedUi()
+    {
+        var original=data;var originalGoogle=googleState;
+        try
+        {
+            var date=new DateTime(2028,6,12);data=SchoolData.Empty(date);
+            SchoolSetup.Register(data,"中学1年","架空科目",new[]{"A"});
+            SchoolSetup.Register(data,"中学3年","架空科目",new[]{"A"});
+            var g1=data.Groups.First().Id;var g3=data.Groups.Last().Id;
+            data.Timetables[0].Slots.Add(new Slot{Day=1,Period=1,GroupId=g1});
+            data.Timetables[0].Slots.Add(new Slot{Day=1,Period=2,GroupId=g3});
+            data.Timetables[0].Slots.Add(new Slot{Day=2,Period=1,GroupId=g1});
+            data.Timetables[0].Slots.Add(new Slot{Day=2,Period=2,GroupId=g3});
+            var session=new KomuDesk.Calendar.CalendarSession(new("fictional-client","fictional-secret"),"fictional-token",new(){new("chosen","架空")},new(){"chosen"});
+            var snapshot=new KomuDesk.Calendar.CalendarSnapshot(data.YearFrom,data.YearTo,DateTimeOffset.UtcNow,new(){
+                new("chosen","early","中三以上期末考査開始(～16)","2028-06-12","2028-06-13",true),
+                new("chosen","late","中一・中二期末考査開始（〜16）","2028-06-13","2028-06-14",true)});
+            googleState=new GoogleState(session,snapshot);RefreshAutomaticAcademicGoogle();
+            if(Rows(date,false).Count(r=>r.Source=="lesson")!=1||!DayScheduleLabel(date).Contains("一部学年")||Rows(date.AddDays(1),false).Any(r=>r.Source=="lesson"))
+                throw new InvalidOperationException("scoped Google cached agenda UI failed");
+            AcademicSettings(true);
         }
         finally{data=original;googleState=originalGoogle;}
     }
@@ -119,7 +145,8 @@ internal sealed partial class DeskWindow
         var resume=new CheckBox{Content="始業式の翌日から授業再開",IsChecked=prior?.ResumeNextDay??source.AutoAcademicResumeNextDay,Margin=new Thickness(0,4,0,4)};
         DataGrid Grid(System.Collections.IEnumerable rows,double height,params DataGridColumn[] cols)
         {
-            var g=new DataGrid{AutoGenerateColumns=false,CanUserAddRows=false,CanUserDeleteRows=false,SelectionMode=DataGridSelectionMode.Single,ItemsSource=rows,MaxHeight=height,MinHeight=54,RowHeight=30,ColumnHeaderHeight=32,HeadersVisibility=DataGridHeadersVisibility.Column,GridLinesVisibility=DataGridGridLinesVisibility.Horizontal,HorizontalGridLinesBrush=Soft,BorderThickness=new Thickness(0),Background=Paper,Margin=new Thickness(0,3,0,7)};
+            var g=Table();g.CanUserDeleteRows=false;g.SelectionMode=DataGridSelectionMode.Single;g.ItemsSource=rows;
+            g.MaxHeight=height;g.MinHeight=56;g.MinRowHeight=30;g.Margin=new Thickness(0,4,0,8);
             foreach(var col in cols)g.Columns.Add(col);return g;
         }
         var number=Col("学期","Number");number.IsReadOnly=true;
@@ -140,7 +167,7 @@ internal sealed partial class DeskWindow
         var useGoogle=new CheckBox{Content="選択済みGoogleカレンダーの保存済み予定も候補に含める",IsEnabled=cached!=null&&selectedGoogle.Count>0,IsChecked=cached!=null&&selectedGoogle.Count>0};
         var candidateText=Text("",12,false,Muted);candidateText.TextWrapping=TextWrapping.Wrap;
         var timelineRows=new ObservableCollection<AcademicOverviewRow>();
-        var overview=Grid(timelineRows,310,Col("対象","Scope"),Col("行事","Kind"),Col("開始 / 日付","Start"),Col("終了","End"),Col("判定","Status"));
+        var overview=Grid(timelineRows,310,Col("学期","Term"),Col("対象","Scope"),Col("行事","Kind"),Col("開始 / 日付","Start"),Col("終了","End"),Col("判定","Status"));
         overview.IsReadOnly=true;overview.AutoGenerateColumns=false;
         foreach(var col in overview.Columns)col.Width=new DataGridLength(1,DataGridLengthUnitType.Star);
         var markers=Array.Empty<AcademicMarker>();
@@ -172,12 +199,14 @@ internal sealed partial class DeskWindow
                 var m=group.First();
                 string label=m.Kind switch{"final-start"=>"期末考査","final-end"=>"期末終了","mid-start"=>"中間考査","mid-end"=>"中間終了","term-start"=>"始業式",_=>"授業開始"};
                 var end=m.EndDate??(m.Kind is "final-start" or "mid-start"?markers.Where(x=>x.Resolved&&x.Kind==m.Kind.Replace("-start","-end")&&(x.Scope==m.Scope||x.GradeIds==null)&&string.CompareOrdinal(x.Date,m.Date)>=0).OrderBy(x=>x.Date,StringComparer.Ordinal).FirstOrDefault()?.Date:null);
-                timelineRows.Add(new(){Scope=m.Scope==""?"全校":m.Scope,Kind=label,Start=m.Date,End=end??"—",Status=!m.Resolved?"学年要確認":m.Kind.EndsWith("-end")?"終了候補":m.Kind.EndsWith("-start")&&m.Kind is "final-start" or "mid-start"&&end==null?"終了未確認":"認識済み"});
+                var term=source.Terms.SingleOrDefault(t=>string.CompareOrdinal(m.Date,t.From)>=0&&string.CompareOrdinal(m.Date,t.To)<=0)?.Name;
+                timelineRows.Add(new(){Term=term??"—",Scope=m.Scope is "" or "全校"?"全校":m.Scope,Kind=label,Start=m.Date,End=end??"—",Status=!m.Resolved?"学年要確認":m.Kind.EndsWith("-end")?"終了候補":(m.Kind is "final-start" or "mid-start")&&end==null?"終了未確認":"認識済み"});
             }
             var live=LessonEngine.Day(data,DateTime.Today,DateTime.Now);
             todayText.Text="本日 · "+(live.AcademicState is "exam" or "closed"?(live.VisibleLessons.Any(l=>l.Kind=="normal"&&l.State is "remaining" or "estimated")?"一部授業休止":"授業休止 / 考査期間"):live.AcademicState=="manual"?"日別指定":live.Configured?"通常時間割":"未判定");
             reasonText.Text=!data.AutoAcademicEnabled?"自動判定はOFFです。":!data.AutoAcademicContextReady?"出欠記録を読み込めないため自動判定を保留しています。":live.AcademicNote!=""?live.AcademicNote:markers.Any(m=>m.Kind=="final-start"&&m.Resolved)?"本日に適用される考査休止はありません。":"期末考査開始の候補が見つかっていません。";
-            syncText.Text=cached==null?"Google保存予定なし":$"Google最終取得 {cached.LastSuccessUtc.ToLocalTime():M/d HH:mm}　認識した予定 {markers.Length}件　学年要確認 {markers.Count(m=>!m.Resolved)}件";
+            syncText.Text=(cached==null?"Google保存予定なし":$"Google最終取得 {cached.LastSuccessUtc.ToLocalTime():M/d HH:mm}")+$"　認識した予定 {markers.Length}件　学年要確認 {markers.Count(m=>!m.Resolved)}件";
+            if(markers.Any(m=>m.GradeIds!=null)&&source.Grades.Any(g=>AcademicTitleParser.GradeOrdinal(g)==null))reasonText.Text+="　学年区分を照合できない登録学年があります。";
             candidateText.Text=(cached==null?"Google予定：未取得":$"Google保存済み範囲 {cached.From} ～ {cached.To} / {cached.LastSuccessUtc.ToLocalTime():yyyy-MM-dd HH:mm} / PC時刻帯 {TimeZoneInfo.Local.DisplayName}")
               +"\n"+(markers.Length==0?"一致する候補がありません。手動設定できます。":string.Join("\n",markers.Select(m=>m.Date+"  "+m.Event.Title+" ["+m.Event.Source+"]"+(m.Resolved?"":" · 学年要確認"))))
               +"\n同期範囲外・未取得を行事なしと判断しません。保存済み境界は自動変更されません。";
@@ -305,7 +334,8 @@ internal sealed partial class DeskWindow
         {
             Exception? failure=null;
             w.Loaded+=(_,_)=>w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
-                try{FillCandidates();Preview();if(reviewed==""||!output.Text.Contains("未判定")||!output.Text.Contains("コマ"))throw new InvalidOperationException("academic UI preview failed");}
+                try{FillCandidates();Preview();if(reviewed==""||!output.Text.Contains("未判定")||!output.Text.Contains("コマ"))throw new InvalidOperationException("academic UI preview failed");
+                    if(markers.Any(m=>m.GradeIds!=null)&&(!timelineRows.Any(r=>r.Scope!="全校"&&r.End!="—")||timelineRows.Count!=2))throw new InvalidOperationException("scoped academic overview failed");}
                 catch(Exception ex){failure=ex;}finally{finish();}
             }));
             w.ShowDialog();if(failure!=null)throw failure;

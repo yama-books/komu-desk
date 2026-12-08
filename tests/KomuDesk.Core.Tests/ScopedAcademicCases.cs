@@ -57,6 +57,15 @@ internal static class ScopedAcademicCases
         var cache=d.Clone();cache.Events.Clear();cache.AutoGoogleSelected.Add("chosen");
         cache.AutoGoogleEvents=new[]{new AcademicEvent("google","chosen","1","",SchoolData.Iso(start),"中三以上期末考査開始(～16)"),new AcademicEvent("google","ignored","2","",SchoolData.Iso(start),"中一・中二期末考査開始(～16)")};
         Check(Day(cache,start).VisibleLessons.Count==2,"scoped selected Google source");
+        var named=d.Grades.Single(g=>g.Number==3);var numberBefore=named.Number;named.Number=99;
+        Check(AcademicTitleParser.GradeOrdinal(named)==3,"scoped recognized grade name takes precedence over management number");named.Number=numberBefore;
+        var suffixConflict=d.Clone();suffixConflict.Events.Clear();suffixConflict.Events.Add(new LocalEvent{Date=SchoolData.Iso(start),Title="期末考査開始(～16)"});suffixConflict.Events.Add(new LocalEvent{Date="2028-06-16",Title="始業式"});
+        Check(Day(suffixConflict,new DateTime(2028,6,16)).VisibleLessons.Count==0&&Day(suffixConflict,new DateTime(2028,6,19)).VisibleLessons.Count==6,"scoped suffix end inclusive even with same-day resume");
+        var confirmedResume=normal.Clone();confirmedResume.Events.RemoveAll(e=>e.Title=="始業式");confirmedResume.Academic!.Terms=new[]{
+            new AcademicTermPlan(B("2028-04-10","first-start"),new AcademicExamWindow("pending",B("2028-06-12","final-start"),null,profile.Id),Array.Empty<AcademicExamWindow>()),
+            new AcademicTermPlan(B("2028-09-01","term-start"),null,Array.Empty<AcademicExamWindow>())};
+        confirmedResume.Validate();
+        Check(Day(confirmedResume,resume).VisibleLessons.Count==6,"scoped confirmed next term start resumes absent Google marker");
         return passed;
     }
 }

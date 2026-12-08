@@ -32,7 +32,7 @@ public static class AcademicTitleParser
     {
         var names=new[]{grade.Name}.Concat(grade.Aliases).Select(Ordinal).OfType<int>().Distinct().ToArray();
         if(names.Length>1)return null;
-        if(names.Length==1)return grade.Number is >=1 and <=6&&grade.Number!=names[0]?null:names[0];
+        if(names.Length==1)return names[0]; // management numbers are metadata, not a replacement for an explicit grade name
         return grade.Number is >=1 and <=6?grade.Number:null;
     }
     public static string[]? ResolveScope(SchoolData school,AcademicTitleMatch match)
