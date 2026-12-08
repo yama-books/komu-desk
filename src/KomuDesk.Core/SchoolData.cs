@@ -42,6 +42,12 @@ public class SchoolData
     public Preferences Display { get; set; } = new();
     public bool CountExams { get; set; }
     public AcademicPlan? Academic { get; set; }
+    public bool AutoAcademicEnabled { get; set; } = true;
+    public bool AutoAcademicResumeNextDay { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public AcademicEvent[] AutoGoogleEvents {get;set;}=Array.Empty<AcademicEvent>();
+    [System.Text.Json.Serialization.JsonIgnore] public HashSet<string> AutoGoogleSelected {get;set;}=new();
+    [System.Text.Json.Serialization.JsonIgnore] public HashSet<string> AutoProtectedDates {get;set;}=new();
+    [System.Text.Json.Serialization.JsonIgnore] public bool AutoAcademicContextReady {get;set;}=true;
     public static SchoolData Empty(DateTime today)
     {
         var start = new DateTime(today.Month >= 4 ? today.Year : today.Year - 1, 4, 1);
@@ -55,7 +61,15 @@ public class SchoolData
     public static string Iso(DateTime d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     public static DateTime ParseDate(string s) => DateTime.ParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture);
     public static TimeSpan ParseTime(string s) => TimeSpan.ParseExact(s, @"hh\:mm", CultureInfo.InvariantCulture);
-    public SchoolData Clone() => JsonSerializer.Deserialize<SchoolData>(JsonSerializer.Serialize(this))!;
+    public SchoolData Clone()
+    {
+        var copy=JsonSerializer.Deserialize<SchoolData>(JsonSerializer.Serialize(this))!;
+        copy.AutoGoogleEvents=AutoGoogleEvents.ToArray();
+        copy.AutoGoogleSelected=new(AutoGoogleSelected);
+        copy.AutoProtectedDates=new(AutoProtectedDates);
+        copy.AutoAcademicContextReady=AutoAcademicContextReady;
+        return copy;
+    }
     public string GroupName(string id)
     {
         var g = Groups.Find(x => x.Id == id);
