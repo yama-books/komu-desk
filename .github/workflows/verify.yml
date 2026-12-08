@@ -28,7 +28,7 @@ jobs:
       - name: Verify publish contains no personal data files
         shell: pwsh
         run: |
-          $bad = Get-ChildItem publish -Recurse -File | Where-Object { $_.Name -match "^(roster|attendance|calendar-state)\\.bin(\\.previous)?$|^data\\.json(\\.previous)?$" -or $_.FullName -match "[/\\\\]PrivateData[/\\\\]" }
+          $bad = Get-ChildItem publish -Recurse -File | Where-Object { $_.Name -match "^(roster|attendance|exam-attendance|calendar-state)\\.bin(\\.previous)?$|^data\\.json(\\.previous)?$" -or $_.FullName -match "[/\\\\]PrivateData[/\\\\]" }
           if ($bad) { throw "Private data path found in publish" }
       - name: Verify executable
         shell: pwsh
@@ -100,6 +100,12 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/roster-vault.png","--roster-test","--generic-roster-test") -PassThru
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Roster vault timed out" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/roster-vault.png")) { throw "Roster vault failed" }
+      - name: Render fictional exam attendance and verify isolated vault
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/exam.png","--exam-preview") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Exam smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/exam.png")) { if (Test-Path "ui3-preview/exam.png.error.txt") { Get-Content "ui3-preview/exam.png.error.txt" }; throw "Exam smoke failed" }
       - name: Render fictional attendance ledger and verify encrypted vault
         shell: pwsh
         run: |
@@ -195,7 +201,7 @@ jobs:
           $src = (Resolve-Path release-publish).Path
           $version = [System.Reflection.AssemblyName]::GetAssemblyName((Join-Path $src 'KOMU-DESK.dll')).Version
           if ($version -ne [Version]'0.1.31.0') { throw "Unexpected candidate version $version" }
-          $bad = Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.xlsx','.xls','.csv','.db','.sqlite','.sqlite3','.bin','.ps1','.bat','.cmd' -or $_.Name -match '^(data\.json|roster\.bin|attendance\.bin|calendar-state\.bin)(\.previous)?$' -or $_.FullName -match '[/\\]PrivateData[/\\]' }
+          $bad = Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.xlsx','.xls','.csv','.db','.sqlite','.sqlite3','.bin','.ps1','.bat','.cmd' -or $_.Name -match '^(data\.json|roster\.bin|attendance\.bin|exam-attendance\.bin|calendar-state\.bin)(\.previous)?$' -or $_.FullName -match '[/\\]PrivateData[/\\]' }
           if ($bad) { throw 'Prohibited data or script in update package' }
           New-Item -ItemType Directory -Force dist | Out-Null
           $zip = Join-Path (Resolve-Path dist).Path 'komu-desk-windows-x64-preview.zip'
@@ -235,6 +241,9 @@ jobs:
             $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-attendance.png','--attendance-preview') -PassThru
             if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Offline attendance timed out' }
             if ($p.ExitCode -ne 0 -or !(Test-Path package-attendance.png)) { if (Test-Path package-attendance.png.error.txt) { Get-Content package-attendance.png.error.txt }; throw 'Offline attendance failed' }
+            $p = Start-Process -FilePath $exe -ArgumentList @('--smoke','package-exam.png','--exam-preview') -PassThru
+            if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Offline exam timed out' }
+            if ($p.ExitCode -ne 0 -or !(Test-Path package-exam.png)) { if (Test-Path package-exam.png.error.txt) { Get-Content package-exam.png.error.txt }; throw 'Offline exam failed' }
           } finally {
             Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
           }
@@ -243,7 +252,7 @@ jobs:
         run: |
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path dist/komu-desk-windows-x64-preview.zip).Path)
           try {
-            if ($zip.Entries.Count -eq 0 -or ($zip.Entries | Where-Object { $_.FullName -match '(^|[/\\])PrivateData([/\\]|$)|(^|[/\\])(roster|attendance|calendar-state)\.bin(\.previous)?$|(^|[/\\])data\.json(\.previous)?$' })) { throw 'Prohibited ZIP content' }
+            if ($zip.Entries.Count -eq 0 -or ($zip.Entries | Where-Object { $_.FullName -match '(^|[/\\])PrivateData([/\\]|$)|(^|[/\\])(roster|attendance|exam-attendance|calendar-state)\.bin(\.previous)?$|(^|[/\\])data\.json(\.previous)?$' })) { throw 'Prohibited ZIP content' }
           } finally { $zip.Dispose() }
       - uses: actions/upload-artifact@v4
         with:
