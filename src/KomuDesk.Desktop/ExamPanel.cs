@@ -120,7 +120,7 @@ internal sealed partial class DeskWindow
             var w=Dialog("欠番・対象外の引継ぎ",540,350);w.Owner=owner;var p=new StackPanel{Margin=new Thickness(12)};
             var source=new ComboBox{ItemsSource=sources.Select(x=>new ExamChoice(x.Id,Label(x))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=sources.Length>0?0:-1};var error=Text("",12,false,Muted);
             Field(p,"参照する確認済み考査",source);Add(p,Text("欠席は引き継ぎません。欠番と対象外が今回も該当することを確認してください。番号・生徒ID・入力済み状態が競合した場合は変更しません。",12,false,Muted));
-            Add(p,Primary("copy","確認して引き継ぐ",()=>{try{if(current==null||source.SelectedValue is not string id)throw new InvalidDataException();var next=ExamAttendance.ReuseExceptions(current,sources.Single(x=>x.Id==id));if(MessageBox.Show(w,"選択した考査の欠番・対象外を引き継ぎますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes&&Persist(next))w.Close();}catch{error.Text="欠番・対象外が現在の名列と一致しません。変更していません。";}}),error);w.Content=PageScroll(p);w.ShowDialog();
+            Add(p,Primary("spreadsheet","確認して引き継ぐ",()=>{try{if(current==null||source.SelectedValue is not string id)throw new InvalidDataException();var next=ExamAttendance.ReuseExceptions(current,sources.Single(x=>x.Id==id));if(MessageBox.Show(w,"選択した考査の欠番・対象外を引き継ぎますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes&&Persist(next))w.Close();}catch{error.Text="欠番・対象外が現在の名列と一致しません。変更していません。";}}),error);w.Content=PageScroll(p);w.ShowDialog();
         }
         void RenameOrDiscard()
         {
@@ -152,7 +152,7 @@ internal sealed partial class DeskWindow
                     var table=Output();var dlg=new SaveFileDialog{Filter="Excel (*.xlsx)|*.xlsx",FileName="exam-roster-"+selected.Date+".xlsx",OverwritePrompt=false};
                     if(dlg.ShowDialog(w)!=true)return;PrivateRecovery.CheckExternal(dlg.FileName,PrivateVaultLocation.AppRoot);LessonReports.WriteXlsx(dlg.FileName,new[]{table});note.Text="Excelを保存しました。";w.Close();
                 }catch{error.Text="対象・年組の重複・新規ローカルxlsx保存先を確認してください。";}
-            }),Tool("copy","貼り付け用にコピー",()=>{
+            }),Tool("spreadsheet","貼り付け用にコピー",()=>{
                 try{
                     var value=ExamAttendance.ToTsv(Output());
                     if(MessageBox.Show(w,"氏名をOSのクリップボードへコピーします。クリップボード履歴・端末間同期が無効であることを確認し、許可された採点ナビだけに貼り付けてください。続けますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
@@ -179,7 +179,7 @@ internal sealed partial class DeskWindow
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         confirm=Primary("check","出欠確認完了",Confirm);export=Tool("spreadsheet","採点ナビ向けExcel出力",Export);
         var actions=new WrapPanel();Add(actions,confirm,export,Tool("edit","状態を修正",StatusEdit),Btn("直前の取消",Undo),Tool("close","閉じる",owner.Close));
-        var details=new WrapPanel();Add(details,Tool("add","欠番を追加",Vacant),Tool("copy","欠番・対象外を引き継ぐ",Reuse),Tool("edit","考査情報を修正",RenameOrDiscard));
+        var details=new WrapPanel();Add(details,Tool("add","欠番を追加",Vacant),Tool("spreadsheet","欠番・対象外を引き継ぐ",Reuse),Tool("edit","考査情報を修正",RenameOrDiscard));
         Add(footer,note,actions,new Expander{Header="詳細・欠番",Content=details});DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);root.Children.Add(grid);
         List(saved.OrderByDescending(s=>s.Date).FirstOrDefault()?.Id);return root;
     }

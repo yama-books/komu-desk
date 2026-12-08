@@ -115,7 +115,7 @@ public static class ExamAttendance
     public static string ToTsv(ReportTable table)
     {
         // Clipboard spreadsheet paste must not activate a formula from any text cell.
-        string Cell(object? o){var v=o?.ToString()??"";Need(!v.Any(char.IsControl));if(o is string)Need(!v.TrimStart().StartsWith("=")&&!v.TrimStart().StartsWith("+")&&!v.TrimStart().StartsWith("-")&&!v.TrimStart().StartsWith("@"));return v;}
+        string Cell(object? o){var v=o?.ToString()??"";Need(!v.Any(char.IsControl));if(o is string){var normalized=v.Normalize(NormalizationForm.FormKC).TrimStart();Need(!normalized.StartsWith("=")&&!normalized.StartsWith("+")&&!normalized.StartsWith("-")&&!normalized.StartsWith("@"));}return v;}
         return string.Join("\r\n",new[]{string.Join("\t",table.Headers.Select(Cell))}.Concat(table.Rows.Select(r=>string.Join("\t",r.Select(Cell)))));
     }
     public static ReportTable Export(ExamSession s,string grade,string cls)

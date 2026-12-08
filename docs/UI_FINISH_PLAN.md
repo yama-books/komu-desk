@@ -32,3 +32,5 @@ R4 follow-up on R5 branch: optional confirmed-session exception reuse, no absent
 
 ## R6 candidate / distribution acceptance
 Build the lightweight Inno web launcher after verified offline installer. It embeds the exact full-installer SHA256 and versioned GitHub HTTPS URL, no unverified latest download; each release needs a newly built launcher. Next begins download progress, then starts the ordinary interactive installer only after matching hash; wrapper installs no app files, rejects unattended invocation. Offline installer and update ZIP retained. CI compiles and measures size (<=5MB), checks refusal in silent mode. Production download/install cannot pass until exact release asset is public; no publication in this branch. See docs/FINAL_ACCEPTANCE.md for remaining manual verification.
+
+R5 initial CI #47957453654 all five pass. R4 follow-up CI #47957974571 Core passed, Windows exam rendering failed on absent copy.png resource; use existing spreadsheet icon. Year boundary edit now refuses when records exist or vault validation fails; clipboard rejects normalized formula-leading strings.
