@@ -50,7 +50,7 @@ internal sealed partial class DeskWindow : Window
     public DeskWindow(LocalStore store, SchoolData data, bool demo)
     {
         this.store=store; this.data=data; this.demo=demo;
-        Title="KOMU DESK "+UpdateInstall.Current.ToString(3)+(demo?" · デモ":"");
+        Title="KOMU DESK "+UpdateInstall.Current.ToString(3)+(demo?" · デモ":ValidationProfile.Isolated?" · M20検収専用":"");
         UseLayoutRounding=true;SnapsToDevicePixels=true;
         FontFamily=new FontFamily("Yu Gothic UI, Meiryo, Segoe UI");
         Background=Paper; Foreground=Ink; MinWidth=280; MinHeight=260;

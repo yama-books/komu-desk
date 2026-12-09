@@ -7,7 +7,7 @@ namespace KomuDesk.Desktop;
 internal static class UpdateInstall
 {
     internal static Version Current=>typeof(UpdateInstall).Assembly.GetName().Version is Version v?new Version(v.Major,v.Minor,v.Build):new Version(0,1,2);
-    internal static string Root=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK","versions");
+    internal static string Root=>Path.Combine(ValidationProfile.AppRoot,"versions");
     private static string Pointer=>Path.Combine(Root,"active.txt");
     internal static bool IsManaged(string dir,out Version? version)
     {

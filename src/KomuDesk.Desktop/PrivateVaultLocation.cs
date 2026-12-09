@@ -7,7 +7,7 @@ namespace KomuDesk.Desktop;
 // Windows user-local storage. This ACL is not isolation from other processes running as the same user.
 internal static class PrivateVaultLocation
 {
-    internal static string AppRoot=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK");
+    internal static string AppRoot=>ValidationProfile.AppRoot;
     private static SecurityIdentifier User()
     {
         using var identity=WindowsIdentity.GetCurrent();

@@ -8,7 +8,7 @@ namespace KomuDesk.Desktop;
 internal sealed record GoogleState(CalendarSession Session,CalendarSnapshot? Snapshot);
 internal sealed class GoogleVault
 {
-    private readonly string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK","calendar-state.bin");
+    private readonly string path=Path.Combine(ValidationProfile.AppRoot,"calendar-state.bin");
     public GoogleState? Load()
     {
         if(!File.Exists(path))return null;

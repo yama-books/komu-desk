@@ -58,18 +58,24 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if(args.Length>0&&args[0]=="--verify-update-package")return VerifyReleasePackage(args);
+        if(args.Length>0&&args[0]=="--verify-update-package")return ValidationProfile.Isolated||ValidationProfile.WriteBuild?1:VerifyReleasePackage(args);
         bool smoke=args.Contains("--smoke");
+        if(ValidationProfile.WriteBuild&&!ValidationProfile.Isolated&&!smoke){MessageBox.Show("このビルドは合成検査専用です。","KOMU DESK");return 2;}
+        if(ValidationProfile.Isolated)
+        {
+            ValidationProfile.CheckIsolation();
+            if(!smoke&&MessageBox.Show("検収専用の別プロファイルで起動します。普段の校務データを読み込みません。\n所有する専用の空カレンダー「KOMU DESK 検収用」を作成し、架空予定だけを入力してください。\n通常版のOAuthクライアント設定だけ再利用する場合があります。端末の利用許可を確認してください。","M20 検収専用",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes)return 2;
+        }
         bool updating=args.Length>0&&args[0]=="--update-wait";
-        try{if(updating)UpdateInstall.WaitForOld(args);else if(UpdateInstall.Redirect(args))return 0;}catch{MessageBox.Show("更新版の起動に失敗しました。旧版を起動してください。","KOMU DESK");return 1;}
-        using var mutex = new Mutex(true, smoke?@"Local\KomuDesk.Smoke":@"Local\KomuDesk.Desktop", out bool first);
+        try{if(!ValidationProfile.Isolated){if(updating)UpdateInstall.WaitForOld(args);else if(UpdateInstall.Redirect(args))return 0;}}catch{MessageBox.Show("更新版の起動に失敗しました。旧版を起動してください。","KOMU DESK");return 1;}
+        using var mutex = new Mutex(true, smoke?@"Local\KomuDesk.Smoke":ValidationProfile.Isolated?@"Local\KomuDesk.M20Validation":@"Local\KomuDesk.Desktop", out bool first);
         if (!first) { if(!smoke)MessageBox.Show("KOMU DESK は既に起動しています。", "KOMU DESK"); return 1; }
         try
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             DeskWindow.InstallFormStyles(app);
             bool demo = smoke || args.Contains("--demo");
-            var location = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KOMU DESK", "data.json");
+            var location = Path.Combine(ValidationProfile.AppRoot,"data.json");
             var store = new LocalStore(location);
             var data = demo ? DemoData.Create(DateTime.Today) : store.Load(DateTime.Today);
             var window=new DeskWindow(store,data,demo);
@@ -124,13 +130,13 @@ internal static class Program
                     catch(Exception ex){WriteSmokeFailure(args,ex);app.Shutdown(1);}
                 }));
             }
-            if(!demo)window.ContentRendered+=(_,_)=>{try{if(args.Contains("--no-update-redirect"))UpdateInstall.ClearPointer();else UpdateInstall.Activate();}catch{}};
+            if(!demo&&!ValidationProfile.Isolated)window.ContentRendered+=(_,_)=>{try{if(args.Contains("--no-update-redirect"))UpdateInstall.ClearPointer();else UpdateInstall.Activate();}catch{}};
             int result=app.Run(window);
-            if(!demo&&result==0&&window.SavedOnClose&&window.PendingUpdate==null&&!args.Contains("--no-update-redirect"))
+            if(!demo&&!ValidationProfile.Isolated&&result==0&&window.SavedOnClose&&window.PendingUpdate==null&&!args.Contains("--no-update-redirect"))
             {
                 try{UpdateRetention.Clean(UpdateInstall.Root,AppContext.BaseDirectory,UpdateInstall.Current,window.KeepPrevious);}catch{}
             }
-            if(window.PendingUpdate!=null)UpdateInstall.Launch(window.PendingUpdate,Environment.ProcessId);
+            if(!ValidationProfile.Isolated&&window.PendingUpdate!=null)UpdateInstall.Launch(window.PendingUpdate,Environment.ProcessId);
             return result;
         }
         catch (Exception ex)

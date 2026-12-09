@@ -6,15 +6,18 @@ using KomuDesk.Calendar;
 namespace KomuDesk.Desktop;
 internal static class GoogleClientConfig
 {
-    private static string PathName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK","oauth-client.bin");
+    private static string PathName=>Path.Combine(ValidationProfile.AppRoot,"oauth-client.bin");
     // Installed-app credentials identify a public OAuth client, not a user account.
     // Never persist access/refresh tokens here, or copy these settings to school-data exports.
     internal static DesktopCredential? Resolve(CalendarSession? session)
     {
-        if(File.Exists(PathName))
+        // Only the desktop OAuth client configuration may be reused; no session/refresh token is read from production.
+        var selected=PathName;
+        if(ValidationProfile.Isolated&&!File.Exists(selected))selected=Path.Combine(ValidationProfile.ProductionRoot,"oauth-client.bin");
+        if(File.Exists(selected))
         {
-            if(new FileInfo(PathName).Length>65536)throw new InvalidDataException("OAuth設定が大きすぎます。");
-            var bytes=ProtectedData.Unprotect(File.ReadAllBytes(PathName),null,DataProtectionScope.CurrentUser);
+            if(new FileInfo(selected).Length>65536)throw new InvalidDataException("OAuth設定が大きすぎます。");
+            var bytes=ProtectedData.Unprotect(File.ReadAllBytes(selected),null,DataProtectionScope.CurrentUser);
             try
             {
                 using var stream=new MemoryStream(bytes,false);
