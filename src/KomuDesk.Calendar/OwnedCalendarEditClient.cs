@@ -57,11 +57,17 @@ public sealed class OwnedCalendarEditClient : IDisposable
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
     }
     private async Task<EditableGoogleEvent> ReadCore(string calendar,string eventId,string access,CancellationToken ct)
+        =>await ReadOptional(calendar,eventId,access,ct)??throw new InvalidOperationException("予定が見つかりません。");
+    private async Task<EditableGoogleEvent?> ReadOptional(string calendar,string eventId,string access,CancellationToken ct)
     {
         string cal=Id(calendar),id=Id(eventId);
         using var role=await Get("users/me/calendarList/"+cal+"?fields=id,accessRole",access,ct);
         Need(Value(role.RootElement,"id")==calendar&&Value(role.RootElement,"accessRole")=="owner","所有カレンダーだけ編集できます。");
-        using var doc=await Get("calendars/"+cal+"/events/"+id+"?fields=id,etag,summary,start,end,status,eventType,locked,recurrence,recurringEventId,attendees,attendeesOmitted,organizer(self)",access,ct);
+        using var request=Request(HttpMethod.Get,"calendars/"+cal+"/events/"+id+"?fields=id,etag,summary,start,end,status,eventType,locked,recurrence,recurringEventId,attendees,attendeesOmitted,organizer(self)",access);
+        using var response=await http.SendAsync(request,ct);
+        if(response.StatusCode==HttpStatusCode.NotFound)return null;
+        Need(response.IsSuccessStatusCode,"予定を取得できません。");
+        using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         var x=doc.RootElement;
         Need(Value(x,"id")==eventId&&Value(x,"status")=="confirmed"&&Value(x,"eventType")=="default"&&!True(x,"locked")&&
             !NonEmpty(x,"recurrence")&&!NonEmpty(x,"recurringEventId")&&!NonEmpty(x,"attendees")&&!True(x,"attendeesOmitted")&&
@@ -138,5 +144,43 @@ public sealed class OwnedCalendarEditClient : IDisposable
         catch(HttpRequestException){return new("unknown",null);}
         catch(OperationCanceledException){return new("unknown",null);}
     }
+    // A caller persists the random event id and prior observed version before any transmission.
+    // Read first on every attempt; only a verified 404 permits a new POST.
+    public async Task<GoogleEditResult> SyncLocalAsync(string calendar,string eventId,EditableGoogleEvent? prior,GoogleEditDraft draft,
+        string access,IReadOnlyCollection<string> selected,string scopes,bool enabled,bool confirmed,CancellationToken ct)
+    {
+        Allowed(calendar,selected,scopes,enabled);Need(confirmed,"個別予定の同期確認が必要です。");ValidateDraft(draft);
+        Need(Regex.IsMatch(eventId,@"\A[0-9a-f]{32}\z"),"同期IDを確認してください。");
+        Need(prior==null||prior.Event.CalendarId==calendar&&prior.Event.Id==eventId,"同期先の変更はできません。");
+        var observed=await ReadOptional(calendar,eventId,access,ct);
+        if(observed!=null)
+        {
+            if(Same(observed.Event,draft))return new("unchanged",observed);
+            if(prior==null||prior.Etag!=observed.Etag||prior.Event!=observed.Event)return new("conflict",observed);
+            return await ApplyAsync(prior,draft,access,selected,scopes,enabled,confirmed,ct);
+        }
+        if(prior!=null)return new("conflict",null); // remote deletion is not recreated automatically
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            using var req=Request(HttpMethod.Post,"calendars/"+Id(calendar)+"/events?sendUpdates=none",access);
+            req.Content=new StringContent(JsonSerializer.Serialize(new Dictionary<string,object>{
+                ["id"]=eventId,["summary"]=draft.Title,["start"]=Time(draft.Start,draft.AllDay,false),["end"]=Time(draft.End,draft.AllDay,false)
+            }),Encoding.UTF8,"application/json");
+            using var response=await http.SendAsync(req,ct);
+            if(response.StatusCode==HttpStatusCode.Conflict)
+            {
+                var current=await Observe(calendar,eventId,access,ct);
+                return new(current!=null&&Same(current.Event,draft)?"unchanged":"conflict",current);
+            }
+            if(!response.IsSuccessStatusCode)
+                return new((int)response.StatusCode>=500||response.StatusCode==HttpStatusCode.RequestTimeout||response.StatusCode==HttpStatusCode.TooManyRequests?"unknown":"rejected",null);
+            var readback=await Observe(calendar,eventId,access,ct);
+            return new(readback!=null&&Same(readback.Event,draft)?"applied":"unknown",readback);
+        }
+        catch(HttpRequestException){return new("unknown",null);}
+        catch(OperationCanceledException){return new("unknown",null);}
+    }
+    public static bool Matches(GoogleEvent e,GoogleEditDraft d)=>Same(e,d);
     public void Dispose()=>http.Dispose();
 }
