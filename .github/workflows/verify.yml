@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet publish src/KomuDesk.Desktop/KomuDesk.Desktop.csproj -c Release -r win-x64 --self-contained true -o publish
+      - run: dotnet publish src/KomuDesk.Desktop/KomuDesk.Desktop.csproj -c Release -r win-x64 --self-contained true -p:KomuDeskM20Preview=true -o publish
       - name: Build write-enabled validation variant (never package for release)
         shell: pwsh
         run: |
@@ -34,6 +34,12 @@ jobs:
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw 'Local sync UI smoke timeout' }
           if ($p.ExitCode -ne 0 -or !(Test-Path local-sync-ui.png)) { if (Test-Path local-sync-ui.png.error.txt) { Get-Content local-sync-ui.png.error.txt }; throw 'Local sync UI smoke failed' }
           Remove-Item sync-validation -Recurse -Force
+      - name: Verify actual updater candidate includes opt-in local sync UI
+        shell: pwsh
+        run: |
+          $p=Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @('--smoke','release-local-sync.png','--local-sync-test') -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw 'Release sync UI smoke timed out' }
+          if ($p.ExitCode -ne 0 -or !(Test-Path release-local-sync.png)) { if (Test-Path release-local-sync.png.error.txt) { Get-Content release-local-sync.png.error.txt }; throw 'Release sync UI smoke failed' }
       - name: Verify publish contains no personal data files
         shell: pwsh
         run: |

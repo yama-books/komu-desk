@@ -43,11 +43,11 @@ internal sealed partial class DeskWindow
     }
     private FrameworkElement BuildGoogleOverview(Action<Action> modal)
     {
-        var p=new StackPanel();Add(p,Text("Google連携",24,true),Text(GoogleEditBuildEnabled&&googleState?.Session.EditMode==true?"所有カレンダー編集検証モード · 手動同期":"予定の読み取り専用 · 手動同期",12,false,Muted));
+        var p=new StackPanel();Add(p,Text("Google連携",24,true),Text(GoogleEditBuildEnabled&&googleState?.Session.EditMode==true?"所有カレンダーへの予定同期 · 読み取りは手動同期":"予定の読み取り専用 · 手動同期",12,false,Muted));
         var state=new StackPanel();Add(state,Text(googleState==null?"未連携":"認証済み",20,true),Text(demo?"デモ · 通信なし":googleStatus,13,false,Muted),Text("同期対象期間  "+data.YearFrom+" ～ "+data.YearTo,12));
         var snapshot=googleState?.Snapshot;state.Children.Add(Text(snapshot==null?"保存済み予定：未取得":"保存済み予定："+snapshot.Events.Count+"件 / 最終取得 "+snapshot.LastSuccessUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm"),12,false,Muted));p.Children.Add(CardBox(state));
         var steps=new StackPanel();Add(steps,Text("連携の手順",16,true),Text("1  OAuth設定（管理者が初回のみ）"),Text("2  Googleアカウントで認証"),Text("3  対象カレンダーを選んで同期"),Primary("connection","連携・同期設定を開く",()=>modal(GoogleSettings)));p.Children.Add(CardBox(steps));
-        var privacy=new StackPanel();Add(privacy,Text("データの取り扱い",16,true),Text("認証情報と取得済み予定はこのPCに保存します。"+(GoogleEditBuildEnabled?"所有予定の限定編集は検証モードでのみ利用可能です。":"Googleへの書き込みは安全検収まで無効です。")+" Google Tasks連携は行いません。",13,false,Muted));p.Children.Add(CardBox(privacy));return PageScroll(p);
+        var privacy=new StackPanel();Add(privacy,Text("データの取り扱い",16,true),Text("認証情報と取得済み予定はこのPCに保存します。"+(ValidationProfile.PreviewSync?"予定同期は試用機能です。個別にチェックした通常予定だけ送信します。実際の名列・出欠等を扱う端末での通信検収は未完了です。":GoogleEditBuildEnabled?"所有予定の限定編集は検証モードでのみ利用可能です。":"Googleへの書き込みは無効です。")+" Google Tasks連携は行いません。",13,false,Muted));p.Children.Add(CardBox(privacy));return PageScroll(p);
     }
     private void GoogleSettings()
     {
@@ -99,7 +99,7 @@ internal sealed partial class DeskWindow
             try{configStatus.Text=GoogleClientConfig.Resolve(googleState?.Session)==null?"共有用OAuth設定がまだありません。管理者が一度準備してください。":"OAuth設定済み · ブラウザ認証可能";}
             catch{configStatus.Text="認証設定を読み込めません。詳細設定から再登録してください。";}
         }
-        var editAuth=new CheckBox{Content="所有カレンダーの限定編集権限を追加する（検証用）",IsChecked=false,Visibility=GoogleEditBuildEnabled?Visibility.Visible:Visibility.Collapsed};
+        var editAuth=new CheckBox{Content=ValidationProfile.PreviewSync?"ローカル予定をGoogleにも保存できるようにする（試用）":"所有カレンダーの限定編集権限を追加する（検証用）",IsChecked=false,Visibility=GoogleEditBuildEnabled?Visibility.Visible:Visibility.Collapsed};
         var login=ActionButton("Googleカレンダーと連携する",async ()=>
         {
             DesktopCredential? credential;
@@ -107,6 +107,7 @@ internal sealed partial class DeskWindow
             catch{status.Text="認証設定を読み込めません。詳細設定から再登録してください。";details.IsExpanded=true;return;}
             if(credential==null){status.Text="共有用OAuthクライアントが未設定です。管理者に確認してください。";details.IsExpanded=true;return;}
             bool editing=GoogleEditBuildEnabled&&editAuth.IsChecked==true;
+            if(editing&&ValidationProfile.PreviewSync&&MessageBox.Show(w,"この機能は実機通信検収前の試用機能です。機密情報のない環境・所有カレンダーでのみお試しください。学校端末の利用許可を確認してください。名列・出欠等の実データを扱う環境での有効化はまだ行わないでください。","予定同期（試用）",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             if(MessageBox.Show(w,"既定のブラウザでGoogle公式認証ページを開きます。"+(editing?"所有予定の編集権限を追加します。":"予定の読み取りのみ許可します。")+"既存の連携は成功後に置き換えます。学校の許可を確認して進めてください。","Googleカレンダー連携",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
             await Run(async ct=>
             {
@@ -166,7 +167,7 @@ internal sealed partial class DeskWindow
         var selectCard=new StackPanel();Add(selectCard,Text("2. 表示するカレンダー",16,true),reload,choices,Text($"同期対象期間：{data.YearFrom} ～ {data.YearTo}",12,false,Muted),sync);
         var statusCard=new StackPanel();Add(statusCard,Text("3. 同期状態",16,true),status,stop);
         var maintenance=new Expander{Header="連携の解除",Content=disconnect,Margin=new Thickness(5)};
-        Add(p,Text(ValidationProfile.Isolated?"Google Calendar · M20検収専用":"Google Calendar",22,true),Text(GoogleEditBuildEnabled?"限定編集の検証版 · 操作したときのみ外部通信します。":"読み取り専用 · 操作したときのみ外部通信します。",12,false,Muted),CardBox(connectCard),CardBox(selectCard),CardBox(statusCard),maintenance,Tool("close","閉じる",w.Close));
+        Add(p,Text(ValidationProfile.Isolated?"Google Calendar · M20検収専用":"Google Calendar",22,true),Text(ValidationProfile.PreviewSync?"予定同期（試用） · 個別保存時のみ送信":GoogleEditBuildEnabled?"限定編集の検証版 · 操作したときのみ外部通信します。":"読み取り専用 · 操作したときのみ外部通信します。",12,false,Muted),CardBox(connectCard),CardBox(selectCard),CardBox(statusCard),maintenance,Tool("close","閉じる",w.Close));
         w.Closing+=(_,e)=>{if(operation!=null){operation.Cancel();e.Cancel=true;status.Text="中止処理中…";}};
         Build();ConfigDisplay();ButtonStates();w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
     }
