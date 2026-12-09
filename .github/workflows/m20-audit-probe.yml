@@ -1,0 +1,32 @@
+name: M20 isolated physical validation probe
+on:
+  push:
+    branches: [feature/app034-local-google-sync-v034]
+    paths: ['tools/KomuDesk.GoogleAudit/**', '.github/workflows/m20-audit-probe.yml', 'src/KomuDesk.Calendar/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build standalone audit tool only
+        run: dotnet publish tools/KomuDesk.GoogleAudit/KomuDesk.GoogleAudit.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o audit-probe
+      - name: Offline guard test and artifact integrity
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path audit-probe/KOMU-DESK-Google-Audit.exe
+          & $exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Offline guard failed' }
+          if (Get-ChildItem audit-probe -Recurse -File | Where-Object { $_.Name -match '^(data\.json|.*\.bin|.*\.xlsx|.*\.csv)$' }) { throw 'Unexpected data in probe' }
+          (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() + '  KOMU-DESK-Google-Audit.exe' | Set-Content audit-probe/SHA256SUMS.txt -Encoding ascii
+          Copy-Item docs/M20_PHYSICAL_ACCEPTANCE.md audit-probe/README.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KOMU-DESK-M20-isolated-audit
+          path: audit-probe/
+          retention-days: 14
+          if-no-files-found: error
