@@ -25,7 +25,7 @@ internal sealed partial class DeskWindow
         if(!GoogleEditBuildEnabled||demo&&!localSyncUiTest)return null;
         if(!LocalGoogleReady){fields.Children.Add(Text("Googleにも保存するには、Google連携で所有予定の編集権限を追加してください。",12,false,Muted));return null;}
         var settings=localGoogleSync!;var old=id==null?null:settings.Links.GetValueOrDefault(id);
-        var choices=googleState!.Session.Calendars.Where(c=>googleState.Session.SelectedIds.Contains(c.Id)&&c.AccessRole=="owner").ToArray();
+        var choices=googleState!.Session.Calendars.Where(c=>googleState.Session.SelectedIds.Contains(c.Id)&&c.AccessRole=="owner"&&ValidationProfile.AllowsCalendar(c)).ToArray();
         var enabled=new CheckBox{Content="Googleカレンダーにも同期",IsChecked=old?.Enabled??(id==null&&settings.DefaultEnabled),IsEnabled=choices.Length>0||old!=null};
         var calendar=new ComboBox{ItemsSource=choices,DisplayMemberPath="Name",SelectedValuePath="Id",SelectedValue=old?.CalendarId??settings.DefaultCalendar,MinHeight=34};
         if(calendar.SelectedIndex<0&&old==null&&choices.Length==1)calendar.SelectedIndex=0;
@@ -56,7 +56,8 @@ internal sealed partial class DeskWindow
         error="";if(fields==null)return true;
         if(activeLocalSyncId==item.Id){error="この予定の同期中です。終了後に編集してください。";return false;}
         if(fields.Enabled.IsChecked!=true)return true;
-        if(!LocalGoogleReady||privateRosterOpen||updateBusy||fields.Calendar.SelectedValue is not string cal||!googleState!.Session.SelectedIds.Contains(cal)||!googleState.Session.Calendars.Any(c=>c.Id==cal&&c.AccessRole=="owner")||fields.Original!=null&&fields.Original.CalendarId!=cal){error="同期先・権限を確認するか、チェックを外してローカルに保存してください。";return false;}
+        if(!ValidationProfile.AllowsTitle(item.Title)){error="検収版では「KOMU DESK 架空同期検査」「KOMU DESK 架空同期検査（更新）」「KOMU DESK 架空同期検査（時刻）」だけ送信できます。";return false;}
+        if(!LocalGoogleReady||privateRosterOpen||updateBusy||fields.Calendar.SelectedValue is not string cal||!googleState!.Session.SelectedIds.Contains(cal)||!googleState.Session.Calendars.Any(c=>c.Id==cal&&c.AccessRole=="owner"&&ValidationProfile.AllowsCalendar(c))||fields.Original!=null&&fields.Original.CalendarId!=cal){error="同期先・権限を確認するか、チェックを外してローカルに保存してください。";return false;}
         try{OwnedCalendarEditClient.ValidateDraft(LocalDraft(item,fields.Duration.SelectedItem is int n?n:60));return true;}
         catch{error="Googleへ同期する予定名・時刻を確認してください。";return false;}
     }
@@ -96,7 +97,7 @@ internal sealed partial class DeskWindow
                 if(local==null||current==null||!current.Enabled||current.Status!="pending"||current.EventId!=queued.Link.EventId||current.CalendarId!=queued.Link.CalendarId)continue;
                 try
                 {
-                    if(LocalDraft(local,current.Minutes)!=queued.Draft)continue; // never send a subsequently edited unconfirmed payload
+                    if(!ValidationProfile.AllowsTitle(queued.Draft.Title)||!googleState!.Session.Calendars.Any(c=>c.Id==current.CalendarId&&ValidationProfile.AllowsCalendar(c))||LocalDraft(local,current.Minutes)!=queued.Draft)continue; // never send a subsequently edited unconfirmed payload
                     activeLocalSyncId=queued.LocalId;
                     await SendLocalGoogleAsync(queued.LocalId,current,queued.Draft);
                 }
@@ -153,12 +154,12 @@ internal sealed partial class DeskWindow
         try
         {
             localSyncUiTest=true;data=SchoolData.Empty(DateTime.Today);
-            var session=new CalendarSession(new("fictional","fictional"),"fictional",new(){new("fictional-owned","架空所有","owner"),new("fictional-read","架空読取","reader")},new(){"fictional-owned","fictional-read"},true,"");
+            var session=new CalendarSession(new("fictional","fictional"),"fictional",new(){new("fictional-owned",ValidationProfile.Isolated?ValidationProfile.TestCalendar:"架空所有","owner"),new("fictional-read","架空読取","reader")},new(){"fictional-owned","fictional-read"},true,"");
             googleState=new GoogleState(session,null);localGoogleSync=new();
             var container=new StackPanel();var fields=AddLocalSyncFields(container,null,true)!;
             if(fields.Enabled.IsChecked==true||fields.Calendar.Items.Count!=1)throw new InvalidOperationException("default opt-in or ownership filtering");
             fields.Enabled.IsChecked=true;fields.Calendar.SelectedValue="fictional-owned";
-            var e=new LocalEvent{Title="架空予定",Date=SchoolData.Iso(DateTime.Today),Time="09:30"};
+            var e=new LocalEvent{Title=ValidationProfile.Isolated?"KOMU DESK 架空同期検査":"架空予定",Date=SchoolData.Iso(DateTime.Today),Time="09:30"};
             if(!ValidateLocalSync(fields,e,out _))throw new InvalidOperationException("local sync validation");
             var candidate=data.Clone();candidate.Events.Add(e);if(!Commit(candidate,false))throw new InvalidOperationException("local commit");
             AfterLocalSave(fields,e);

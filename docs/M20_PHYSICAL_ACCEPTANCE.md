@@ -1,5 +1,5 @@
 # M20 physical acceptance — validation only, not a release
-## 已 verified remotely
+## Verified remotely
 Source CI uses synthetic data, mocked HTTP, Windows WPF checks and DPAPI readback; release candidate remains read-only. No live write is performed in CI.
 
 ## Local probe (no production application changes)
@@ -11,3 +11,12 @@ Source CI uses synthetic data, mocked HTTP, Windows WPF checks and DPAPI readbac
 6. Before release-enabled build: full desktop physical test with fictional-only data and separate Windows account, explicit opt-in, save immediately, remember setting, offline save/retry, duplicate prevention, external conflict, private window/updates blocked during send, local data unchanged on disable, verify no private data in logs/backup/ZIP; verify organization permission and sign off. Existing AGENTS and ROSTER_IMPORT_M22 §12 remain binding. No normal write-enabled auto-update until acceptance and approval. If only the probe passes, record the full desktop audit as pending.
 
 The probe does not collect traffic, auth secrets or raw calendar data into a report; it cannot by itself certify the school terminal. No result may be fabricated.
+
+## Full desktop validation package (recommended)
+The isolated desktop artifact is a self-contained ZIP built with KomuDeskM20PhysicalValidation=true, never a GitHub Release or normal updater candidate. Extract to a new folder and launch KOMU-DESK.exe. The confirmation dialog and window title identify the M20 validation edition. Uses LocalAppData/KOMU DESK M20 VALIDATION, separate mutex, no production update redirect/activation/retention. Only the existing desktop OAuth client configuration may be reused; production session, schedules, roster and attendance are not opened. The calendar list is restricted to exactly one owned calendar named KOMU DESK 検収用. Only the three fixed fictional titles may be transmitted. The normal Google-owned edit dialog is blocked in this profile. Do not import real data.
+- In Google, create a new empty calendar named KOMU DESK 検収用. Check that device/network use is permitted.
+- Open Google settings in validation app, enable owned edit authorization, login, select test calendar and synchronize (read).
+- Add a local event named KOMU DESK 架空同期検査, check Google sync, choose test calendar, keep remembered settings and save. Confirm one event appears in Google. Edit same event to KOMU DESK 架空同期検査（更新） and save; exactly one event should remain.
+- Make a timed event KOMU DESK 架空同期検査（時刻） and verify duration and remembered checkbox. In a controlled offline test save a new fictional event; local stays, then reopen and save when connected. Check duplicate prevention. Change the matching test event in Google and save local change; conflict should not overwrite. Disable syncing, confirm no delete. Do not upload real data or credentials.
+- During a send check roster/attendance/update entry points are blocked. With network unavailable, check ordinary local functions, and use Windows Resource Monitor/approved audit to observe traffic. Verify isolated profile DPAPI/ACL and that normal app data/update state is unchanged. Report only pass/fail items and any generic error. Do not mark entire audit accepted solely from CI or transport probe.
+- Exit validation app; normal v0.1.33 remains installed and unmodified. After user acceptance, separately build and verify the release-enabled distribution with the standard updater and installer. No current release gate bypass.

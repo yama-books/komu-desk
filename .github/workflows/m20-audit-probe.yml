@@ -2,7 +2,7 @@ name: M20 isolated physical validation probe
 on:
   push:
     branches: [feature/app034-local-google-sync-v034]
-    paths: ['tools/KomuDesk.GoogleAudit/**', '.github/workflows/m20-audit-probe.yml', 'src/KomuDesk.Calendar/**']
+    paths: ['tools/KomuDesk.GoogleAudit/**', '.github/workflows/m20-audit-probe.yml', 'src/KomuDesk.Calendar/**', 'src/KomuDesk.Desktop/**', 'docs/M20_PHYSICAL_ACCEPTANCE.md']
 permissions:
   contents: read
 jobs:
@@ -28,5 +28,32 @@ jobs:
         with:
           name: KOMU-DESK-M20-isolated-audit
           path: audit-probe/
+          retention-days: 14
+          if-no-files-found: error
+
+  desktop-validation:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build isolated desktop test application (not an update package)
+        run: dotnet publish src/KomuDesk.Desktop/KomuDesk.Desktop.csproj -c Release -r win-x64 --self-contained true -p:KomuDeskM20PhysicalValidation=true -o isolated-validation
+      - name: Test physical variant with fictional data and no network
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path isolated-validation/KOMU-DESK.exe
+          $p=Start-Process -FilePath $exe -ArgumentList @('--smoke','isolated-sync-test.png','--local-sync-test') -PassThru
+          if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Isolated validation timed out' }
+          if ($p.ExitCode -ne 0 -or !(Test-Path isolated-sync-test.png)) { if (Test-Path isolated-sync-test.png.error.txt) { Get-Content isolated-sync-test.png.error.txt }; throw 'Isolated validation failed' }
+          if (Get-ChildItem isolated-validation -Recurse -File | Where-Object { $_.Name -match '^(data\.json|.*\.bin|.*\.xlsx|.*\.csv)$' -or $_.FullName -match '[/\\]PrivateData[/\\]' }) { throw 'Unexpected data in validation package' }
+          Copy-Item docs/M20_PHYSICAL_ACCEPTANCE.md isolated-validation/README.md
+          $root=(Resolve-Path isolated-validation).Path
+          Get-ChildItem $root -File -Recurse | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$_.FullName.Substring($root.Length+1).Replace('\','/') } | Set-Content isolated-validation/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KOMU-DESK-M20-isolated-desktop-validation
+          path: isolated-validation/
           retention-days: 14
           if-no-files-found: error

@@ -97,7 +97,7 @@ internal sealed partial class DeskWindow
         }
         var save=Primary("save","保存",Save);save.IsDefault=true;actions.Children.Add(save);
         if(syncFields!=null){void Label()=>save.Content=syncFields.Enabled.IsChecked==true?"保存・同期":"保存";syncFields.Enabled.Click+=(_,_)=>Label();Label();}
-        if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(MessageBox.Show(management??this,"このローカル予定を削除しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var draft=data.Clone();draft.Events.RemoveAll(x=>x.Id==id);if(Commit(draft))close();}));
+        if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(activeLocalSyncId==id){error.Text="この予定の同期中です。";return;}if(MessageBox.Show(management??this,"このローカル予定を削除しますか？"+(localGoogleSync?.Links.ContainsKey(id)==true?"\nGoogle側の予定は削除しません。":""),"確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var draft=data.Clone();draft.Events.RemoveAll(x=>x.Id==id);if(Commit(draft))close();}));
         var cancel=Tool("close","取消",()=>{if(cancelInline!=null){cancelInline();return;}var owner=Window.GetWindow(fields);if(owner!=null&&owner!=this)owner.Close();});actions.Children.Add(cancel);
         return FormLayout(id==null?"予定を追加":"予定を編集",syncFields==null?"このPCだけに保存する予定です。":"ローカル保存を優先し、選択時はGoogleにも同期します。",fields,actions);
     }

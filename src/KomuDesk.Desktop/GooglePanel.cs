@@ -20,6 +20,7 @@ internal sealed partial class DeskWindow
         try
         {
             googleState=googleVault.Load();
+            if(ValidationProfile.Isolated&&googleState!=null)googleState=googleState with{Session=ValidationProfile.Filter(googleState.Session)};
             googleStatus=googleState==null?"連携OFF":"手動同期";
         }
         catch{googleStatus="設定を読み込めません。再認証してください。";}
@@ -71,7 +72,7 @@ internal sealed partial class DeskWindow
                 var check=new CheckBox{Content=Text(c.Name,13),IsChecked=googleState.Session.SelectedIds.Contains(c.Id),Margin=new Thickness(0,4,0,4)};
                 choices.Children.Add(check);selection.Add((c.Id,check));check.Click+=(_,_)=>ButtonStates();
             }
-            if(selection.Count==0)choices.Children.Add(Text("読み取り可能なカレンダーがありません。",13,false,Muted));
+            if(selection.Count==0)choices.Children.Add(Text(ValidationProfile.Isolated?"所有する専用カレンダー「KOMU DESK 検収用」が1件必要です。":"読み取り可能なカレンダーがありません。",13,false,Muted));
         }
         async Task Run(Func<CancellationToken,Task> task)
         {
@@ -112,7 +113,7 @@ internal sealed partial class DeskWindow
                 GoogleClientConfig.Save(credential);
                 status.Text="ブラウザでアカウントを選択し、アクセスを許可してください。";
                 using var client=new GoogleCalendarClient();
-                var session=await client.LoginAsync(credential,url=>Process.Start(new ProcessStartInfo(url){UseShellExecute=true}),ct,editing);
+                var session=ValidationProfile.Filter(await client.LoginAsync(credential,url=>Process.Start(new ProcessStartInfo(url){UseShellExecute=true}),ct,editing));
                 var nextState=new GoogleState(session,null);
                 googleVault.Save(nextState);googleState=nextState;
                 googleStatus="認証完了。カレンダーを選択して同期してください。";
@@ -137,7 +138,7 @@ internal sealed partial class DeskWindow
         var reload=ActionButton("カレンダー一覧を更新",async ()=>
         {
             if(googleState==null){status.Text="先に連携してください。";return;}
-            await Run(async ct=>{using var client=new GoogleCalendarClient();var session=await client.RefreshListAsync(googleState.Session,ct);var nextState=new GoogleState(session,googleState.Snapshot);googleVault.Save(nextState);googleState=nextState;googleStatus="一覧を更新しました。";});
+            await Run(async ct=>{using var client=new GoogleCalendarClient();var session=ValidationProfile.Filter(await client.RefreshListAsync(googleState.Session,ct));var nextState=new GoogleState(session,googleState.Snapshot);googleVault.Save(nextState);googleState=nextState;googleStatus="一覧を更新しました。";});
         });
         var sync=ActionButton("選択したカレンダーを同期",async ()=>
         {
@@ -165,7 +166,7 @@ internal sealed partial class DeskWindow
         var selectCard=new StackPanel();Add(selectCard,Text("2. 表示するカレンダー",16,true),reload,choices,Text($"同期対象期間：{data.YearFrom} ～ {data.YearTo}",12,false,Muted),sync);
         var statusCard=new StackPanel();Add(statusCard,Text("3. 同期状態",16,true),status,stop);
         var maintenance=new Expander{Header="連携の解除",Content=disconnect,Margin=new Thickness(5)};
-        Add(p,Text("Google Calendar",22,true),Text(GoogleEditBuildEnabled?"限定編集の検証版 · 操作したときのみ外部通信します。":"読み取り専用 · 操作したときのみ外部通信します。",12,false,Muted),CardBox(connectCard),CardBox(selectCard),CardBox(statusCard),maintenance,Tool("close","閉じる",w.Close));
+        Add(p,Text(ValidationProfile.Isolated?"Google Calendar · M20検収専用":"Google Calendar",22,true),Text(GoogleEditBuildEnabled?"限定編集の検証版 · 操作したときのみ外部通信します。":"読み取り専用 · 操作したときのみ外部通信します。",12,false,Muted),CardBox(connectCard),CardBox(selectCard),CardBox(statusCard),maintenance,Tool("close","閉じる",w.Close));
         w.Closing+=(_,e)=>{if(operation!=null){operation.Cancel();e.Cancel=true;status.Text="中止処理中…";}};
         Build();ConfigDisplay();ButtonStates();w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
     }
