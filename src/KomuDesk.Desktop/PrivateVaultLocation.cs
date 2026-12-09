@@ -30,7 +30,7 @@ internal static class PrivateVaultLocation
     }
     internal static string Resolve(string root,string name,Action<string> validate)
     {
-        if(name is not ("roster.bin" or "attendance.bin" or "exam-attendance.bin"))throw new InvalidDataException("個人データの種類が不正です。");
+        if(name is not ("roster.bin" or "attendance.bin" or "exam-attendance.bin" or "local-google-sync.bin"))throw new InvalidDataException("個人データの種類が不正です。");
         string dir=Path.Combine(root,"PrivateData");Directory.CreateDirectory(root);
         if((File.GetAttributes(root)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("個人データの保存先がリンクです。");
         var info=Directory.CreateDirectory(dir);

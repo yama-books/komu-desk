@@ -23,6 +23,7 @@ internal sealed partial class DeskWindow
             googleStatus=googleState==null?"連携OFF":"手動同期";
         }
         catch{googleStatus="設定を読み込めません。再認証してください。";}
+        InitLocalGoogleSync();
     }
     private void RenderGoogle()
     {
@@ -50,8 +51,9 @@ internal sealed partial class DeskWindow
     private void GoogleSettings()
     {
         if(privateRosterOpen){MessageBox.Show(this,"名列の確認画面を閉じてから同期してください。");return;}
+        if(localGoogleBusy){MessageBox.Show(this,"予定の同期処理中です。");return;}
         if(demo||googleVault==null){MessageBox.Show(this,"デモモードでは外部通信を行いません。");return;}
-        var w=Dialog("Googleカレンダー・読み取り専用",620,580);
+        var w=Dialog(GoogleEditBuildEnabled?"Googleカレンダー・同期設定":"Googleカレンダー・読み取り専用",620,580);
         var p=new StackPanel{Margin=new Thickness(14)};
         var choices=new StackPanel{Margin=new Thickness(0,6,0,6)};
         var status=Text(googleStatus,13,false,Muted);
