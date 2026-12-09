@@ -72,6 +72,7 @@ finally{Directory.Delete(temp,true);}
 passed+=ImportCases.Run();
 passed+=await CalendarCases.Run();
 passed+=await GoogleEditCases.Run();
+passed+=await LocalGoogleSyncCases.Run();
 passed+=ReportCases.Run();
 passed+=ExamCases.Run();
 var yr=SchoolData.Empty(new DateTime(2026,4,1));SchoolSetup.Register(yr,"架空学年","架空科目",new[]{"A"});yr.Timetables[0].Slots.Add(new Slot{Day=1,Period=1,GroupId=yr.Groups[0].Id});

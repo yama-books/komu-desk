@@ -94,6 +94,7 @@ internal static class Program
                         window.UpdateLayout();
                         if(args.Contains("--ui3-interaction"))window.CheckUi3Interactions();
                         if(args.Contains("--form-interaction"))window.CheckFormInteractions();
+                        if(args.Contains("--local-sync-test"))window.CheckLocalGoogleSyncUi();
                         if(args.Contains("--picker-interaction"))window.CheckCalendarPicker();
                         if(args.Contains("--search-interaction"))window.CheckGlobalSearch();
                         if(args.Contains("--ledger-interaction"))window.CheckLedgerAndWidget();

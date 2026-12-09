@@ -9,21 +9,22 @@ internal sealed partial class DeskWindow
 {
     private LocalGoogleSyncState? localGoogleSync;
     private bool localGoogleBusy;
+    private bool localSyncUiTest;
     private void InitLocalGoogleSync()
     {
         if(demo||!GoogleEditBuildEnabled)return;
         try{localGoogleSync=LocalGoogleSyncVault.Load();}
         catch{googleStatus="予定同期情報を読み込めません。書き込みは無効です。";}
     }
-    private bool LocalGoogleReady=>GoogleEditBuildEnabled&&!demo&&localGoogleSync!=null&&googleVault!=null&&googleState?.Session.EditMode==true;
+    private bool LocalGoogleReady=>GoogleEditBuildEnabled&&(!demo&&googleVault!=null||demo&&localSyncUiTest)&&localGoogleSync!=null&&googleState?.Session.EditMode==true;
     private sealed record LocalSyncFields(CheckBox Enabled,ComboBox Calendar,ComboBox Duration,CheckBox Remember,LocalGoogleLink? Original);
     private LocalSyncFields? AddLocalSyncFields(StackPanel fields,string? id,bool allDay)
     {
-        if(!GoogleEditBuildEnabled||demo)return null;
+        if(!GoogleEditBuildEnabled||demo&&!localSyncUiTest)return null;
         if(!LocalGoogleReady){fields.Children.Add(Text("Googleにも保存するには、Google連携で所有予定の編集権限を追加してください。",12,false,Muted));return null;}
         var settings=localGoogleSync!;var old=id==null?null:settings.Links.GetValueOrDefault(id);
-        var choices=googleState!.Session.Calendars.Where(c=>googleState.Session.SelectedIds.Contains(c.Id)).ToArray();
-        var enabled=new CheckBox{Content="Googleカレンダーにも同期",IsChecked=old?.Enabled??(id==null&&settings.DefaultEnabled),IsEnabled=choices.Length>0};
+        var choices=googleState!.Session.Calendars.Where(c=>googleState.Session.SelectedIds.Contains(c.Id)&&c.AccessRole=="owner").ToArray();
+        var enabled=new CheckBox{Content="Googleカレンダーにも同期",IsChecked=old?.Enabled??(id==null&&settings.DefaultEnabled),IsEnabled=choices.Length>0||old!=null};
         var calendar=new ComboBox{ItemsSource=choices,DisplayMemberPath="Name",SelectedValuePath="Id",SelectedValue=old?.CalendarId??settings.DefaultCalendar,MinHeight=34};
         if(calendar.SelectedIndex<0&&old==null&&choices.Length==1)calendar.SelectedIndex=0;
         var duration=new ComboBox{ItemsSource=new[]{15,30,60,90,120},SelectedItem=old?.Minutes??settings.DefaultMinutes,MinHeight=34};
@@ -53,7 +54,7 @@ internal sealed partial class DeskWindow
         error="";if(fields==null)return true;
         if(localGoogleBusy){error="別の予定を同期中です。終了後に保存してください。";return false;}
         if(fields.Enabled.IsChecked!=true)return true;
-        if(!LocalGoogleReady||privateRosterOpen||updateBusy||fields.Calendar.SelectedValue is not string cal||!googleState!.Session.SelectedIds.Contains(cal)||fields.Original!=null&&fields.Original.CalendarId!=cal){error="同期先・権限を確認するか、チェックを外してローカルに保存してください。";return false;}
+        if(!LocalGoogleReady||privateRosterOpen||updateBusy||fields.Calendar.SelectedValue is not string cal||!googleState!.Session.SelectedIds.Contains(cal)||!googleState.Session.Calendars.Any(c=>c.Id==cal&&c.AccessRole=="owner")||fields.Original!=null&&fields.Original.CalendarId!=cal){error="同期先・権限を確認するか、チェックを外してローカルに保存してください。";return false;}
         try{OwnedCalendarEditClient.ValidateDraft(LocalDraft(item,fields.Duration.SelectedItem is int n?n:60));return true;}
         catch{error="Googleへ同期する予定名・時刻を確認してください。";return false;}
     }
@@ -68,20 +69,20 @@ internal sealed partial class DeskWindow
             if(!enabled)
             {
                 if(old!=null)state.Links[item.Id]=old with{Enabled=false,Status="disabled"};
-                LocalGoogleSyncVault.Save(state);localGoogleSync=state;return;
+                if(!demo)LocalGoogleSyncVault.Save(state);localGoogleSync=state;return;
             }
             string cal=(string)fields.Calendar.SelectedValue;
             var link=old==null?new LocalGoogleLink(cal,Guid.NewGuid().ToString("N"),minutes,true,"pending",null):old with{Minutes=minutes,Enabled=true,Status="pending"};
             state.Links[item.Id]=link;
-            LocalGoogleSyncVault.Save(state);localGoogleSync=state; // durable intent before any network
+            if(!demo)LocalGoogleSyncVault.Save(state);localGoogleSync=state; // durable intent before any network
             var draft=LocalDraft(item,minutes);
-            _=SendLocalGoogleAsync(item.Id,link,draft);
+            if(!demo)_=SendLocalGoogleAsync(item.Id,link,draft);
         }
         catch{googleStatus="ローカル保存済み・同期情報を保存できません。Googleには送信していません。";}
     }
     private async Task SendLocalGoogleAsync(string localId,LocalGoogleLink link,GoogleEditDraft draft)
     {
-        if(!LocalGoogleReady||localGoogleBusy||privateRosterOpen||updateBusy)return;
+        if(demo||!LocalGoogleReady||localGoogleBusy||privateRosterOpen||updateBusy)return;
         localGoogleBusy=true;
         var initial=googleState!;
         try
@@ -90,7 +91,7 @@ internal sealed partial class DeskWindow
             using var auth=new GoogleCalendarClient();using var client=new OwnedCalendarEditClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
             var access=await auth.EditAccessAsync(initial.Session,ct.Token);
             var result=await client.SyncLocalAsync(link.CalendarId,link.EventId,link.Last,draft,access.Token,initial.Session.SelectedIds,access.Scopes,true,true,ct.Token);
-            bool ok=result.State is "applied" or "unchanged"&&result.Observed!=null;
+            bool ok=(result.State is "applied" or "unchanged")&&result.Observed!=null;
             var state=localGoogleSync!.Copy();
             state.Links[localId]=link with{Status=ok?"synced":result.State=="conflict"?"conflict":"pending",Last=ok?result.Observed:link.Last};
             LocalGoogleSyncVault.Save(state);localGoogleSync=state;
@@ -114,6 +115,34 @@ internal sealed partial class DeskWindow
         try{if(link.Status=="synced"&&link.Last!=null&&!OwnedCalendarEditClient.Matches(link.Last.Event,LocalDraft(local,link.Minutes)))return "pending";}
         catch{return "pending";}
         return link.Status;
+    }
+    internal void CheckLocalGoogleSyncUi()
+    {
+        if(!demo||!GoogleEditBuildEnabled)throw new InvalidOperationException("validation demo only");
+        var oldData=data;var oldState=googleState;var oldSync=localGoogleSync;
+        try
+        {
+            localSyncUiTest=true;data=SchoolData.Empty(DateTime.Today);
+            var session=new CalendarSession(new("fictional","fictional"),"fictional",new(){new("fictional-owned","架空所有","owner"),new("fictional-read","架空読取","reader")},new(){"fictional-owned","fictional-read"},true,"");
+            googleState=new GoogleState(session,null);localGoogleSync=new();
+            var container=new StackPanel();var fields=AddLocalSyncFields(container,null,true)!;
+            if(fields.Enabled.IsChecked==true||fields.Calendar.Items.Count!=1)throw new InvalidOperationException("default opt-in or ownership filtering");
+            fields.Enabled.IsChecked=true;fields.Calendar.SelectedValue="fictional-owned";
+            var e=new LocalEvent{Title="架空予定",Date=SchoolData.Iso(DateTime.Today),Time="09:30"};
+            if(!ValidateLocalSync(fields,e,out _))throw new InvalidOperationException("local sync validation");
+            var candidate=data.Clone();candidate.Events.Add(e);if(!Commit(candidate,false))throw new InvalidOperationException("local commit");
+            AfterLocalSave(fields,e);
+            var link=localGoogleSync!.Links[e.Id];if(link.Status!="pending"||!link.Enabled||!localGoogleSync.DefaultEnabled)throw new InvalidOperationException("pending intent");
+            var next=AddLocalSyncFields(new StackPanel(),null,false)!;
+            if(next.Enabled.IsChecked!=true||next.Calendar.SelectedValue as string!="fictional-owned")throw new InvalidOperationException("remember default");
+            var existing=AddLocalSyncFields(new StackPanel(),e.Id,false)!;
+            if(existing.Calendar.IsEnabled||existing.Enabled.IsChecked!=true)throw new InvalidOperationException("linked edit");
+            AfterLocalSave(existing,e);if(localGoogleSync.Links[e.Id].EventId!=link.EventId)throw new InvalidOperationException("stable id");
+            existing.Enabled.IsChecked=false;AfterLocalSave(existing,e);
+            if(localGoogleSync.Links[e.Id].Enabled||localGoogleSync.Links[e.Id].EventId!=link.EventId||localGoogleSync.DefaultEnabled)throw new InvalidOperationException("disable retains link");
+            Content=EventEditor(DateTime.Today,null,()=>{});
+        }
+        finally{localSyncUiTest=false;data=oldData;googleState=oldState;localGoogleSync=oldSync;}
     }
     private bool IsMirroredGoogle(GoogleEvent e,DateTime date)
     {
