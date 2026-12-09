@@ -47,14 +47,16 @@ internal sealed partial class DeskWindow
         var state=new StackPanel();Add(state,Text(googleState==null?"未連携":"認証済み",20,true),Text(demo?"デモ · 通信なし":googleStatus,13,false,Muted),Text("同期対象期間  "+data.YearFrom+" ～ "+data.YearTo,12));
         var snapshot=googleState?.Snapshot;state.Children.Add(Text(snapshot==null?"保存済み予定：未取得":"保存済み予定："+snapshot.Events.Count+"件 / 最終取得 "+snapshot.LastSuccessUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm"),12,false,Muted));p.Children.Add(CardBox(state));
         var steps=new StackPanel();Add(steps,Text("連携の手順",16,true),Text("1  OAuth設定（管理者が初回のみ）"),Text("2  Googleアカウントで認証"),Text("3  対象カレンダーを選んで同期"),Primary("connection","連携・同期設定を開く",()=>modal(GoogleSettings)));p.Children.Add(CardBox(steps));
-        var privacy=new StackPanel();Add(privacy,Text("データの取り扱い",16,true),Text("認証情報と取得済み予定はこのPCに保存します。"+(ValidationProfile.PreviewSync?"予定同期は試用機能です。個別にチェックした通常予定だけ送信します。実際の名列・出欠等を扱う端末での通信検収は未完了です。":GoogleEditBuildEnabled?"所有予定の限定編集は検証モードでのみ利用可能です。":"Googleへの書き込みは無効です。")+" Google Tasks連携は行いません。",13,false,Muted));p.Children.Add(CardBox(privacy));return PageScroll(p);
+        var privacy=new StackPanel();Add(privacy,Text("データの取り扱い",16,true),Text("認証情報と取得済み予定はこのPCに保存します。"+(ValidationProfile.PreviewSync?"予定同期は試用機能です。個別チェックまたは一括確認した通常予定・タスクだけ送信します。実際の名列・出欠等を扱う端末での通信検収は未完了です。":GoogleEditBuildEnabled?"所有予定の限定編集は検証モードでのみ利用可能です。":"Googleへの書き込みは無効です。")+" Google Tasks連携は行いません。",13,false,Muted));p.Children.Add(CardBox(privacy));return PageScroll(p);
     }
-    private void GoogleSettings()
+    private void GoogleSettings()=>GoogleSettings(null);
+    private void GoogleSettings(Window? owner)
     {
         if(privateRosterOpen){MessageBox.Show(this,"名列の確認画面を閉じてから同期してください。");return;}
         if(localGoogleBusy){MessageBox.Show(this,"予定の同期処理中です。");return;}
         if(demo||googleVault==null){MessageBox.Show(this,"デモモードでは外部通信を行いません。");return;}
-        var w=Dialog(GoogleEditBuildEnabled?"Googleカレンダー・同期設定":"Googleカレンダー・読み取り専用",620,580);
+        var w=Dialog(GoogleEditBuildEnabled?"Googleカレンダー・同期設定":"Googleカレンダー・読み取り専用",660,720);
+        if(owner!=null&&owner!=w)w.Owner=owner;
         var p=new StackPanel{Margin=new Thickness(14)};
         var choices=new StackPanel{Margin=new Thickness(0,6,0,6)};
         var status=Text(googleStatus,13,false,Muted);
@@ -69,7 +71,7 @@ internal sealed partial class DeskWindow
             if(googleState==null){choices.Children.Add(Text("未連携です。",13));return;}
             foreach(var c in googleState.Session.Calendars)
             {
-                var check=new CheckBox{Content=Text(c.Name,13),IsChecked=googleState.Session.SelectedIds.Contains(c.Id),Margin=new Thickness(0,4,0,4)};
+                var check=new CheckBox{Content=Text(c.Name+(c.AccessRole=="owner"?" · 所有 / 書込可":" · 読取用"),13),IsChecked=googleState.Session.SelectedIds.Contains(c.Id),Margin=new Thickness(0,4,0,4)};
                 choices.Children.Add(check);selection.Add((c.Id,check));check.Click+=(_,_)=>ButtonStates();
             }
             if(selection.Count==0)choices.Children.Add(Text(ValidationProfile.Isolated?"所有する専用カレンダー「KOMU DESK 検収用」が1件必要です。":"読み取り可能なカレンダーがありません。",13,false,Muted));
@@ -141,6 +143,16 @@ internal sealed partial class DeskWindow
             if(googleState==null){status.Text="先に連携してください。";return;}
             await Run(async ct=>{using var client=new GoogleCalendarClient();var session=ValidationProfile.Filter(await client.RefreshListAsync(googleState.Session,ct));var nextState=new GoogleState(session,googleState.Snapshot);googleVault.Save(nextState);googleState=nextState;googleStatus="一覧を更新しました。";});
         });
+        var saveSelection=ActionButton("選択を保存",async ()=>{
+            if(googleState==null)return;
+            var ids=selection.Where(x=>x.Box.IsChecked==true).Select(x=>x.Id).ToList();
+            if(ids.Count>20){status.Text="選択できるカレンダーは20件までです。";return;}
+            await Run(ct=>{var next=googleState with{Session=googleState.Session with{SelectedIds=ids}};googleVault.Save(next);googleState=next;googleStatus="選択を保存しました。";return Task.CompletedTask;});
+        });
+        var bulk=ActionButton("既存の予定・タスクを一括同期",()=>{
+            if(!LocalGoogleReady){status.Text="先に書き込み権限を追加してください。";return Task.CompletedTask;}
+            BulkGoogleSync(w);status.Text=googleStatus;Build();ButtonStates();return Task.CompletedTask;
+        });bulk.Visibility=ValidationProfile.PreviewSync?Visibility.Visible:Visibility.Collapsed;
         var sync=ActionButton("選択したカレンダーを同期",async ()=>
         {
             if(googleState==null){status.Text="先に連携してください。";return;}
@@ -164,10 +176,10 @@ internal sealed partial class DeskWindow
         });
         var stop=Tool("close","処理を中止",()=>operation?.Cancel());reloadControl=reload;syncControl=sync;disconnectControl=disconnect;stopControl=stop;
         var connectCard=new StackPanel();Add(connectCard,Text("1. アカウント認証",16,true),configStatus,editAuth,login,details);
-        var selectCard=new StackPanel();Add(selectCard,Text("2. 表示するカレンダー",16,true),reload,choices,Text($"同期対象期間：{data.YearFrom} ～ {data.YearTo}",12,false,Muted),sync);
+        var selectCard=new StackPanel();Add(selectCard,Text("2. 表示するカレンダー",16,true),reload,choices,saveSelection,Text($"同期対象期間：{data.YearFrom} ～ {data.YearTo}",12,false,Muted),sync,bulk);
         var statusCard=new StackPanel();Add(statusCard,Text("3. 同期状態",16,true),status,stop);
         var maintenance=new Expander{Header="連携の解除",Content=disconnect,Margin=new Thickness(5)};
-        Add(p,Text(ValidationProfile.Isolated?"Google Calendar · M20検収専用":"Google Calendar",22,true),Text(ValidationProfile.PreviewSync?"予定同期（試用） · 個別保存時のみ送信":GoogleEditBuildEnabled?"限定編集の検証版 · 操作したときのみ外部通信します。":"読み取り専用 · 操作したときのみ外部通信します。",12,false,Muted),CardBox(connectCard),CardBox(selectCard),CardBox(statusCard),maintenance,Tool("close","閉じる",w.Close));
+        Add(p,Text(ValidationProfile.Isolated?"Google Calendar · M20検収専用":"Google Calendar",22,true),Text(ValidationProfile.PreviewSync?"予定同期（試用） · 保存・一括確認時に送信":GoogleEditBuildEnabled?"限定編集の検証版 · 操作したときのみ外部通信します。":"読み取り専用 · 操作したときのみ外部通信します。",12,false,Muted),CardBox(connectCard),CardBox(selectCard),CardBox(statusCard),maintenance,Tool("close","閉じる",w.Close));
         w.Closing+=(_,e)=>{if(operation!=null){operation.Cancel();e.Cancel=true;status.Text="中止処理中…";}};
         Build();ConfigDisplay();ButtonStates();w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
     }

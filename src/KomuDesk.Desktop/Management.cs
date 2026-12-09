@@ -179,7 +179,7 @@ internal sealed partial class DeskWindow
         var rows=Agenda.Local(data,d,DateTime.Now,showCompleted).Select(r=>r.Source=="local"?r with{State=LocalRowSyncState(r.Key)}:r).ToList();
         var s=googleState?.Snapshot;
         if(s!=null&&googleState!=null&&string.CompareOrdinal(SchoolData.Iso(d),s.From)>=0&&string.CompareOrdinal(SchoolData.Iso(d),s.To)<=0)
-            rows.AddRange(s.Events.Where(e=>googleState.Session.SelectedIds.Contains(e.CalendarId)&&e.OnDate(d)&&((filtered&&!agendaSources[Array.IndexOf(SourceIds,"local")])||!IsMirroredGoogle(e,d))).Select(e=>{
+            rows.AddRange(s.Events.Where(e=>googleState.Session.SelectedIds.Contains(e.CalendarId)&&e.OnDate(d)&&!IsMirroredGoogle(e,rows,filtered)).Select(e=>{
                 int? from=null,to=null;
                 if(!e.AllDay)
                 {
