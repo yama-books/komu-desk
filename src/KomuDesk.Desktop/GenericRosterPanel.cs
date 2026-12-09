@@ -27,7 +27,7 @@ internal sealed partial class DeskWindow
     private bool privateRosterOpen;
     private void GenericRosterPreview(Window? owner)
     {
-        if(updateBusy){MessageBox.Show(owner??management??this,"更新処理中です。終了後に名列を開いてください。");return;}
+        if(updateBusy||localGoogleBusy){MessageBox.Show(owner??management??this,"通信処理中です。終了後に名列を開いてください。");return;}
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try{GenericRosterPreviewCore(owner);}catch{MessageBox.Show(owner??management??this,"名列を開けません。既存ファイルは上書きしていません。");}finally{privateRosterOpen=previous;}
     }

@@ -76,12 +76,12 @@ internal sealed partial class DeskWindow
         var time=TimeField(original.Time);var allDay=new CheckBox{Content="終日",IsChecked=original.Time==""};AutomationProperties.SetName(allDay,"終日");
         time.IsEnabled=allDay.IsChecked!=true;allDay.Checked+=(_,_)=>time.IsEnabled=false;allDay.Unchecked+=(_,_)=>time.IsEnabled=true;
         var error=Text("",12,false,LateTone.Accent);var fields=new StackPanel();
-        var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,LocalTone.Accent);fields.Children.Add(FormPreview("calendar-day",LocalTone,previewTitle,previewDetail));Field(fields,"予定名",title);Field(fields,"日付",date);fields.Children.Add(DateShortcuts(date));if(cancelInline!=null)fields.Children.Add(CalendarDraftContext(date));fields.Children.Add(allDay);Field(fields,"開始時刻",time,"一覧から選ぶか、9:30 のように直接入力できます。終了時刻は登録しません。");var timeButtons=new WrapPanel();foreach(var value in new[]{"08:30","12:00","15:30","17:00"})timeButtons.Children.Add(WidgetButton(value,value,()=>{allDay.IsChecked=false;time.IsEnabled=true;time.Text=value;}));fields.Children.Add(timeButtons);fields.Children.Add(error);
+        var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,LocalTone.Accent);fields.Children.Add(FormPreview("calendar-day",LocalTone,previewTitle,previewDetail));Field(fields,"予定名",title);Field(fields,"日付",date);fields.Children.Add(DateShortcuts(date));if(cancelInline!=null)fields.Children.Add(CalendarDraftContext(date));fields.Children.Add(allDay);Field(fields,"開始時刻",time,"一覧から選ぶか、9:30 のように直接入力できます。終了時刻は登録しません。");var timeButtons=new WrapPanel();foreach(var value in new[]{"08:30","12:00","15:30","17:00"})timeButtons.Children.Add(WidgetButton(value,value,()=>{allDay.IsChecked=false;time.IsEnabled=true;time.Text=value;}));fields.Children.Add(timeButtons);var syncFields=AddLocalSyncFields(fields,id,allDay.IsChecked==true);fields.Children.Add(error);
         string CurrentTime()=>allDay.IsChecked==true?"":Agenda.NormalizeTime(time.Text)??time.Text.Trim();
         void Preview(){previewTitle.Text=string.IsNullOrWhiteSpace(title.Text)?"新しい予定":title.Text.Trim();previewDetail.Text=(date.SelectedDate is DateTime x?DayText(x):"日付未選択")+" · "+(allDay.IsChecked==true?"終日":time.Text==""?"時刻未入力":time.Text);error.Text="";}
         title.TextChanged+=(_,_)=>Preview();date.SelectedDateChanged+=(_,_)=>Preview();time.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>Preview()));time.SelectionChanged+=(_,_)=>Preview();allDay.Checked+=(_,_)=>Preview();allDay.Unchecked+=(_,_)=>Preview();Preview();
         title.Loaded+=(_,_)=>{if(!demo)title.Focus();};
-        guard?.Invoke(()=>title.Text.Trim()!=original.Title||date.SelectedDate!=SchoolData.ParseDate(original.Date)||CurrentTime()!=original.Time);
+        guard?.Invoke(()=>title.Text.Trim()!=original.Title||date.SelectedDate!=SchoolData.ParseDate(original.Date)||CurrentTime()!=original.Time||syncFields!=null&&(syncFields.Enabled.IsChecked==true)!=(syncFields.Original?.Enabled??false));
         // DatePicker commits native typed date on focus loss; do not silently accept invalid text.
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
         void Save()
@@ -90,14 +90,16 @@ internal sealed partial class DeskWindow
             if(date.SelectedDate is not DateTime d){error.Text="日付を選択してください。";date.Focus();return;}
             string t=CurrentTime();if(allDay.IsChecked!=true&&Agenda.Minute(t)==null){error.Text="0:00〜23:59 の時刻を入力してください（例 9:30）。";time.Focus();return;}
             var draft=data.Clone();var item=id==null?new LocalEvent():draft.Events.Single(x=>x.Id==id);item.Title=title.Text.Trim();item.Date=SchoolData.Iso(d);item.Time=t;
+            if(!ValidateLocalSync(syncFields,item,out var syncError)){error.Text=syncError;return;}
             if(id==null)draft.Events.Add(item);
             ApplyAutomatic(draft);
-            if(Commit(draft))close();
+            if(Commit(draft)){AfterLocalSave(syncFields,item);close();}
         }
         var save=Primary("save","保存",Save);save.IsDefault=true;actions.Children.Add(save);
-        if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(MessageBox.Show(management??this,"このローカル予定を削除しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var draft=data.Clone();draft.Events.RemoveAll(x=>x.Id==id);if(Commit(draft))close();}));
+        if(syncFields!=null){void Label()=>save.Content=syncFields.Enabled.IsChecked==true?"保存・同期":"保存";syncFields.Enabled.Click+=(_,_)=>Label();Label();}
+        if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(activeLocalSyncId==id){error.Text="この予定の同期中です。";return;}if(MessageBox.Show(management??this,"このローカル予定を削除しますか？"+(localGoogleSync?.Links.ContainsKey(id)==true?"\nGoogle側の予定は削除しません。":""),"確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var draft=data.Clone();draft.Events.RemoveAll(x=>x.Id==id);if(Commit(draft))close();}));
         var cancel=Tool("close","取消",()=>{if(cancelInline!=null){cancelInline();return;}var owner=Window.GetWindow(fields);if(owner!=null&&owner!=this)owner.Close();});actions.Children.Add(cancel);
-        return FormLayout(id==null?"予定を追加":"予定を編集","このPCだけに保存する予定です。",fields,actions);
+        return FormLayout(id==null?"予定を追加":"予定を編集",syncFields==null?"このPCだけに保存する予定です。":"ローカル保存を優先し、選択時はGoogleにも同期します。",fields,actions);
     }
     private FrameworkElement TaskEditor(string? id,DateTime? due,Action close,Action<Func<bool>>? guard=null,Action? cancelInline=null)
     {

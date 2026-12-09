@@ -17,18 +17,18 @@ internal sealed partial class DeskWindow
     private void RefreshUpdateNotice(){if(updateBadge!=null){updateBadge.Visibility=HasUpdateNotice?Visibility.Visible:Visibility.Collapsed;footerStatus.Visibility=HasUpdateNotice||!demo?Visibility.Collapsed:Visibility.Visible;UpdateGoogleBadge();}}
     private void SaveHistory(){try{Directory.CreateDirectory(Path.GetDirectoryName(HistoryPath)!);var tmp=HistoryPath+".tmp";File.WriteAllText(tmp,updateState.ToStorage());File.Move(tmp,HistoryPath,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
     private string HistoryLabel()=>"最終確認成功："+(updateState.Success?.ToLocalTime().ToString("yyyy/MM/dd HH:mm")??"未確認")+"\n最終確認試行："+(updateState.Attempt?.ToLocalTime().ToString("yyyy/MM/dd HH:mm")??"未確認");
-    private static string UpdateOptIn=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK","update-enabled");
-    private bool AutoUpdate=>!demo&&File.Exists(UpdateOptIn);
+    private static string UpdateOptIn=>Path.Combine(ValidationProfile.AppRoot,"update-enabled");
+    private bool AutoUpdate=>!demo&&!ValidationProfile.Isolated&&File.Exists(UpdateOptIn);
     private void InitUpdates()
     {
-        if(demo)return;
+        if(demo||ValidationProfile.Isolated)return;
         try{if(File.Exists(HistoryPath)&&new FileInfo(HistoryPath).Length<=512)updateState=UpdateCheckState.Read(File.ReadAllText(HistoryPath));}catch(IOException){}catch(UnauthorizedAccessException){}
         RefreshUpdateNotice();
         if(AutoUpdate&&updateState.IsDue(DateTimeOffset.UtcNow))Loaded+=async (_,_)=>await CheckUpdates();
     }
     private async Task CheckUpdates()
     {
-        if(demo||updateBusy||!AutoUpdate||privateRosterOpen)return;
+        if(demo||ValidationProfile.Isolated||updateBusy||localGoogleBusy||!AutoUpdate||privateRosterOpen)return;
         updateBusy=true;updateStatus="更新を確認しています…";NotifyUpdatePage();
         availableUpdate=null;
         var now=DateTimeOffset.UtcNow;
@@ -76,7 +76,7 @@ internal sealed partial class DeskWindow
     private void Updates()=>OpenManagement("updates");
     private async Task RunInlineUpdate(Func<CancellationToken,Task> operation)
     {
-        if(demo||updateBusy||privateRosterOpen)return;
+        if(demo||ValidationProfile.Isolated||updateBusy||localGoogleBusy||privateRosterOpen)return;
         using var ct=new CancellationTokenSource(TimeSpan.FromMinutes(10));
         updateOperation=ct;updateBusy=true;updateCancelRequested=false;updateGeneration++;updateStatus="";NotifyUpdatePage();
         try{await operation(ct.Token);}
@@ -86,7 +86,7 @@ internal sealed partial class DeskWindow
     }
     private void ApplyStagedUpdate()
     {
-        if(demo||updateBusy||privateRosterOpen||stagedUpdate==null||!UpdateInstall.IsManaged(stagedUpdate,out var version)||version<=UpdateInstall.Current)return;
+        if(demo||ValidationProfile.Isolated||updateBusy||localGoogleBusy||privateRosterOpen||stagedUpdate==null||!UpdateInstall.IsManaged(stagedUpdate,out var version)||version<=UpdateInstall.Current)return;
         PendingUpdate=stagedUpdate;
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
             // Keep management visible if saving fails. Owner closing closes owned windows only on success.

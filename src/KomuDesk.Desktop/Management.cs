@@ -176,10 +176,10 @@ internal sealed partial class DeskWindow
     }
     private IReadOnlyList<AgendaRow> Rows(DateTime d,bool filtered=true)
     {
-        var rows=Agenda.Local(data,d,DateTime.Now,showCompleted).ToList();
+        var rows=Agenda.Local(data,d,DateTime.Now,showCompleted).Select(r=>r.Source=="local"?r with{State=LocalRowSyncState(r.Key)}:r).ToList();
         var s=googleState?.Snapshot;
         if(s!=null&&googleState!=null&&string.CompareOrdinal(SchoolData.Iso(d),s.From)>=0&&string.CompareOrdinal(SchoolData.Iso(d),s.To)<=0)
-            rows.AddRange(s.Events.Where(e=>googleState.Session.SelectedIds.Contains(e.CalendarId)&&e.OnDate(d)).Select(e=>{
+            rows.AddRange(s.Events.Where(e=>googleState.Session.SelectedIds.Contains(e.CalendarId)&&e.OnDate(d)&&((filtered&&!agendaSources[Array.IndexOf(SourceIds,"local")])||!IsMirroredGoogle(e,d))).Select(e=>{
                 int? from=null,to=null;
                 if(!e.AllDay)
                 {
@@ -191,7 +191,7 @@ internal sealed partial class DeskWindow
             }));
         return Agenda.Sort(rows.Where(r=>!filtered||agendaSources[Array.IndexOf(SourceIds,r.Source)]));
     }
-    private static string StateText(AgendaRow r)=>r.Source=="lesson"?(r.Lesson?.Kind=="exam"?"考査 · ":"")+(r.State switch{"confirmed"=>"確定","estimated"=>"推定","cancelled"=>"休講","unresolved"=>"要確認",_=>"予定"}):r.Source=="task"?(r.State=="done"?"完了":"未完了"):r.Source=="google"?"Google · 読取専用":"ローカル";
+    private static string StateText(AgendaRow r)=>r.Source=="lesson"?(r.Lesson?.Kind=="exam"?"考査 · ":"")+(r.State switch{"confirmed"=>"確定","estimated"=>"推定","cancelled"=>"休講","unresolved"=>"要確認",_=>"予定"}):r.Source=="task"?(r.State=="done"?"完了":"未完了"):r.Source=="google"?"Google · 読取専用":r.State==""?"ローカル":LocalSyncStatus(r.State);
     private static string SourceIcon(string source)=>source switch{"lesson"=>"timetable","task"=>"tasks","google"=>"connection",_=>"calendar"};
     private FrameworkElement AgendaLine(AgendaRow r,Action<Action> modal)
     {

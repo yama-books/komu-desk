@@ -16,7 +16,7 @@ internal sealed partial class DeskWindow
     private void SaveExams(List<ExamSession> next){ExamAttendance.Validate(next);if(demo)demoExams=next;else ExamVault.Save(ExamVault.PathName,next);}
     private void OpenExamAttendance()
     {
-        if(updateBusy){MessageBox.Show(management??this,"更新終了後に考査出欠を開いてください。");return;}
+        if(updateBusy||localGoogleBusy){MessageBox.Show(management??this,"通信終了後に考査出欠を開いてください。");return;}
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try{var w=Dialog("考査出欠",1100,760);w.Content=BuildExamAttendance(w,ReadExams(),ReadRoster());w.ShowDialog();}
         catch{MessageBox.Show(management??this,"考査出欠を開けません。既存記録は上書きしていません。");}

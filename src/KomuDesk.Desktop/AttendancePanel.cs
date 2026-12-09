@@ -71,7 +71,7 @@ internal sealed partial class DeskWindow
     }
     private void OpenAttendance(Lesson? initial=null,string? groupId=null,DateTime? rangeFrom=null,DateTime? rangeTo=null)
     {
-        if(updateBusy){MessageBox.Show(management??this,"更新処理中です。終了後に出欠簿を開いてください。");return;}
+        if(updateBusy||localGoogleBusy){MessageBox.Show(management??this,"通信処理中です。終了後に出欠簿を開いてください。");return;}
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try{OpenAttendanceCore(initial,groupId,rangeFrom,rangeTo);}finally{privateRosterOpen=previous;}
     }

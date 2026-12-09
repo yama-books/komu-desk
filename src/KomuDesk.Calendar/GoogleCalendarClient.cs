@@ -27,7 +27,7 @@ public sealed record DesktopCredential(string ClientId,string ClientSecret)
         return new DesktopCredential(id,secret);
     }
 }
-public sealed record CalendarChoice(string Id,string Name);
+public sealed record CalendarChoice(string Id,string Name,string AccessRole="");
 public sealed record GoogleEvent(string CalendarId,string Id,string Title,string Start,string End,bool AllDay)
 {
     public bool OnDate(DateTime date)
@@ -188,7 +188,7 @@ public sealed class GoogleCalendarClient : IDisposable
             if(doc.RootElement.TryGetProperty("items",out var items))foreach(var item in items.EnumerateArray())
             {
                 string id=Value(item,"id");string title=Value(item,"summaryOverride");if(title=="")title=Value(item,"summary");
-                if(id!="")result.Add(new CalendarChoice(id,title==""?"名称なし":title));
+                if(id!="")result.Add(new CalendarChoice(id,title==""?"名称なし":title,Value(item,"accessRole")));
             }
             page=Value(doc.RootElement,"nextPageToken");if(page=="")return result.DistinctBy(x=>x.Id).ToList();
         }

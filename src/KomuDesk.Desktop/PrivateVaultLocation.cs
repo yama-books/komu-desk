@@ -7,7 +7,7 @@ namespace KomuDesk.Desktop;
 // Windows user-local storage. This ACL is not isolation from other processes running as the same user.
 internal static class PrivateVaultLocation
 {
-    internal static string AppRoot=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK");
+    internal static string AppRoot=>ValidationProfile.AppRoot;
     private static SecurityIdentifier User()
     {
         using var identity=WindowsIdentity.GetCurrent();
@@ -30,7 +30,7 @@ internal static class PrivateVaultLocation
     }
     internal static string Resolve(string root,string name,Action<string> validate)
     {
-        if(name is not ("roster.bin" or "attendance.bin" or "exam-attendance.bin"))throw new InvalidDataException("個人データの種類が不正です。");
+        if(name is not ("roster.bin" or "attendance.bin" or "exam-attendance.bin" or "local-google-sync.bin"))throw new InvalidDataException("個人データの種類が不正です。");
         string dir=Path.Combine(root,"PrivateData");Directory.CreateDirectory(root);
         if((File.GetAttributes(root)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("個人データの保存先がリンクです。");
         var info=Directory.CreateDirectory(dir);

@@ -21,7 +21,7 @@ internal sealed partial class DeskWindow
     }
     private void GoogleOwnedEdit(GoogleEvent cached,Window owner)
     {
-        if(!GoogleEditBuildEnabled||demo||privateRosterOpen||updateBusy||googleVault==null||googleState?.Session.EditMode!=true)return;
+        if(ValidationProfile.Isolated||localGoogleBusy||!GoogleEditBuildEnabled||demo||privateRosterOpen||updateBusy||googleVault==null||googleState?.Session.EditMode!=true)return;
         var initial=googleState;var session=initial.Session;
         if(!session.SelectedIds.Contains(cached.CalendarId))return;
         var w=Dialog("Google予定の限定編集（検証用）",580,660);w.Owner=owner;
