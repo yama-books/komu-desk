@@ -11,7 +11,7 @@ public sealed record EditableGoogleEvent(GoogleEvent Event,string Etag);
 public sealed record GoogleEditDraft(string Title,string Start,string End,bool AllDay);
 public sealed record GoogleEditResult(string State,EditableGoogleEvent? Observed);
 
-// Transport-injected only. Not connected to desktop production OAuth or real writes.
+// Transport-injected; live desktop writes remain behind the explicit validation-build gate.
 // No reference to KomuDesk.Core, file paths, roster or arbitrary JSON DTOs.
 public sealed class OwnedCalendarEditClient : IDisposable
 {

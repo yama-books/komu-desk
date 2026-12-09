@@ -18,7 +18,7 @@ internal static class LocalGoogleSyncVault
     private static readonly Lazy<string> Location=new(()=>PrivateVaultLocation.Resolve(PrivateVaultLocation.AppRoot,"local-google-sync.bin",p=>{_=Load(p);}));
     private static readonly byte[] Entropy=System.Text.Encoding.UTF8.GetBytes("KOMU DESK local Google sync v1");
     internal static LocalGoogleSyncState Load()=>Load(Location.Value);
-    private static LocalGoogleSyncState Load(string path)
+    internal static LocalGoogleSyncState Load(string path)
     {
         if(!File.Exists(path))return new();
         if(new FileInfo(path).Length>20_000_000)throw new InvalidDataException("同期情報が大きすぎます。");
@@ -26,9 +26,10 @@ internal static class LocalGoogleSyncVault
         try{return JsonSerializer.Deserialize<LocalGoogleSyncState>(plain)??throw new InvalidDataException("同期情報を読み込めません。");}
         finally{CryptographicOperations.ZeroMemory(plain);}
     }
-    internal static void Save(LocalGoogleSyncState state)
+    internal static void Save(LocalGoogleSyncState state)=>Save(Location.Value,state);
+    internal static void Save(string path,LocalGoogleSyncState state)
     {
-        var path=Location.Value;if(File.Exists(path))_=Load(path);
+        if(File.Exists(path))_=Load(path);
         var plain=JsonSerializer.SerializeToUtf8Bytes(state);
         try
         {
@@ -38,6 +39,7 @@ internal static class LocalGoogleSyncVault
             try
             {
                 using(var stream=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){stream.Write(cipher);stream.Flush(true);}
+                if(JsonSerializer.Serialize(Load(tmp))!=JsonSerializer.Serialize(state))throw new InvalidDataException("同期情報の保存照合に失敗しました。");
                 if(File.Exists(path))File.Replace(tmp,path,path+".previous",true);else File.Move(tmp,path);
             }
             finally{if(File.Exists(tmp))File.Delete(tmp);}
