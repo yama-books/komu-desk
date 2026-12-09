@@ -65,11 +65,14 @@ internal sealed partial class DeskWindow
         if(row.Source=="local"||row.Source=="task")
         {
             bool task=row.Source=="task";MenuAction(menu,task?"タスクを変更":"予定を変更",()=>modal(()=>OpenAgendaRow(row)));
+            if(!task&&LocalGoogleReady)
+                MenuAction(menu,LocalRowSyncState(row.Key) is "pending" or "conflict"?"Google同期を確認・再試行":"Google同期設定",()=>modal(()=>OpenAgendaRow(row)));
             if(task){MenuAction(menu,"時間を計測",()=>OpenFocusForTask(row.Key,false));MenuAction(menu,"逆算を開始",()=>OpenFocusForTask(row.Key,true));}
             if(task)MenuAction(menu,row.State=="done"?"未完了に戻す":"完了にする",()=>modal(()=>{var d=data.Clone();var item=d.Tasks.FirstOrDefault(t=>t.Id==row.Key);if(item==null)return;item.Done=!item.Done;Commit(d);}));
             menu.Items.Add(new Separator());
             MenuAction(menu,task?"タスクを削除":"予定を削除",()=>modal(()=>{
-                if(MessageBox.Show(management??this,row.Title+" を削除しますか？","削除の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                if(!task&&activeLocalSyncId==row.Key){MessageBox.Show(management??this,"この予定の同期中です。");return;}
+                if(MessageBox.Show(management??this,row.Title+" を削除しますか？"+(!task&&localGoogleSync?.Links.ContainsKey(row.Key)==true?"\nGoogle側の予定は削除しません。":""),"削除の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
                 var d=data.Clone();if(task)d.Tasks.RemoveAll(t=>t.Id==row.Key);else d.Events.RemoveAll(e=>e.Id==row.Key);Commit(d);
             }));
         }

@@ -13,7 +13,7 @@ internal sealed partial class DeskWindow
     private void RosterSettings()=>RosterSettings(false);
     private void RosterSettings(bool wizard,string? initialClass=null)
     {
-        if(updateBusy){MessageBox.Show(management??this,"更新処理中です。終了後に名列を開いてください。");return;}
+        if(updateBusy||localGoogleBusy){MessageBox.Show(management??this,"通信処理中です。終了後に名列を開いてください。");return;}
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try{RosterSettingsCore(wizard,initialClass);}finally{privateRosterOpen=previous;}
     }

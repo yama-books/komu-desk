@@ -22,7 +22,7 @@ internal sealed partial class DeskWindow
     private void NextYear()
     {
         if(demo){MessageBox.Show(management??this,"年度切替は通常起動時のみ利用できます。");return;}
-        if(updateBusy||privateRosterOpen)return;
+        if(updateBusy||localGoogleBusy||privateRosterOpen)return;
         if(!ConfirmCalendarDraftClose())return;
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try
@@ -50,7 +50,7 @@ internal sealed partial class DeskWindow
     }
     private void YearHistory()
     {
-        if(updateBusy||privateRosterOpen)return;
+        if(updateBusy||localGoogleBusy||privateRosterOpen)return;
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try
         {
@@ -85,7 +85,7 @@ internal sealed partial class DeskWindow
     private void PrivateDataRecovery()
     {
         if(demo){MessageBox.Show(management??this,"通常起動時に利用できます。");return;}
-        if(updateBusy||privateRosterOpen)return;
+        if(updateBusy||localGoogleBusy||privateRosterOpen)return;
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try
         {

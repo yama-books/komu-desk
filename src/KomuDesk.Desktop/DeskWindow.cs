@@ -80,6 +80,7 @@ internal sealed partial class DeskWindow : Window
     }
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        if(localGoogleBusy){MessageBox.Show(this,"Google予定の同期中です。終了後に閉じてください。");e.Cancel=true;return;}
         if(updateOperation!=null){CancelInlineUpdate();e.Cancel=true;return;}
         if(!ConfirmCalendarDraftClose()){e.Cancel=true;return;}
         timer.Stop(); if(demo||closing){ShutdownFocus();return;}
