@@ -16,6 +16,17 @@ internal static class ValidationProfile
 #endif
         }
     }
+    internal static bool PreviewSync
+    {
+        get
+        {
+#if KOMU_DESK_M20_PREVIEW
+            return true;
+#else
+            return false;
+#endif
+        }
+    }
     internal static bool WriteBuild
     {
         get
