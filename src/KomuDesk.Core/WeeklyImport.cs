@@ -6,12 +6,12 @@ public static class WeeklyImport
 {
     public static IReadOnlyList<WeeklyCell> Read(string path)
     {
-        using var book=new LegacyWorkbook(path);var rows=book.Rows(LegacyImport.TimetableSheet);
-        string Get(Dictionary<string,LegacyWorkbook.Cell> row,string col)
+        using var book=new LegacyWorkbook(path);var rows=book.RequiredTemplateRows(LegacyImport.TimetableSheet,2,8,"ABCDEFGHI");
+        string Get(Dictionary<string,LegacyWorkbook.Cell> row,string col,bool label=false)
         {
             if(!row.TryGetValue(col,out var cell))return "";
             if(cell.Error||cell.CacheMissing)throw new InvalidDataException("時間割に計算値なし・セルエラーがあります。");
-            return cell.Value.Trim();
+            return label?LegacyWorkbook.VisibleLabel(cell):cell.Value.Trim();
         }
         if(!rows.TryGetValue(2,out var header)||"BCDEFGHI".Select((c,i)=>Get(header,c.ToString())==(i+1).ToString(CultureInfo.InvariantCulture)).Any(ok=>!ok))throw new InvalidDataException("元の時間割（入力）シートの曜日コード行と一致しません。");
         var cells=new List<WeeklyCell>();
@@ -20,7 +20,7 @@ public static class WeeklyImport
             if(!rows.TryGetValue(r,out var row)||Get(row,"A")!=(r-2).ToString(CultureInfo.InvariantCulture))throw new InvalidDataException("元の時間割の時限行と一致しません。");
             for(int j=0;j<7;j++)
             {
-                var label=Get(row,((char)('B'+j)).ToString());if(label is "" or "-" or "－" or "―")continue;
+                var label=Get(row,((char)('B'+j)).ToString(),true);if(label is "" or "-" or "－" or "―")continue;
                 if(label is "考査" or "【考査】")throw new InvalidDataException("通常の週間時間割に考査マーカーがあります。");
                 cells.Add(new((j+1)%7,r-2,label));
             }

@@ -65,6 +65,7 @@ internal static class GenericRosterCases
             Check(visible.Cells.All(c=>c.Row!=3&&c.Column!=4&&c.RawValue==null),"visible-only excludes hidden rows columns and raw values");
             Check(visible.Cells.Any(c=>c.Value=="架空甲"&&c.Formula&&!c.Invalid)&&visible.Cells.Any(c=>c.Value=="00012")&&visible.Cells.Any(c=>c.Value=="1.50"),"visible cached formula and numeric format");
             Check(visible.Cells.Any(c=>c.Column==6&&c.Invalid&&c.Value=="（表示形式未対応）"),"unsupported format does not silently expose raw number");
+             Check(visible.Cells.Any(c=>c.Column==7&&!c.Invalid&&c.Value=="7 件"),"simple quoted Japanese unit display");
             var selected=new RosterRegion(1,2,2,1,3,new(){{"number",1},{"name",2},{"student-code",3}});
             Check(GenericRoster.Analyze(d,visible,new[]{selected},d.Grades[0].Id,d.Classes[0].Id).Rows.Any(c=>c.Status=="candidate"&&c.Name=="架空甲"&&c.StudentCode=="00012"),"visible formula row accepted");
             BuildWorkbook(xlsx,true);Reject(()=>GenericRoster.ReadFile(xlsx),"generic xlsx inconsistent coordinates refused");
@@ -82,9 +83,9 @@ internal static class GenericRosterCases
         void Put(string name,string xml){using var writer=new StreamWriter(zip.CreateEntry(name).Open(),new UTF8Encoding(false));writer.Write(xml);}
         Put("xl/workbook.xml",$"<workbook xmlns='{ns}' xmlns:r='{rel}'><sheets><sheet name='架空' sheetId='1' {(visible?"":"state='hidden'")} r:id='rId1'/></sheets></workbook>");
         Put("xl/_rels/workbook.xml.rels",$"<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='{rel}/worksheet' Target='worksheets/sheet1.xml'/></Relationships>");
-        Put("xl/styles.xml",$"<styleSheet xmlns='{ns}'><numFmts count='2'><numFmt numFmtId='164' formatCode='00000'/><numFmt numFmtId='165' formatCode='0 &amp;quot;件&amp;quot;'/></numFmts><cellXfs count='4'><xf numFmtId='0'/><xf numFmtId='164'/><xf numFmtId='2'/><xf numFmtId='165'/></cellXfs></styleSheet>");
+        Put("xl/styles.xml",$"<styleSheet xmlns='{ns}'><numFmts count='3'><numFmt numFmtId='164' formatCode='00000'/><numFmt numFmtId='165' formatCode='0 &amp;quot;件&amp;quot;'/><numFmt numFmtId='166' formatCode='0 &quot;件&quot;'/></numFmts><cellXfs count='5'><xf numFmtId='0'/><xf numFmtId='164'/><xf numFmtId='2'/><xf numFmtId='165'/><xf numFmtId='166'/></cellXfs></styleSheet>");
         string Cell(string id,string text)=>$"<c r='{id}' t='inlineStr'><is><t>{text}</t></is></c>";
         string row2=broken?"A7":"A2";
-        Put("xl/worksheets/sheet1.xml",$"<worksheet xmlns='{ns}'><cols><col min='4' max='4' hidden='1'/></cols><sheetData><row r='1'>{Cell("A1","番号")}{Cell("B1","氏名")}{Cell("C1","学籍番号")}</row><row r='2'><c r='{row2}'><v>1</v></c><c r='B2' t='str'><f>CONCAT(&quot;架空&quot;,&quot;甲&quot;)</f><v>架空甲</v></c><c r='C2' s='1'><v>12</v></c>{Cell("D2","HIDDEN_CANARY")}<c r='E2' s='2'><v>1.5</v></c><c r='F2' s='3'><v>98</v></c></row><row r='3' hidden='1'><c r='A3'><v>2</v></c><c r='B3'><f>NA()</f></c></row><row r='4'>{Cell("A4","架空注記")}</row><row r='1000000'><c r='A1000000' s='1'/></row></sheetData><mergeCells count='1'><mergeCell ref='A4:B4'/></mergeCells></worksheet>");
+        Put("xl/worksheets/sheet1.xml",$"<worksheet xmlns='{ns}'><cols><col min='4' max='4' hidden='1'/></cols><sheetData><row r='1'>{Cell("A1","番号")}{Cell("B1","氏名")}{Cell("C1","学籍番号")}</row><row r='2'><c r='{row2}'><v>1</v></c><c r='B2' t='str'><f>CONCAT(&quot;架空&quot;,&quot;甲&quot;)</f><v>架空甲</v></c><c r='C2' s='1'><v>12</v></c>{Cell("D2","HIDDEN_CANARY")}<c r='E2' s='2'><v>1.5</v></c><c r='F2' s='3'><v>98</v></c><c r='G2' s='4'><v>7</v></c></row><row r='3' hidden='1'><c r='A3'><v>2</v></c><c r='B3'><f>NA()</f></c></row><row r='4'>{Cell("A4","架空注記")}</row><row r='1000000'><c r='A1000000' s='1'/></row></sheetData><mergeCells count='1'><mergeCell ref='A4:B4'/></mergeCells></worksheet>");
     }
 }

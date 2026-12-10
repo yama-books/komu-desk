@@ -133,6 +133,9 @@ public sealed class LegacyWorkbook : IDisposable
         if(format.Length is <1 or >80||!decimal.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out var n))return null;
         var culture=CultureInfo.InvariantCulture;
         if(Regex.IsMatch(format,@"\A(?:0+|#,##0)(?:\.0+)?%?\z"))return n.ToString(format,culture);
+        // Simple literal Japanese unit suffix only; reject sections, conditions and arbitrary codes.
+        var unit=Regex.Match(format,@"\A(?<number>0+|#,##0)(?<decimal>\.0+)?(?<space> ?)""(?<unit>[年月日時間分秒件人個冊回枚本]+)""\z");
+        if(unit.Success)return n.ToString(unit.Groups["number"].Value+unit.Groups["decimal"].Value,culture)+unit.Groups["space"].Value+unit.Groups["unit"].Value;
         if(format is "yyyy/m/d" or "yyyy/mm/dd" or "m/d/yy" or "yyyy-mm-dd" or "h:mm" or "hh:mm" or "h:mm:ss" or "hh:mm:ss" or "m/d/yy h:mm" or "h:mm AM/PM" or "h:mm:ss AM/PM" or "d-mmm-yy" or "d-mmm" or "mmm-yy")
         {
             try
@@ -146,6 +149,21 @@ public sealed class LegacyWorkbook : IDisposable
             catch(ArgumentException){return null;}
         }
         return null;
+    }
+    // Dedicated templates keep typed structural codes/dates, but labels must use visible values.
+    public static string VisibleLabel(Cell cell)
+    {
+        if(cell.Error||cell.CacheMissing||cell.DisplayUnsupported)throw new InvalidDataException("表示値を確定できないセルがあります。Excelで表示内容を確認して保存してください。");
+        return (cell.Display??cell.Value).Trim();
+    }
+    public Dictionary<int,Dictionary<string,Cell>> RequiredTemplateRows(string sheet,int first,int last,string columns,bool allowHiddenRows=false)
+    {
+        var visibility=SheetVisibility(sheet);
+        if(visibility.Hidden||visibility.HiddenColumns.Any(n=>n>=1&&n<=26&&columns.Contains((char)('A'+n-1))))throw new InvalidDataException("必要なシートまたは列が非表示です。Excelで表示してから取り込んでください。");
+        var rows=Rows(sheet,true);
+        if(!allowHiddenRows&&visibility.HiddenRows.Any(n=>n>=first&&n<=last&&rows.TryGetValue(n,out var row)&&row.Keys.Any(k=>k.Length==1&&columns.Contains(k[0]))))throw new InvalidDataException("固定形式の必要な行が非表示です。Excelで表示してから取り込んでください。");
+        if(allowHiddenRows)foreach(int n in visibility.HiddenRows)rows.Remove(n);
+        return rows;
     }
     public DateTime Date(string text)
     {

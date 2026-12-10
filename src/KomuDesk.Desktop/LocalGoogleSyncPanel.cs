@@ -125,7 +125,7 @@ internal sealed partial class DeskWindow
                 if(current==null||!current.Enabled||current.Status!="pending"||current.EventId!=queued.Link.EventId||current.CalendarId!=queued.Link.CalendarId)continue;
                 try
                 {
-                    if(!ValidationProfile.AllowsTitle(queued.Draft.Title)||!googleState!.Session.Calendars.Any(c=>c.Id==current.CalendarId&&ValidationProfile.AllowsCalendar(c))||DraftForSyncKey(queued.LocalId,current)!=queued.Draft)continue; // never send a subsequently edited unconfirmed payload
+                    if(!ValidationProfile.AllowsTitle(queued.Draft.Title)||!googleState!.Session.Calendars.Any(c=>c.Id==current.CalendarId&&c.AccessRole=="owner"&&ValidationProfile.AllowsCalendar(c))||DraftForSyncKey(queued.LocalId,current)!=queued.Draft)continue; // never send a subsequently edited unconfirmed payload
                     activeLocalSyncId=queued.LocalId;
                     await SendLocalGoogleAsync(queued.LocalId,current,queued.Draft);
                 }
@@ -144,6 +144,9 @@ internal sealed partial class DeskWindow
             googleStatus="ローカル予定を同期中";using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(90));
             using var auth=new GoogleCalendarClient();using var client=new OwnedCalendarEditClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
             var access=await auth.EditAccessAsync(initial.Session,ct.Token);
+            // Recheck immediately before write, after asynchronous credential refresh.
+            var current=localGoogleSync?.Links.GetValueOrDefault(localId);
+            if(localSyncCancel||!LocalGoogleReady||privateRosterOpen||updateBusy||googleState!=initial||current==null||!current.Enabled||current.Status!="pending"||current.CalendarId!=link.CalendarId||current.EventId!=link.EventId||!OwnedSyncChoices().Any(c=>c.Id==link.CalendarId)||DraftForSyncKey(localId,current)!=draft){googleStatus="ローカル保存済み・送信条件が変わりました。同期待ちを確認してください。";return;}
             var result=await client.SyncLocalAsync(link.CalendarId,link.EventId,link.Last,draft,access.Token,initial.Session.SelectedIds,access.Scopes,true,true,ct.Token);
             bool ok=(result.State is "applied" or "unchanged")&&result.Observed!=null;
             var state=localGoogleSync!.Copy();
@@ -151,7 +154,7 @@ internal sealed partial class DeskWindow
             bool changed=latest.Enabled&&DraftForSyncKey(localId,latest)!=draft;
             state.Links[localId]=latest with{Status=!latest.Enabled?"disabled":result.State=="conflict"?"conflict":ok&&!changed?"synced":"pending",Last=ok?result.Observed:link.Last};
             LocalGoogleSyncVault.Save(state);localGoogleSync=state;
-            googleStatus=ok?"ローカル予定をGoogleに同期しました":result.State=="conflict"?"Google側の変更と競合しました。上書きしていません。":"ローカル保存済み・同期待ち。予定を再度開いて保存してください。";
+            googleStatus=ok?"ローカル予定をGoogleに同期しました":result.State=="conflict"?"Google側の変更と競合しました。上書きしていません。":"ローカル保存済み・同期待ち。一括同期の「同期待ちだけ」で確認・再送できます。";
             if(ok&&result.Observed is {} observed&&googleState==initial&&initial.Snapshot is {} cache)
             {
                 var events=cache.Events.Where(e=>e.CalendarId!=link.CalendarId||e.Id!=link.EventId).ToList();
@@ -159,8 +162,30 @@ internal sealed partial class DeskWindow
                 var next=initial with{Snapshot=cache with{Events=events}};googleVault!.Save(next);googleState=next;RefreshAutomaticAcademicGoogle();
             }
         }
-        catch{googleStatus="ローカル保存済み・同期結果未確認。予定を再度開いて保存してください。";}
+        catch{googleStatus="ローカル保存済み・同期結果未確認。同期待ちを確認・再送できます。";}
         finally{try{Render();refreshManagement?.Invoke();}catch{}}
+    }
+    private IEnumerable<KeyValuePair<string,LocalGoogleLink>> ExistingWriteLinks()
+    {
+        if(localGoogleSync==null||!ValidationProfile.PreviewSync)return Array.Empty<KeyValuePair<string,LocalGoogleLink>>();
+        var keys=data.Events.Select(e=>e.Id).Concat(data.Tasks.Select(t=>"task:"+t.Id)).ToHashSet(StringComparer.Ordinal);
+        return localGoogleSync.Links.Where(p=>p.Value.Enabled&&keys.Contains(p.Key));
+    }
+    private (int Pending,int Conflicts) LocalWriteCounts()
+    {
+        var links=ExistingWriteLinks().ToArray();
+        return (links.Count(p=>p.Value.Status=="pending"),links.Count(p=>p.Value.Status=="conflict"));
+    }
+    private int PendingOwnedSyncCount()
+    {
+        if(!LocalGoogleReady)return 0;
+        var owners=OwnedSyncChoices().Select(c=>c.Id).ToHashSet(StringComparer.Ordinal);
+        return ExistingWriteLinks().Count(p=>p.Value.Status=="pending"&&owners.Contains(p.Value.CalendarId));
+    }
+    private string LocalWriteSummary()
+    {
+        var (pending,conflicts)=LocalWriteCounts();
+        return $"送信：同期待ち {pending}件 / 競合 {conflicts}件"+(!LocalGoogleReady&&pending>0?" · 書き込み権限を確認":pending>PendingOwnedSyncCount()?" · 利用できない同期先あり":"");
     }
     private string LocalRowSyncState(string id)
     {

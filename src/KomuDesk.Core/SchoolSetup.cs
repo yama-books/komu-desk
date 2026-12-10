@@ -184,8 +184,13 @@ public static class EventImport
 {
     public static IReadOnlyList<EventImportRow> Prepare(SchoolData d,string path,string sheet,string dateColumn,string titleColumn,string timeColumn,int start)
     {
-        using var book=new LegacyWorkbook(path);var rows=book.Rows(sheet);
+        using var book=new LegacyWorkbook(path);
         if(start<1||start>100000||!Regex.IsMatch(dateColumn,@"^[A-Z]{1,3}$")||!Regex.IsMatch(titleColumn,@"^[A-Z]{1,3}$")||(timeColumn!=""&&!Regex.IsMatch(timeColumn,@"^[A-Z]{1,3}$"))||dateColumn==titleColumn||timeColumn==dateColumn||timeColumn==titleColumn)throw new InvalidDataException("列・開始行を確認してください。");
+        var visibility=book.SheetVisibility(sheet);
+        if(visibility.Hidden||sheet.Equals("SelectOption",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("非表示または補助シートは取り込めません。");
+        var selectedColumns=new[]{dateColumn,titleColumn,timeColumn}.Where(c=>c!="").Select(GenericRoster.ColumnNumber).ToArray();
+        if(selectedColumns.Any(n=>n<1||n>16384||visibility.HiddenColumns.Contains(n)))throw new InvalidDataException("指定列が非表示または範囲外です。Excelで確認してください。");
+        var rows=book.Rows(sheet,ignoreFormattingOnly:true,visible:visibility);
         var candidates=new List<(int Row,string Date,string Title,string Time)>();
         var output=new List<EventImportRow>();
         foreach(var (number,row) in rows.OrderBy(x=>x.Key).Where(x=>x.Key>=start))
@@ -195,7 +200,7 @@ public static class EventImport
             {
                 if(col==""||!row.TryGetValue(col,out var cell))return "";
                 if(cell.Error||cell.CacheMissing)throw new InvalidDataException("計算値なし・セルエラー");
-                return cell.Value.Trim();
+                return col==titleColumn?LegacyWorkbook.VisibleLabel(cell):cell.Value.Trim();
             }
             try
             {
@@ -207,7 +212,7 @@ public static class EventImport
                     int min=(int)Math.Round(fraction*1440);if(min>=1440)throw new InvalidDataException("時刻が不正");
                     time=$"{min/60:00}:{min%60:00}";
                 }
-                if(time!=""&&Agenda.Minute(time)==null)throw new InvalidDataException("時刻が不正");
+                if(time!=""){time=Agenda.NormalizeTime(time)??throw new InvalidDataException("時刻が不正");}
                 candidates.Add((number,SchoolData.Iso(book.Date(date)),title,time));
             }
             catch(Exception e)when(e is InvalidDataException or FormatException or ArgumentException){output.Add(new(number,"","","","要確認: "+e.Message));}

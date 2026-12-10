@@ -41,31 +41,50 @@ internal static class ImportCases
             var autoPlan=LegacyImport.Prepare(path,"架空学年",true);
             Check(autoPlan.TotalCached==4&&autoPlan.TotalRecalculated==4&&autoPlan.Data.AutoAcademicEnabled,"legacy reconciliation before automatic closure");
             Check(LessonEngine.Count(autoPlan.Data,new DateTime(2026,4,6),new DateTime(2026,4,8),new DateTime(2026,4,9)).Sum(c=>c.Forecast)==2,"legacy explicit exam assignments remain after automatic closure");
+            Build(path,false,visibleLabels:true);
+            var displayWeek=WeeklyImport.Read(path);
+            Check(displayWeek.Any(x=>x.Label=="007"),"weekly uses displayed zero-padded numeric label");
+            var displayLegacy=LegacyImport.Prepare(path,"架空学年",true);
+            Check(displayLegacy.Data.Events.Any(x=>x.Title=="007"),"legacy annual event uses displayed numeric label");
+            Check(displayLegacy.Data.Classes.Any(x=>x.Name=="007")&&displayLegacy.TotalCached==displayLegacy.TotalRecalculated,"legacy displayed labels preserve reconciliation");
+            var genericVisible=EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1);
+            Check(genericVisible.Any(r=>r.Title=="007"&&r.Status=="追加"),"generic event imports displayed numeric title");
+            Build(path,false,hiddenWeek:true);
+            try{WeeklyImport.Read(path);throw new Exception("hidden structure accepted");}catch(InvalidDataException){Check(true,"weekly hidden required row rejected");}
+            try{LegacyImport.Prepare(path,"架空学年",true);throw new Exception("hidden structure accepted");}catch(InvalidDataException){Check(true,"legacy hidden required row rejected");}
+            Build(path,false,hiddenEvent:true);
+            Check(LegacyImport.Prepare(path,"架空学年",true).EventRows==1,"legacy annual hidden row excluded");
+            Check(EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1).Count==1,"generic event hidden row excluded");
+            Build(path,false,hiddenEventColumn:true);
+            try{EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1);throw new Exception("hidden column accepted");}catch(InvalidDataException){Check(true,"generic event hidden selected column rejected");}
+            Build(path,false,hiddenEventSheet:true);
+            try{EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1);throw new Exception("hidden sheet accepted");}catch(InvalidDataException){Check(true,"generic event hidden sheet rejected");}
             Build(path,true);
             try{LegacyImport.Prepare(path,"架空学年",true);throw new Exception("missing cache accepted");}catch(InvalidDataException){Check(true,"missing cache rejected");}
         }
         finally{Directory.Delete(dir,true);}
         return passed;
     }
-    private static void Build(string path,bool broken,bool academic=false)
+    private static void Build(string path,bool broken,bool academic=false,bool visibleLabels=false,bool hiddenWeek=false,bool hiddenEvent=false,bool hiddenEventColumn=false,bool hiddenEventSheet=false)
     {
         const string ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         const string rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         using var f=File.Create(path);using var z=new ZipArchive(f,ZipArchiveMode.Create);
         void Put(string name,string xml){using var w=new StreamWriter(z.CreateEntry(name).Open(),new UTF8Encoding(false));w.Write(xml);}
         string Cell(string a,string v)=>$"<c r='{a}' t='inlineStr'><is><t>{v}</t></is></c>";
-        string Row(int n,string cells)=>$"<row r='{n}'>{cells}</row>";
-        string Sheet(string rows)=>$"<worksheet xmlns='{ns}'><sheetData>{rows}</sheetData></worksheet>";
-        Put("xl/workbook.xml",$"<workbook xmlns='{ns}' xmlns:r='{rel}'><sheets><sheet name='{LegacyImport.EventsSheet}' sheetId='1' r:id='rId1'/><sheet name='{LegacyImport.TimetableSheet}' sheetId='2' r:id='rId2'/><sheet name='{LegacyImport.DailySheet}' sheetId='3' r:id='rId3'/></sheets></workbook>");
+        string Row(int n,string cells,bool hidden=false)=>$"<row r='{n}'{(hidden?" hidden='1'":"")}>{cells}</row>";
+        string Sheet(string rows,bool hideColumn=false)=>$"<worksheet xmlns='{ns}'>{(hideColumn?"<cols><col min='3' max='3' hidden='1'/></cols>":"")}<sheetData>{rows}</sheetData></worksheet>";
+        Put("xl/workbook.xml",$"<workbook xmlns='{ns}' xmlns:r='{rel}'><sheets><sheet name='{LegacyImport.EventsSheet}' sheetId='1' r:id='rId1'{(hiddenEventSheet?" state='hidden'":"")}/><sheet name='{LegacyImport.TimetableSheet}' sheetId='2' r:id='rId2'/><sheet name='{LegacyImport.DailySheet}' sheetId='3' r:id='rId3'/></sheets></workbook>");
         Put("xl/_rels/workbook.xml.rels","<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"+string.Concat(Enumerable.Range(1,3).Select(i=>$"<Relationship Id='rId{i}' Type='{rel}/worksheet' Target='worksheets/sheet{i}.xml'/>"))+"</Relationships>");
+        if(visibleLabels)Put("xl/styles.xml",$"<styleSheet xmlns='{ns}'><numFmts count='1'><numFmt numFmtId='164' formatCode='000'/></numFmts><cellXfs count='2'><xf numFmtId='0'/><xf numFmtId='164'/></cellXfs></styleSheet>");
         Put("xl/sharedStrings.xml",$"<sst xmlns='{ns}'><si><t>A・国語</t><rPh sb='0' eb='1'><t>よみ</t></rPh></si></sst>");
-        Put("xl/worksheets/sheet1.xml",Sheet(Row(1,Cell("B1","2026-04-06")+Cell("C1",academic?"期末考査開始":"架空行事"))+Row(2,Cell("B2","2026-04-06")+Cell("C2","架空行事"))));
+        Put("xl/worksheets/sheet1.xml",Sheet(Row(1,Cell("B1","2026-04-06")+Cell("C1",academic?"期末考査開始":"架空行事"))+Row(2,Cell("B2","2026-04-06")+(visibleLabels?"<c r='C2' s='1'><v>7</v></c>":Cell("C2","架空行事")),hiddenEvent),hiddenEventColumn));
         string week=Row(2,string.Concat("BCDEFGHI".Select((c,i)=>Cell(c+"2",(i+1).ToString()))));
-        for(int r=3;r<=8;r++)week+=Row(r,Cell("A"+r,(r-2).ToString())+(r==3?$"<c r='B{r}' t='s'><v>0</v></c>":r==4?Cell("B"+r,"B・国語"):""));
+        for(int r=3;r<=8;r++)week+=Row(r,Cell("A"+r,(r-2).ToString())+(r==3?$"<c r='B{r}' t='s'><v>0</v></c>":r==4?(visibleLabels?"<c r='B4' s='1'><v>7</v></c>":Cell("B"+r,"B・国語")):""),hiddenWeek&&r==4);
         Put("xl/worksheets/sheet2.xml",Sheet(week));
-        string daily=Row(5,Cell("D5","2026-04-06")+Cell("E5","1")+(broken?"<c r='G5'><f>INDEX(A1:B2,1,1)</f></c>":"<c r='G5' t='str'><f>INDEX(A1:B2,1,1)</f><v>A・国語</v></c>")+Cell("H5","B・国語"))
+        string daily=Row(5,Cell("D5","2026-04-06")+Cell("E5","1")+(broken?"<c r='G5'><f>INDEX(A1:B2,1,1)</f></c>":"<c r='G5' t='str'><f>INDEX(A1:B2,1,1)</f><v>A・国語</v></c>")+(visibleLabels?"<c r='H5' s='1'><v>7</v></c>":Cell("H5","B・国語")))
             +Row(6,Cell("D6","2026-04-07")+Cell("E6","7"))
-            +Row(7,Cell("D7","2026-04-08")+Cell("E7","8")+Cell("G7","【考査】")+Cell("H7","A・国語")+Cell("I7","B・国語"));
+            +Row(7,Cell("D7","2026-04-08")+Cell("E7","8")+Cell("G7","【考査】")+Cell("H7","A・国語")+(visibleLabels?"<c r='I7' s='1'><v>7</v></c>":Cell("I7","B・国語")));
         Put("xl/worksheets/sheet3.xml",Sheet(daily));
     }
 }

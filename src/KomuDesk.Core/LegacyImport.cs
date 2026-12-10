@@ -9,11 +9,11 @@ public static class LegacyImport
     public const string TimetableSheet = "時間割（入力）";
     public const string DailySheet = "実施授業";
     public static bool IsEmpty(SchoolData d)=>d.BellProfiles.Count==0&&d.ScheduleRules.Count==0&&d.Grades.Count==0&&d.Classes.Count==0&&d.Subjects.Count==0&&d.Groups.Count==0&&d.Events.Count==0&&d.Tasks.Count==0&&d.Days.Count==0&&d.Changes.Count==0&&d.Actuals.Count==0&&d.Timetables.All(t=>t.Slots.Count==0);
-    private static string Get(Dictionary<string,LegacyWorkbook.Cell> row,string col,bool strict=true)
+    private static string Get(Dictionary<string,LegacyWorkbook.Cell> row,string col,bool strict=true,bool label=false)
     {
         if(!row.TryGetValue(col,out var c))return "";
         if(strict&&(c.Error||c.CacheMissing))throw new InvalidDataException("必要なセルの計算キャッシュがないかエラーです。元Excelを再計算して保存してください。");
-        return c.Value.Trim();
+        return label?LegacyWorkbook.VisibleLabel(c):c.Value.Trim();
     }
     private static bool EmptySlot(string s)=>string.IsNullOrWhiteSpace(s)||s is "-" or "－" or "―";
     private static bool ExamMarker(string s)=>s is "【考査】" or "考査";
@@ -26,16 +26,16 @@ public static class LegacyImport
     {
         if(string.IsNullOrWhiteSpace(gradeLabel))throw new InvalidDataException("学年の仮名称を入力してください。");
         using var workbook=new LegacyWorkbook(path);
-        var rows=workbook.Rows(DailySheet);
-        var weekly=workbook.Rows(TimetableSheet);
-        var events=workbook.Rows(EventsSheet);
+        var rows=workbook.RequiredTemplateRows(DailySheet,5,100000,"DEGHIJKL");
+        var weekly=workbook.RequiredTemplateRows(TimetableSheet,2,8,"ABCDEFGHI");
+        var events=workbook.RequiredTemplateRows(EventsSheet,1,100000,"BC",true);
         var days=new List<(DateTime Date,int Code,string[] Labels)>();
         foreach(var (number,row) in rows.OrderBy(x=>x.Key))
         {
             if(number<5||!row.ContainsKey("D"))continue;
             string value=Get(row,"D");if(value=="")continue;
             var date=workbook.Date(value);int code=Number(Get(row,"E"),1,8);
-            var labels="GHIJKL".Select(c=>Get(row,c.ToString())).ToArray();
+            var labels="GHIJKL".Select(c=>Get(row,c.ToString(),label:true)).ToArray();
             if(code==7&&labels.Any(s=>!EmptySlot(s)))throw new InvalidDataException("授業なしの行に授業値があります。元Excelを確認してください。");
             if(code!=8&&labels.Any(ExamMarker))throw new InvalidDataException("通常日の考査マーカーを確認してください。");
             days.Add((date,code,labels));
@@ -71,7 +71,7 @@ public static class LegacyImport
             if(!weekly.TryGetValue(r,out var row)||Number(Get(row,"A"),1,6)!=r-2)throw new InvalidDataException("時間割の時限行が既定形式と異なります。");
             for(int col=0;col<7;col++)
             {
-                var label=Get(row,((char)('B'+col)).ToString());
+                var label=Get(row,((char)('B'+col)).ToString(),label:true);
                 if(!EmptySlot(label))version.Slots.Add(new Slot{Day=(col+1)%7,Period=r-2,GroupId=Group(label)});
             }
         }
@@ -102,7 +102,7 @@ public static class LegacyImport
         foreach(var (number,row) in events.OrderBy(x=>x.Key))
         {
             if(!row.ContainsKey("B"))continue;
-            string date=Get(row,"B");string title=Get(row,"C");
+            string date=Get(row,"B");string title=Get(row,"C",label:true);
             if(date==""&&title=="")continue;
             if(date==""||title=="")throw new InvalidDataException("年間予定の日付または名称が欠けています。");
             data.Events.Add(new LocalEvent{Date=SchoolData.Iso(workbook.Date(date)),Title=title});

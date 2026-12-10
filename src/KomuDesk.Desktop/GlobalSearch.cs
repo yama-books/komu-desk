@@ -82,7 +82,7 @@ internal sealed partial class DeskWindow
         var searchGlyph=Glyph("search",18);searchGlyph.Margin=new Thickness(4,0,7,0);DockPanel.SetDock(searchGlyph,Dock.Left);bar.Children.Add(searchGlyph);
         var query=new TextBox{MinHeight=34,MaxLength=200,ToolTip="予定・授業・タスク・日付を検索（Ctrl+F）"};
         AutomationProperties.SetName(query,"横断検索");
-        var clear=Tool("close","検索をクリア",()=>query.Clear(),false);DockPanel.SetDock(clear,Dock.Right);bar.Children.Add(clear);
+        var clear=Tool("close","検索をクリア",()=>query.Clear(),false);clear.IsEnabled=false;DockPanel.SetDock(clear,Dock.Right);bar.Children.Add(clear);
         var field=new Grid();field.Children.Add(query);
         var hint=Text("予定・授業・タスク・日付を検索",12,false,Muted);hint.Margin=new Thickness(9,0,3,0);hint.IsHitTestVisible=false;field.Children.Add(hint);bar.Children.Add(field);root.Children.Add(bar);
         var panel=new StackPanel();
@@ -100,7 +100,7 @@ internal sealed partial class DeskWindow
         void Pick(){if(results.SelectedItem is ListBoxItem item&&item.Tag is SearchEntry e)Activate(e);}
         void Fill()
         {
-            hint.Visibility=query.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
+            hint.Visibility=query.Text.Length==0?Visibility.Visible:Visibility.Collapsed;clear.IsEnabled=query.Text.Length>0;
             if(string.IsNullOrWhiteSpace(query.Text)){Close();return;}
             try
             {
