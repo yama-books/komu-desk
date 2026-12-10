@@ -44,7 +44,8 @@ internal sealed partial class DeskWindow
         var options=new StackPanel();Add(options,Text("同期先（所有カレンダーのみ）",12,false,Muted),calendar,Text("時刻付き予定の長さ（分）",12,false,Muted),duration);
         var note=Text("保存・同期は表示した予定名・日付・時刻のみの送信確認です。個人情報は入力しないでください。同期先変更・Google削除は行いません。",12,false,Muted);
         var reason=Text("",12,false,Muted);
-        var open=Btn("Google連携設定を開く",()=>{GoogleSettings(Window.GetWindow(fields));Refresh(false);});
+        var open=Btn("Google連携設定を開く",()=>{});
+        open.Click+=(_,_)=>{GoogleSettings(Window.GetWindow(fields));Refresh(false);};
         void Toggle(){options.Visibility=enabled.IsChecked==true?Visibility.Visible:Visibility.Collapsed;calendar.IsEnabled=old==null;remember.Visibility=LocalGoogleReady?Visibility.Visible:Visibility.Collapsed;}
         void Refresh(bool initial)
         {
@@ -93,7 +94,7 @@ internal sealed partial class DeskWindow
         {
             var state=localGoogleSync.Copy();var old=state.Links.GetValueOrDefault(item.Id);
             bool enabled=fields.Enabled.IsChecked==true;int minutes=fields.Duration.SelectedItem is int n?n:60;
-            if(fields.Remember.IsChecked==true){state.DefaultEnabled=enabled;state.DefaultCalendar=fields.Calendar.SelectedValue as string??state.DefaultCalendar;state.DefaultMinutes=minutes;}
+            if(LocalGoogleReady&&fields.Remember.IsChecked==true){state.DefaultEnabled=enabled;state.DefaultCalendar=fields.Calendar.SelectedValue as string??state.DefaultCalendar;state.DefaultMinutes=minutes;}
             if(!enabled)
             {
                 if(old!=null)state.Links[item.Id]=old with{Enabled=false,Status="disabled"};
