@@ -50,7 +50,7 @@ public static class GenericRoster
                 {
                     var visibility=wb.SheetVisibility(sheet);
                     // Ignore formatting-only empty cells, not cached formulas/errors or values.
-                    var cells=wb.Rows(sheet,ignoreFormattingOnly:true).Where(r=>!visibleOnly||!visibility.HiddenRows.Contains(r.Key)).SelectMany(r=>r.Value.Where(c=>(!visibleOnly||!visibility.HiddenColumns.Contains(ColumnNumber(c.Key)))&&(c.Value.Value!=""||c.Value.CacheMissing||c.Value.Error)).Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),c.Value.Display??c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing,visibleOnly||c.Value.Display==null?null:c.Value.Value))).ToArray();
+                    var cells=wb.Rows(sheet,ignoreFormattingOnly:true,visible:visibleOnly?visibility:null).SelectMany(r=>r.Value.Where(c=>c.Value.Value!=""||c.Value.CacheMissing||c.Value.Error).Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),visibleOnly&&c.Value.DisplayUnsupported?"（表示形式未対応）":c.Value.Display??c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing||visibleOnly&&c.Value.DisplayUnsupported,visibleOnly||c.Value.Display==null?null:c.Value.Value))).ToArray();
                     ValidateCells(new(sheet,cells));Need(total+cells.Length<=MaxCells,"名列セル数が上限を超えています。");total+=cells.Length;
                     result.Add(new(sheet,cells,visibility.Hidden,visibility.HiddenRows,visibility.HiddenColumns,visibility.Merges));
                 }
@@ -172,7 +172,7 @@ public static class GenericRoster
                 string reason="",status="candidate";
                 if(cells.All(c=>string.IsNullOrWhiteSpace(c.Value)&&!c.Invalid)){status="blank";reason="空欄";}
                 else if(sheet.Hidden||hiddenRows.Contains(pair.Key)||cells.Any(c=>hiddenColumns.Contains(c.Column))){status="review";reason="非表示シート・行・列の内容を確認";}
-                else if(cells.Any(c=>c.Invalid&&region.Roles.Values.Contains(c.Column))){status="review";reason="登録対象セルの表示値を確認（未計算・エラー）";}
+                else if(cells.Any(c=>c.Invalid&&region.Roles.Values.Contains(c.Column))){status="review";reason="登録対象セルの表示値を確認（表示形式・未計算・エラー）";}
                 else if(string.IsNullOrWhiteSpace(name)||!numberOk){status="review";reason="氏名・出席番号が不足または不正";}
                 else
                 {

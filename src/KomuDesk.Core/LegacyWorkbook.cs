@@ -49,7 +49,7 @@ public sealed class LegacyWorkbook : IDisposable
                 foreach(var xf in styles.Root?.Element(M+"cellXfs")?.Elements(M+"xf")??Enumerable.Empty<XElement>())
                 {
                     int id=(int?)xf.Attribute("numFmtId")??0;string format=formats.GetValueOrDefault(id,"");
-                    displayFormats.Add(format!=""?format:id switch{1=>"0",2=>"0.00",3=>"#,##0",4=>"#,##0.00",9=>"0%",10=>"0.00%",14=>"yyyy/m/d",15=>"d-mmm-yy",16=>"d-mmm",17=>"mmm-yy",18=>"h:mm AM/PM",19=>"h:mm:ss AM/PM",20=>"h:mm",21=>"h:mm:ss",22=>"m/d/yy h:mm",_=>""});
+                    displayFormats.Add(format!=""?format:id switch{1=>"0",2=>"0.00",3=>"#,##0",4=>"#,##0.00",9=>"0%",10=>"0.00%",14=>"yyyy/m/d",15=>"d-mmm-yy",16=>"d-mmm",17=>"mmm-yy",18=>"h:mm AM/PM",19=>"h:mm:ss AM/PM",20=>"h:mm",21=>"h:mm:ss",22=>"m/d/yy h:mm",49=>"@",0=>"",_=>"[unsupported]"});
                 }
             }
             if(archive.GetEntry("xl/sharedStrings.xml")!=null) foreach(var s in Read("xl/sharedStrings.xml").Root!.Elements(M+"si")) shared.Add(TextOf(s));
@@ -67,7 +67,7 @@ public sealed class LegacyWorkbook : IDisposable
         return XDocument.Load(xml);
     }
     private static string TextOf(XElement x) => string.Concat(x.Elements().Where(e=>e.Name==M+"t"||e.Name==M+"r").Select(e=>e.Name==M+"t"?e.Value:string.Concat(e.Elements(M+"t").Select(t=>t.Value))));
-    public sealed record Cell(string Value, bool HasFormula, bool CacheMissing, bool Error,string? Display=null);
+    public sealed record Cell(string Value, bool HasFormula, bool CacheMissing, bool Error,string? Display=null,bool DisplayUnsupported=false);
     public sealed record Visibility(bool Hidden,int[] HiddenRows,int[] HiddenColumns,string[] Merges);
     public Visibility SheetVisibility(string sheet)
     {
@@ -82,10 +82,11 @@ public sealed class LegacyWorkbook : IDisposable
         }
         return new(hiddenSheets.Contains(sheet),rows,cols.ToArray(),xml.Descendants(M+"mergeCell").Select(e=>(string?)e.Attribute("ref")??"").ToArray());
     }
-    public Dictionary<int,Dictionary<string,Cell>> Rows(string sheet,bool ignoreFormattingOnly=false)
+    public Dictionary<int,Dictionary<string,Cell>> Rows(string sheet,bool ignoreFormattingOnly=false,Visibility? visible=null)
     {
         if(!sheets.TryGetValue(sheet,out var target)) throw new InvalidDataException("選択したシートが見つかりません。");
         var result=new Dictionary<int,Dictionary<string,Cell>>();
+        var hiddenRows=(visible?.HiddenRows??Array.Empty<int>()).ToHashSet();var hiddenColumns=(visible?.HiddenColumns??Array.Empty<int>()).ToHashSet();
         foreach(var row in Read(target).Descendants(M+"row"))
         {
             // Some Excel templates style entire columns or thousands of otherwise empty rows.
@@ -93,6 +94,7 @@ public sealed class LegacyWorkbook : IDisposable
             bool Meaningful(XElement c)=>c.Element(M+"f")!=null||c.Element(M+"v")!=null||c.Element(M+"is")!=null||(string?)c.Attribute("t")=="e";
             if(ignoreFormattingOnly&&!row.Elements(M+"c").Any(Meaningful))continue;
             if(!int.TryParse((string?)row.Attribute("r"),out int number)||number<1||number>100000) throw new InvalidDataException("行番号が上限外です。");
+            if(hiddenRows.Contains(number))continue;
             var cells=new Dictionary<string,Cell>(StringComparer.Ordinal);
             foreach(var c in row.Elements(M+"c"))
             {
@@ -101,6 +103,7 @@ public sealed class LegacyWorkbook : IDisposable
                 var match=Regex.Match(address,@"^([A-Z]{1,3})([0-9]{1,6})$");
                 if(!match.Success) throw new InvalidDataException("セル位置が不正です。");
                 string col=match.Groups[1].Value;
+                if(visible!=null&&hiddenColumns.Contains(GenericRoster.ColumnNumber(col)))continue;
                 if(int.Parse(match.Groups[2].Value,CultureInfo.InvariantCulture)!=number)throw new InvalidDataException("セル行番号が一致しません。");
                 string type=(string?)c.Attribute("t")??"";
                 var v=c.Element(M+"v"); bool formula=c.Element(M+"f")!=null;
@@ -112,9 +115,13 @@ public sealed class LegacyWorkbook : IDisposable
                 }
                 if(type=="inlineStr"&&c.Element(M+"is") is XElement inline)text=TextOf(inline);
                 string? display=type=="b"?text=="1"?"TRUE":text=="0"?"FALSE":null:null;
-                if((type==""||type=="n")&&int.TryParse((string?)c.Attribute("s"),out int style)&&style>=0&&style<displayFormats.Count)
-                    display=FormatVisible(text,displayFormats[style]);
-                cells.Add(col,new Cell(text,formula,formula&&(v==null||v.Value==""&&type!="str"),type=="e",display));
+                bool unsupported=false;
+                if(text!=""&&(type==""||type=="n")&&int.TryParse((string?)c.Attribute("s"),out int style))
+                {
+                    if(style<0||style>=displayFormats.Count)unsupported=true;
+                    else {var format=displayFormats[style];if(format!=""&&format!="@"&&format!="General"){display=FormatVisible(text,format);unsupported=display==null;}}
+                }
+                cells.Add(col,new Cell(text,formula,formula&&(v==null||v.Value==""&&type!="str"),type=="e",display,unsupported));
             }
             if(cells.Count>0)result.Add(number,cells);
         }
