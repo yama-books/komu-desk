@@ -13,3 +13,6 @@ Future design: durable consent-bound payload/version fingerprint (only allowed D
 
 ## Integration
 A/B/C are separate commits/files on one candidate branch to avoid competing version/CI edits. Release and real-device verification remain separate. 
+
+## Second increment
+A: global search clear follows input. C: pending/conflict counts from live linked local items, direct pending-only review from settings, status badge distinguishes read cache from unsent items. No network on opening/reviewing. B: generic Excel event imports visible title values and visible rows, blocks hidden/helper sheet and mapped hidden columns, normalizes valid typed time, clears failed paste preview. Synthetic hidden sheet/column/row and zero-padding checks. Full format fidelity and physical validation remain open. No changes to retry authorization boundary.

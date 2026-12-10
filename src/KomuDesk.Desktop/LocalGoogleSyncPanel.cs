@@ -159,8 +159,30 @@ internal sealed partial class DeskWindow
                 var next=initial with{Snapshot=cache with{Events=events}};googleVault!.Save(next);googleState=next;RefreshAutomaticAcademicGoogle();
             }
         }
-        catch{googleStatus="ローカル保存済み・同期結果未確認。予定を再度開いて保存してください。";}
+        catch{googleStatus="ローカル保存済み・同期結果未確認。同期待ちを確認・再送できます。";}
         finally{try{Render();refreshManagement?.Invoke();}catch{}}
+    }
+    private IEnumerable<KeyValuePair<string,LocalGoogleLink>> ExistingWriteLinks()
+    {
+        if(localGoogleSync==null||!ValidationProfile.PreviewSync)return Array.Empty<KeyValuePair<string,LocalGoogleLink>>();
+        var keys=data.Events.Select(e=>e.Id).Concat(data.Tasks.Select(t=>"task:"+t.Id)).ToHashSet(StringComparer.Ordinal);
+        return localGoogleSync.Links.Where(p=>p.Value.Enabled&&keys.Contains(p.Key));
+    }
+    private (int Pending,int Conflicts) LocalWriteCounts()
+    {
+        var links=ExistingWriteLinks().ToArray();
+        return (links.Count(p=>p.Value.Status=="pending"),links.Count(p=>p.Value.Status=="conflict"));
+    }
+    private int PendingOwnedSyncCount()
+    {
+        if(!LocalGoogleReady)return 0;
+        var owners=OwnedSyncChoices().Select(c=>c.Id).ToHashSet(StringComparer.Ordinal);
+        return ExistingWriteLinks().Count(p=>p.Value.Status=="pending"&&owners.Contains(p.Value.CalendarId));
+    }
+    private string LocalWriteSummary()
+    {
+        var (pending,conflicts)=LocalWriteCounts();
+        return $"送信：同期待ち {pending}件 / 競合 {conflicts}件"+(!LocalGoogleReady&&pending>0?" · 書き込み権限を確認":pending>PendingOwnedSyncCount()?" · 利用できない同期先あり":"");
     }
     private string LocalRowSyncState(string id)
     {

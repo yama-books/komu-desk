@@ -41,11 +41,13 @@ internal sealed partial class DeskWindow
     private void UpdateGoogleBadge()
     {
         if(googleBadge==null)return;
-        var warning=googleStatus.Contains("失敗")||googleStatus.Contains("再認証")||googleStatus.Contains("読み込めません");
-        googleBadge.Visibility=!demo&&!HasUpdateNotice&&(googleState!=null||warning)?Visibility.Visible:Visibility.Collapsed;
-        googleBadge.Content=GlyphText(warning?"connection":"check",warning?"要確認":googleState?.Snapshot==null?"未同期":"連携済み",12);
-        googleBadge.Background=warning?LateTone.Fill:Soft;googleBadge.BorderBrush=warning?LateTone.Accent:Line;
-        googleBadge.ToolTip=googleStatus+(googleState?.Snapshot is { } s?" · 最終同期 "+s.LastSuccessUtc.ToLocalTime().ToString("M/d HH:mm"):"");
+        var (pending,conflicts)=LocalWriteCounts();
+        var warning=conflicts>0||googleStatus.Contains("失敗")||googleStatus.Contains("再認証")||googleStatus.Contains("読み込めません")||googleStatus.Contains("未確認");
+        var attention=warning||pending>0;
+        googleBadge.Visibility=!demo&&!HasUpdateNotice&&(googleState!=null||attention)?Visibility.Visible:Visibility.Collapsed;
+        googleBadge.Content=GlyphText(attention?"connection":"check",warning?"要確認":pending>0?"同期待ち "+pending+"件":googleState?.Snapshot==null?"未取得":"連携済み",12);
+        googleBadge.Background=attention?LateTone.Fill:Soft;googleBadge.BorderBrush=attention?LateTone.Accent:Line;
+        googleBadge.ToolTip=googleStatus+(ValidationProfile.PreviewSync?" · "+LocalWriteSummary():"")+(googleState?.Snapshot is { } s?" · 最終同期 "+s.LastSuccessUtc.ToLocalTime().ToString("M/d HH:mm"):"");
     }
     private static ScrollViewer WidgetScroll(UIElement child)
     {

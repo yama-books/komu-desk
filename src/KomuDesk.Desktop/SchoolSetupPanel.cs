@@ -110,7 +110,7 @@ internal sealed partial class DeskWindow
         var top=new StackPanel();Add(top,Text("Excelから予定を貼り付け",20,true),Text("日付・予定名・任意の時刻の順。見出しは除いてコピーしてください。",12,false,Muted));var input=new TextBox{Text=System.Windows.Clipboard.GetText(),AcceptsReturn=true,AcceptsTab=true,Height=100,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};top.Children.Add(input);
         var grid=Table();grid.IsReadOnly=true;foreach(var (label,key) in new[]{("行","Row"),("日付","Date"),("予定名","Title"),("時刻","Time"),("判定","Status")})grid.Columns.Add(Col(label,key));
         IReadOnlyList<EventImportRow>? rows=null;var status=Text("",12,false,Muted);Button? apply=null;
-        void Preview(){try{rows=EventImport.Paste(data,input.Text);grid.ItemsSource=rows;status.Text="追加 "+rows.Count(r=>r.Status=="追加")+" / 既存 "+rows.Count(r=>r.Status=="既存")+" / 要確認 "+rows.Count(r=>r.Status.StartsWith("要確認"));apply!.IsEnabled=rows.Any(r=>r.Status=="追加");}catch(Exception ex){Error(ex);}}
+        void Preview(){try{rows=EventImport.Paste(data,input.Text);grid.ItemsSource=rows;status.Text="追加 "+rows.Count(r=>r.Status=="追加")+" / 既存 "+rows.Count(r=>r.Status=="既存")+" / 要確認 "+rows.Count(r=>r.Status.StartsWith("要確認"));apply!.IsEnabled=rows.Any(r=>r.Status=="追加");}catch(Exception ex){rows=null;grid.ItemsSource=null;apply!.IsEnabled=false;status.Text="再プレビューしてください。";Error(ex);}}
         input.TextChanged+=(_,_)=>{rows=null;grid.ItemsSource=null;apply!.IsEnabled=false;status.Text="再プレビューしてください。";};Add(top,Tool("spreadsheet","プレビュー",Preview),status);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var bar=new WrapPanel();apply=Primary("save","追加のみ取り込む",()=>{if(rows==null)return;var draft=data.Clone();int n=EventImport.Add(draft,rows);int automatic=ApplyAutomatic(draft);if(MessageBox.Show(w,$"{n}件を追加・自動ルール {automatic}日。よろしいですか？","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;if(Commit(draft)){w.Close();ScheduleReview();}});apply.IsEnabled=false;Add(bar,apply,Tool("close","取消",w.Close));DockPanel.SetDock(bar,Dock.Bottom);root.Children.Add(bar);root.Children.Add(grid);w.Content=root;w.ShowDialog();
     }
@@ -118,7 +118,7 @@ internal sealed partial class DeskWindow
     {
         try
         {
-            string[] names;using(var book=new LegacyWorkbook(path))names=book.SheetNames.ToArray();
+            string[] names;using(var book=new LegacyWorkbook(path))names=book.SheetNames.Where(n=>!book.IsHidden(n)&&!n.Equals("SelectOption",StringComparison.OrdinalIgnoreCase)).ToArray();
             if(names.Length==0)throw new InvalidDataException("シートがありません。");
             var w=Dialog("Excel予定表を追加取り込み",850,650);var root=new DockPanel{Margin=new Thickness(12)};
             var top=new StackPanel();var sheet=new ComboBox{ItemsSource=names,SelectedItem=names.Contains(LegacyImport.EventsSheet)?LegacyImport.EventsSheet:names[0]};
@@ -130,7 +130,7 @@ internal sealed partial class DeskWindow
             void Invalidate(){rows=null;grid.ItemsSource=null;if(apply!=null)apply.IsEnabled=false;status.Text="再プレビューしてください。";}
             void Preview(){try{rows=EventImport.Prepare(data,path,(string)sheet.SelectedItem,date.Text.Trim().ToUpperInvariant(),title.Text.Trim().ToUpperInvariant(),time.Text.Trim().ToUpperInvariant(),int.Parse(start.Text));grid.ItemsSource=rows;status.Text=$"追加 {rows.Count(r=>r.Status=="追加")} / 既存 {rows.Count(r=>r.Status=="既存")} / 要確認 {rows.Count(r=>r.Status.StartsWith("要確認"))}。既存予定を更新・削除しません。";apply!.IsEnabled=rows.Any(r=>r.Status=="追加");}catch(Exception ex){Invalidate();Error(ex);}}
             sheet.SelectionChanged+=(_,_)=>Invalidate();foreach(var input in new[]{date,title,time,start})input.TextChanged+=(_,_)=>Invalidate();
-            Add(top,Text("予定表取り込み",22,true),Text("読み取るシート・列・開始行を選択。名列は選択しないでください。",12,false,Muted),sheet,columns,Tool("spreadsheet","プレビュー",Preview),status);
+            Add(top,Text("予定表取り込み",22,true),Text("表示されているシート・列を選択。名称は保存済み表示値、日付・時刻は構造値を使用。非表示行は除外します。名列は選択しないでください。",12,false,Muted),sheet,columns,Tool("spreadsheet","プレビュー",Preview),status);
             DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
             var footer=new WrapPanel();
             apply=Primary("save","追加のみ取り込む",()=>{if(rows==null)return;var draft=data.Clone();int n=EventImport.Add(draft,rows);int automatic=ApplyAutomatic(draft);if(MessageBox.Show(w,$"{n}件を追加します。登録済み自動ルールの適用 {automatic}日。既存予定や確定授業は変更しません。","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;if(Commit(draft)){w.Close();ScheduleReview();}});apply.IsEnabled=false;Add(footer,apply,Tool("close","取消",w.Close));DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);root.Children.Add(grid);w.Content=root;w.ShowDialog();

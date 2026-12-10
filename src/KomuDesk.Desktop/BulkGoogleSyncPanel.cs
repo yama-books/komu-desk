@@ -38,6 +38,7 @@ internal sealed partial class DeskWindow
                 var link=old??new LocalGoogleLink(calendar,Guid.NewGuid().ToString("N"),state.DefaultMinutes,true,"pending",null);
                 if(taskDate!=null&&link.TaskDisplayDate==null)link=link with{TaskDisplayDate=taskDate};
                 var draft=DraftForSyncKey(key,link)??throw new InvalidOperationException();
+                if(!ValidationProfile.AllowsTitle(draft.Title))throw new InvalidOperationException();
                 OwnedCalendarEditClient.ValidateDraft(draft);
                 rows.Add(new(key,kind,draft.Title+(draft.Description==null?"":" [共有メモ: "+draft.Description+"]"),draft.Start,old==null?"新規":old.Status=="conflict"?"競合確認":old.Status=="synced"?"照合・更新":"再同期",draft,link));
             }
@@ -47,19 +48,21 @@ internal sealed partial class DeskWindow
         if(tasks)foreach(var t in data.Tasks)AddRow("task:"+t.Id,t.Done?"完了タスク":"タスク",t.Title,t.Due,undated);
         return rows.OrderBy(r=>r.Date,StringComparer.Ordinal).ThenBy(r=>r.Type,StringComparer.Ordinal).ToList();
     }
-    private void BulkGoogleSync(Window owner)
+    private void BulkGoogleSync(Window owner,bool retryOnly=false)
     {
         if(!ValidationProfile.PreviewSync||!LocalGoogleReady||localGoogleBusy||privateRosterOpen||updateBusy)return;
-        var w=Dialog("既存の予定・タスクを一括同期",870,690);w.Owner=owner;
+        var w=Dialog(retryOnly?"同期待ちの確認・再送":"既存の予定・タスクを一括同期",870,690);w.Owner=owner;
         var root=new DockPanel{Margin=new Thickness(14)};
         var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
-        var choose=new ComboBox{ItemsSource=OwnedSyncChoices(),DisplayMemberPath="Name",SelectedValuePath="Id",SelectedValue=localGoogleSync!.DefaultCalendar,MinHeight=34};
+        var calendars=OwnedSyncChoices();
+        var preferred=retryOnly?calendars.FirstOrDefault(c=>localGoogleSync!.Links.Values.Any(l=>l.Enabled&&l.Status=="pending"&&l.CalendarId==c.Id))?.Id:localGoogleSync!.DefaultCalendar;
+        var choose=new ComboBox{ItemsSource=calendars,DisplayMemberPath="Name",SelectedValuePath="Id",SelectedValue=preferred,MinHeight=34};
         if(choose.SelectedIndex<0&&choose.Items.Count==1)choose.SelectedIndex=0;
         var events=new CheckBox{Content="既存のローカル予定",IsChecked=true};var tasks=new CheckBox{Content="既存のタスク（完了済み含む）",IsChecked=true};
-        var pendingOnly=new CheckBox{Content="同期待ちだけ（再送の確認）",IsChecked=false};
-        var date=new DatePicker{SelectedDate=DateTime.Today};var remember=new CheckBox{Content="このカレンダーを今後の予定同期先にする",IsChecked=true};
+        var pendingOnly=new CheckBox{Content="同期待ちだけ（再送の確認）",IsChecked=retryOnly,IsEnabled=!retryOnly};
+        var date=new DatePicker{SelectedDate=DateTime.Today};var remember=new CheckBox{Content="このカレンダーを今後の予定同期先にする",IsChecked=!retryOnly,IsEnabled=!retryOnly};
         var note=Text("Googleカレンダー上にタスクを終日予定として登録します。期限なしは指定日に表示し、元の期限は変更しません。以前と異なる同期先には複製しません。",12,false,Muted);note.TextWrapping=TextWrapping.Wrap;
-        Add(top,Text("一括同期",21,true),Text("送信先と内容を確認してください。名列・出欠・授業実績は含みません。",12,false,Muted),choose,events,tasks,pendingOnly,Text("期限なしタスクの表示日（初回登録時）",12,false,Muted),date,remember,note);
+        Add(top,Text(retryOnly?"同期待ちの確認・再送":"一括同期",21,true),Text("送信先と内容を確認してください。名列・出欠・授業実績は含みません。",12,false,Muted),choose,events,tasks,pendingOnly,Text("期限なしタスクの表示日（初回登録時）",12,false,Muted),date,remember,note);
         var footer=new StackPanel();DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         var status=Text("",12,false,Muted);status.TextWrapping=TextWrapping.Wrap;
         var actions=new WrapPanel();Add(footer,status,actions);
@@ -75,7 +78,7 @@ internal sealed partial class DeskWindow
             grid.ItemsSource=rows;send.IsEnabled=!sending&&rows.Any(r=>r.Eligible);
             status.Text=choose.SelectedValue is not string?"所有する同期先を選択してください。":rows.Count==0?"対象項目はありません。":$"対象 {rows.Count(r=>r.Eligible)}件 / 確認・対象外 {rows.Count(r=>!r.Eligible)}件";
         }
-        choose.SelectionChanged+=(_,_)=>Refresh();date.SelectedDateChanged+=(_,_)=>Refresh();events.Click+=(_,_)=>Refresh();tasks.Click+=(_,_)=>Refresh();pendingOnly.Click+=(_,_)=>{if(pendingOnly.IsChecked==true)remember.IsChecked=false;Refresh();};
+        choose.SelectionChanged+=(_,_)=>Refresh();date.SelectedDateChanged+=(_,_)=>Refresh();events.Click+=(_,_)=>Refresh();tasks.Click+=(_,_)=>Refresh();pendingOnly.Click+=(_,_)=>{remember.IsEnabled=pendingOnly.IsChecked!=true;if(pendingOnly.IsChecked==true)remember.IsChecked=false;Refresh();};
         send.Click+=async (_,_)=>{
             if(sending||localGoogleBusy||choose.SelectedValue is not string cal)return;
             var selected=rows.Where(r=>r.Eligible).ToArray();
