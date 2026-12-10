@@ -29,6 +29,10 @@ internal static class EventTimingCases
         Check(record.GetProperty("schedule_changes").GetArrayLength()==1&&doc.RootElement.GetProperty("schema_version").GetInt32()==1,"v1 additive compatibility");
         var copy=JsonSerializer.Deserialize<LocalEvent>(JsonSerializer.Serialize(e))!;
         Check(copy.CreatedAtUtc==e.CreatedAtUtc&&copy.ActualStartAtUtc==e.ActualStartAtUtc&&copy.ActualCompletedAtUtc==e.ActualCompletedAtUtc&&copy.ScheduleChanges.Count==1,"timing local JSON roundtrip");
+        var prior=JsonSerializer.Deserialize<LocalEvent>(JsonSerializer.Serialize(e))!;
+        e.Time="12:00";
+        Check(EventTiming.RecordScheduleChange(prior,e,now.AddHours(4),zone)&&e.PlannedStartWhenStartedUtc==now.AddHours(2)&&e.ScheduleChanges.Count==2,"later schedule edit preserves planned start at actual start");
+        Check(JsonSerializer.Deserialize<LocalEvent>("{\"Title\":\"legacy\"}")!.ScheduleChanges.Count==0,"old local record defaults to empty observed history");
         return passed;
     }
 }
