@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AssemblyVersion>0.1.34.0</AssemblyVersion></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/KomuDesk.Core/KomuDesk.Core.csproj" />
+    <Compile Include="../../src/KomuDesk.Desktop/UpdateClient.cs" Link="UpdateClient.cs" />
+    <Compile Include="../../src/KomuDesk.Desktop/UpdateInstall.cs" Link="UpdateInstall.cs" />
+    <ProjectReference Include="../../src/KomuDesk.Calendar/KomuDesk.Calendar.csproj" />
+    <Compile Include="../../src/KomuDesk.Desktop/ValidationProfile.cs" Link="ValidationProfile.cs" />
+  </ItemGroup>
+</Project>
