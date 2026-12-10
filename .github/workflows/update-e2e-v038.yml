@@ -1,0 +1,52 @@
+name: Verify v0.1.37 updater to v0.1.38 public preview
+on:
+  push:
+    branches: [test/app034-update-e2e-v038]
+    paths: ['.github/workflows/update-e2e-v038.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publication-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Require exact approved publication and verified anonymous downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 108); do
+            gh api repos/$GH_REPO/actions/runs/48636253282 >/tmp/release-run.json
+            jq -e '.head_sha=="1fbf3cfeea03ee9526cb995ec140cdaae772da56"' /tmp/release-run.json
+            if jq -e '.status=="completed"' /tmp/release-run.json >/dev/null; then break; fi
+            sleep 15
+          done
+          jq -e '.status=="completed" and .conclusion=="success"' /tmp/release-run.json
+          gh api repos/$GH_REPO/actions/runs/48636253282/jobs --jq '.jobs | length == 2 and all(.[]; .conclusion=="success")' | grep -Fx true
+          test "$(gh api repos/$GH_REPO/git/ref/tags/v0.1.38-preview --jq .object.sha)" = "d9454e3a940ac2aa1dbea96ff75ab1d465818336"
+  public-update:
+    needs: publication-gate
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48635902017
+          name: komu-desk-v0.1.38-update-candidate
+          path: ci-package
+      - name: Pin expected digest from exact CI artifact
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $digest = (Get-FileHash -Algorithm SHA256 ci-package/komu-desk-windows-x64-preview.zip).Hash.ToLowerInvariant()
+          $expected = ((Get-Content ci-package/SHA256SUMS.txt -Raw).Trim() -split '\s+')[0]
+          if ($digest -ne $expected) { throw 'Candidate checksum mismatch' }
+          "EXPECTED_M20_DIGEST=sha256:$digest" >> $env:GITHUB_ENV
+      - run: dotnet run --project tests/KomuDesk.Update.Integration/KomuDesk.Update.Integration.csproj -c Release -- --isolated-ci
