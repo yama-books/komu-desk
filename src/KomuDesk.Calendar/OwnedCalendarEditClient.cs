@@ -8,7 +8,11 @@ using System.Text.RegularExpressions;
 namespace KomuDesk.Calendar;
 
 public sealed record EditableGoogleEvent(GoogleEvent Event,string Etag);
-public sealed record GoogleEditDraft(string Title,string Start,string End,bool AllDay);
+public sealed record GoogleEditDraft(string Title,string Start,string End,bool AllDay)
+{
+    // Null leaves the existing Google description untouched.
+    public string? Description {get;init;}
+}
 public sealed record GoogleEditResult(string State,EditableGoogleEvent? Observed);
 
 // Transport-injected; live desktop writes remain behind the explicit validation-build gate.
@@ -63,7 +67,7 @@ public sealed class OwnedCalendarEditClient : IDisposable
         string cal=Id(calendar),id=Id(eventId);
         using var role=await Get("users/me/calendarList/"+cal+"?fields=id,accessRole",access,ct);
         Need(Value(role.RootElement,"id")==calendar&&Value(role.RootElement,"accessRole")=="owner","所有カレンダーだけ編集できます。");
-        using var request=Request(HttpMethod.Get,"calendars/"+cal+"/events/"+id+"?fields=id,etag,summary,start,end,status,eventType,locked,recurrence,recurringEventId,attendees,attendeesOmitted,organizer(self)",access);
+        using var request=Request(HttpMethod.Get,"calendars/"+cal+"/events/"+id+"?fields=id,etag,summary,description,start,end,status,eventType,locked,recurrence,recurringEventId,attendees,attendeesOmitted,organizer(self)",access);
         using var response=await http.SendAsync(request,ct);
         if(response.StatusCode==HttpStatusCode.NotFound)return null;
         Need(response.IsSuccessStatusCode,"予定を取得できません。");
@@ -82,6 +86,7 @@ public sealed class OwnedCalendarEditClient : IDisposable
     public static void ValidateDraft(GoogleEditDraft draft)
     {
         Need(!string.IsNullOrWhiteSpace(draft.Title)&&draft.Title.Length<=1024&&!draft.Title.Any(char.IsControl),"予定名を確認してください。");
+        Need(draft.Description==null||draft.Description.Length<=4000&&draft.Description.All(c=>!char.IsControl(c)||c is '\r' or '\n' or '\t'),"共有メモを確認してください。");
         if(draft.AllDay)
         {
             Need(DateOnly.TryParseExact(draft.Start,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var a)&&DateOnly.TryParseExact(draft.End,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var b)&&a<b,"終日予定は終了日の翌日を指定してください。");
@@ -96,7 +101,7 @@ public sealed class OwnedCalendarEditClient : IDisposable
         time=default;return s.Length<=64&&Regex.IsMatch(s,@"(?:Z|[+-][0-9]{2}:[0-9]{2})$")&&DateTimeOffset.TryParse(s,CultureInfo.InvariantCulture,DateTimeStyles.None,out time);
     }
     private static bool SameTime(string a,string b,bool allDay)=>allDay?a==b:Offset(a,out var x)&&Offset(b,out var y)&&x==y;
-    private static bool Same(GoogleEvent current,GoogleEditDraft draft)=>current.Title==draft.Title&&current.AllDay==draft.AllDay&&SameTime(current.Start,draft.Start,draft.AllDay)&&SameTime(current.End,draft.End,draft.AllDay);
+    private static bool Same(GoogleEvent current,GoogleEditDraft draft)=>current.Title==draft.Title&&(draft.Description==null||current.Description==draft.Description)&&current.AllDay==draft.AllDay&&SameTime(current.Start,draft.Start,draft.AllDay)&&SameTime(current.End,draft.End,draft.AllDay);
     private static Dictionary<string,object?> Time(string value,bool allDay,bool clearOther)
     {
         var result=new Dictionary<string,object?>{{allDay?"date":"dateTime",value}};
@@ -107,6 +112,7 @@ public sealed class OwnedCalendarEditClient : IDisposable
     {
         var result=new Dictionary<string,object>();
         if(old.Title!=draft.Title)result["summary"]=draft.Title;
+        if(draft.Description!=null&&old.Description!=draft.Description)result["description"]=draft.Description;
         bool changed=old.AllDay!=draft.AllDay;
         if(changed||!SameTime(old.Start,draft.Start,draft.AllDay)||!SameTime(old.End,draft.End,draft.AllDay))
         {
@@ -164,9 +170,11 @@ public sealed class OwnedCalendarEditClient : IDisposable
         try
         {
             using var req=Request(HttpMethod.Post,"calendars/"+Id(calendar)+"/events?sendUpdates=none",access);
-            req.Content=new StringContent(JsonSerializer.Serialize(new Dictionary<string,object>{
+            var payload=new Dictionary<string,object>{
                 ["id"]=eventId,["summary"]=draft.Title,["start"]=Time(draft.Start,draft.AllDay,false),["end"]=Time(draft.End,draft.AllDay,false)
-            }),Encoding.UTF8,"application/json");
+            };
+            if(draft.Description!=null)payload["description"]=draft.Description;
+            req.Content=new StringContent(JsonSerializer.Serialize(payload),Encoding.UTF8,"application/json");
             using var response=await http.SendAsync(req,ct);
             if(response.StatusCode==HttpStatusCode.Conflict)
             {
