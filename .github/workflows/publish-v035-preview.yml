@@ -1,0 +1,157 @@
+name: Publish approved M20 v0.1.35 evaluation update
+on:
+  push:
+    branches: [release/app034-v035-preview]
+    paths: ['.github/workflows/publish-v035-preview.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: app034-v035-preview-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    steps:
+      - name: Require exact source and all five CI jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          target=28125e245d058ae8167118a80a08dcccd6fdbd9e
+          for i in $(seq 1 60); do
+            gh api repos/$GH_REPO/actions/runs/48480119447 >/tmp/ci.json
+            jq -e --arg target "$target" '.head_sha==$target and .event=="push"' /tmp/ci.json
+            if jq -e '.status=="completed"' /tmp/ci.json >/dev/null; then break; fi
+            sleep 15
+          done
+          jq -e '.status=="completed" and .conclusion=="success"' /tmp/ci.json
+          gh api repos/$GH_REPO/actions/runs/48480119447/jobs --jq '.jobs | length == 5 and all(.[]; .conclusion == "success")' | grep -Fx true
+          gh api repos/$GH_REPO/actions/runs/48480119447/jobs --jq '[.jobs[] | select(.name=="windows-build") | .steps[] | select(.name=="Verify actual updater candidate includes opt-in local sync UI" and .conclusion=="success")] | length' | grep -Fx 1
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48480119447
+          name: komu-desk-v0.1.35-update-candidate
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48480119447
+          name: komu-desk-v0.1.35-installer
+          path: dist
+      - name: Verify exact assets before merge or upload
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          sha256sum -c SETUP-SHA256.txt
+          sha256sum -c WEB-SETUP-SHA256.txt
+          test "$(stat -c %s KOMU-DESK-Web-Setup.exe)" -le 5000000
+          assets=(komu-desk-windows-x64-preview.zip SHA256SUMS.txt KOMU-DESK-Setup.exe SETUP-SHA256.txt KOMU-DESK-Web-Setup.exe WEB-SETUP-SHA256.txt)
+          for name in "${assets[@]}"; do
+            test -s "$name"
+            printf '%s %s %s\n' "$name" "$(stat -c %s "$name")" "$(sha256sum "$name" | cut -d ' ' -f1)"
+          done >/tmp/assets
+          cat /tmp/assets
+      - name: Merge approved PR only at unchanged source and base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          target=28125e245d058ae8167118a80a08dcccd6fdbd9e
+          base=52b175d9ceae47a464ae3656b820079de274b162
+          gh api repos/$GH_REPO/pulls/53 >/tmp/pr.json
+          jq -e --arg target "$target" '.head.sha==$target and .base.ref=="main" and .draft==false' /tmp/pr.json
+          if ! jq -e '.merged==true' /tmp/pr.json >/dev/null; then
+            test "$(gh api repos/$GH_REPO/branches/main --jq .commit.sha)" = "$base"
+            gh api --method PUT repos/$GH_REPO/pulls/53/merge -f sha="$target" -f merge_method=merge -f commit_title="APP-034: release bulk Google calendar sync evaluation update v0.1.35" | jq -e '.merged==true'
+          fi
+          main="$(gh api repos/$GH_REPO/branches/main --jq .commit.sha)"
+          test "$(gh api repos/$GH_REPO/git/commits/$main --jq .tree.sha)" = "$(gh api repos/$GH_REPO/git/commits/$target --jq .tree.sha)"
+          gh api repos/$GH_REPO/pulls/53 --jq .merged | grep -Fx true
+          echo "$main" >/tmp/main
+      - name: Stage exact six files then publish verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          target=28125e245d058ae8167118a80a08dcccd6fdbd9e
+          tag=v0.1.35-preview
+          if gh api --paginate repos/$GH_REPO/releases --jq '.[].tag_name' | grep -Fx "$tag"; then echo 'Existing release: refusing replacement'; exit 1; fi
+          if gh api repos/$GH_REPO/git/ref/tags/$tag >/dev/null 2>&1; then echo 'Existing tag: refusing replacement'; exit 1; fi
+          cat >/tmp/notes.md <<'EOF'
+          # Googleカレンダー同期（試用）
+          - 既存の予定編集で所有カレンダーを直接選択可能。無効な同期チェックには理由と設定への導線を表示。
+          - Google連携画面に既存のローカル予定・タスク（完了済み含む）の一括同期を追加。送信先と全対象を明示確認。
+          - タスクは終日予定として登録（Google Tasks APIは未使用）。期限なしは初回指定表示日を保持し、元の期限を変えない。
+          - 既存IDを再利用し、別同期先への複製や競合上書きを防止。停止・再実行可能。削除・再起動後の自動再送・タスクの個別自動更新は対象外。
+          - 機密情報未投入の試用環境向け。実機Google通信監査・署名未完了。名列・出欠等の実データを扱う環境では有効化しない。
+          Source: 28125e245d058ae8167118a80a08dcccd6fdbd9e
+          CI: https://github.com/yama-books/komu-desk/actions/runs/48480119447
+          EOF
+          printf '\nmain: %s\n' "$(cat /tmp/main)" >>/tmp/notes.md
+          cd dist
+          assets=(komu-desk-windows-x64-preview.zip SHA256SUMS.txt KOMU-DESK-Setup.exe SETUP-SHA256.txt KOMU-DESK-Web-Setup.exe WEB-SETUP-SHA256.txt)
+          gh release create "$tag" "${assets[@]}" --target "$target" --draft --prerelease --title "KOMU DESK v0.1.35-preview" --notes-file /tmp/notes.md
+          id="$(gh api --paginate repos/$GH_REPO/releases --jq '.[] | select(.tag_name=="v0.1.35-preview" and .draft) | .id')"
+          test -n "$id"
+          gh api repos/$GH_REPO/releases/$id >/tmp/draft.json
+          jq -e --arg target "$target" '.draft and .prerelease and .target_commitish==$target and (.assets|length)==6' /tmp/draft.json
+          while read -r name size hash; do
+            jq -e --arg n "$name" --argjson s "$size" --arg d "sha256:$hash" 'any(.assets[]; .name==$n and .size==$s and .digest==$d and .state=="uploaded")' /tmp/draft.json
+          done </tmp/assets
+          gh release edit "$tag" --draft=false --prerelease=true
+          gh api repos/$GH_REPO/releases/$id >/tmp/public.json
+          jq -e '.draft==false and .prerelease and (.assets|length)==6' /tmp/public.json
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$tag --jq .object.sha)" = "$target"
+          while read -r name size hash; do
+            jq -e --arg n "$name" --argjson s "$size" --arg d "sha256:$hash" 'any(.assets[]; .name==$n and .size==$s and .digest==$d)' /tmp/public.json
+          done </tmp/assets
+          jq '{id,tag_name,published_at,target_commitish,assets:[.assets[]|{name,size,digest}]}' /tmp/public.json
+  public-download:
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 28125e245d058ae8167118a80a08dcccd6fdbd9e
+      - name: Download and verify six public assets without authentication
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='https://github.com/yama-books/komu-desk/releases/download/v0.1.35-preview'
+          $release=Invoke-RestMethod 'https://api.github.com/repos/yama-books/komu-desk/releases/tags/v0.1.35-preview'
+          if($release.draft -or !$release.prerelease -or $release.assets.Count -ne 6){throw 'Release state mismatch'}
+          New-Item -ItemType Directory dist | Out-Null
+          foreach($a in $release.assets){
+            $name=$a.name
+            if($name -notin @('KOMU-DESK-Setup.exe','KOMU-DESK-Web-Setup.exe','komu-desk-windows-x64-preview.zip','SETUP-SHA256.txt','WEB-SETUP-SHA256.txt','SHA256SUMS.txt')){throw 'Unexpected file'}
+            $out=Join-Path dist $name
+            & curl.exe --fail --location --retry 3 --max-time 180 "$base/$name" --output $out
+            if($LASTEXITCODE -ne 0 -or ('sha256:'+(Get-FileHash $out -Algorithm SHA256).Hash.ToLowerInvariant()) -ne $a.digest -or (Get-Item $out).Length -ne $a.size){throw "Public asset mismatch: $name"}
+            Write-Host "Public SHA256 PASS: $name"
+          }
+      - name: Verify published updater ZIP and actual candidate UI and installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Expand-Archive -LiteralPath dist/komu-desk-windows-x64-preview.zip -DestinationPath public-app
+          $exe=(Resolve-Path public-app/KOMU-DESK.exe).Path
+          $p=Start-Process -FilePath $exe -ArgumentList @('--verify-update-package','dist/komu-desk-windows-x64-preview.zip','dist/SHA256SUMS.txt','v0.1.35-preview','public-extracted') -PassThru
+          if(!$p.WaitForExit(120000)){$p.Kill();throw 'Package verification timeout'}
+          if($p.ExitCode -ne 0 -or !(Test-Path public-extracted/KOMU-DESK.exe)){throw 'Published update package rejected'}
+          $p=Start-Process -FilePath $exe -ArgumentList @('--smoke','public-sync.png','--local-sync-test') -PassThru
+          if(!$p.WaitForExit(30000)){$p.Kill();throw 'Published sync UI timeout'}
+          if($p.ExitCode -ne 0 -or !(Test-Path public-sync.png)){throw 'Published sync UI failed'}
+          ./installer/verify-installer.ps1 -Setup dist/KOMU-DESK-Setup.exe
+          Write-Host 'Public package, sync UI and offline installer PASS.'
