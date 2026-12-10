@@ -132,7 +132,7 @@ internal sealed partial class DeskWindow
         root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){ToggleWidgetSearch(true);e.Handled=true;}};
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
         var footer=new DockPanel{Margin=new Thickness(0,8,0,0)};
-        var links=Horizontal();DockPanel.SetDock(links,Dock.Right);Add(links,WidgetButton(GlyphText("lesson-count","集計",14),"授業数集計",()=>OpenManagement("counts")),WidgetButton(GlyphText("printer","帳票",14),"授業日一覧・帳票",()=>OpenManagement("reports")));footer.Children.Add(links);
+        var links=Horizontal();DockPanel.SetDock(links,Dock.Right);Add(links,MenuButton("menu","管理",("授業数集計",()=>OpenManagement("counts")),("授業日一覧・帳票",()=>OpenManagement("reports")),("Google連携",GoogleSettings)));footer.Children.Add(links);
         updateBadge=WidgetButton(GlyphText("update","更新あり",14),"アプリのアップデート",Updates);updateBadge.Visibility=Visibility.Collapsed;footer.Children.Add(updateBadge);
         DockPanel.SetDock(updateBadge,Dock.Left);
         googleBadge=WidgetButton("", "Googleカレンダーの連携状態",GoogleSettings);googleBadge.MinHeight=24;googleBadge.Padding=new Thickness(5,2,5,2);googleBadge.Visibility=Visibility.Collapsed;DockPanel.SetDock(googleBadge,Dock.Left);footer.Children.Add(googleBadge);
@@ -177,7 +177,7 @@ internal sealed partial class DeskWindow
         picker.SelectedDateChanged+=(_,_)=>{if(picker.SelectedDate.HasValue){day=picker.SelectedDate.Value.Date;Render();}};
         dateRow.Children.Add(picker);body.Children.Add(dateRow);
         body.Children.Add(WidgetWeekStrip());
-        body.Children.Add(Heading("予定 · "+day.ToString("M/d"),WidgetButton(GlyphText("calendar","一覧",14),"カレンダーを開く",OpenAgenda),WidgetButton(Glyph("add",16),"予定追加",()=>EditAgendaEvent(day)),WidgetButton(Glyph("sync",16),"Googleカレンダー設定",GoogleSettings)));
+        body.Children.Add(Heading("予定 · "+day.ToString("M/d"),WidgetButton(GlyphText("calendar","一覧",14),"カレンダーを開く",OpenAgenda),WidgetButton(Glyph("add",16),"予定追加",()=>EditAgendaEvent(day))));
         var events=Rows(day,false).Where(r=>r.Source is "local" or "google").ToArray();
         foreach(var e in events)body.Children.Add(AgendaLine(e,action=>{action();if(!closing&&PendingUpdate==null)refreshManagement?.Invoke();}));
         if(events.Length==0)body.Children.Add(Small("予定なし"));
@@ -201,8 +201,8 @@ internal sealed partial class DeskWindow
         if(nextLessonCard!=null&&LessonEngine.Day(data,now.Date,now).Lessons.Any(l=>l.State=="remaining"))body.Children.Add(nextLessonCard);
         var visible=result.VisibleLessons;bool empty=visible.Count==0;bool expanded=!empty||widgetEmptyExpandedDay==day.Date;
         var toggle=WidgetButton(GlyphText(expanded?"chevron-down":"chevron-right",empty?(expanded?"閉じる":result.Configured?"授業なし":"未設定"):"",13),expanded?"時間割を折りたたむ":"空の時間割を展開",()=>{widgetEmptyExpandedDay=expanded?null:day.Date;Render();});
-        var editWeek=WidgetButton(GlyphText("edit","編集",14),"週間時間割を編集",PaintWeekly);var editDay=WidgetButton(GlyphText("edit","変更",14),"日別変更",()=>EditDay(day));
-        body.Children.Add(empty?Heading("時間割",toggle,editDay):Heading("時間割",editWeek,editDay));
+        var scheduleMenu=MenuButton("edit","変更",("週間時間割を編集",PaintWeekly),("この日の時間割を変更",()=>EditDay(day)));
+        body.Children.Add(empty?Heading("時間割",toggle,scheduleMenu):Heading("時間割",scheduleMenu));
         var schedule=DayScheduleLabel(day);if(schedule!="")body.Children.Add(Text(schedule,12,true,Muted));
         if(!expanded)return;
         if(!result.Configured)body.Children.Add(Small("この日の時間割は未設定です。"));

@@ -52,6 +52,14 @@ internal sealed partial class DeskWindow
     }
     private static void MenuAction(ContextMenu menu,string label,Action action)
     {var item=new MenuItem{Header=label};item.Click+=(_,_)=>action();menu.Items.Add(item);}
+    private static Button MenuButton(string icon,string label,params (string Label,Action Open)[] entries)
+    {
+        Button? button=null;
+        var menu=new ContextMenu{Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+        foreach(var entry in entries)MenuAction(menu,entry.Label,entry.Open);
+        button=Tool(icon,label,()=>{menu.PlacementTarget=button;menu.IsOpen=true;});
+        button.ContextMenu=menu;return button;
+    }
     private ContextMenu CalendarDayMenu(DateTime date,Action<Action> modal)
     {
         var menu=new ContextMenu();

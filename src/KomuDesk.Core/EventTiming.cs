@@ -6,7 +6,8 @@ public static class EventTiming
     public static DateTimeOffset? PlannedStart(LocalEvent e,TimeZoneInfo zone)
     {
         if(Agenda.Minute(e.Time) is not int minute)return null;
-        var local=DateTime.SpecifyKind(SchoolData.ParseDate(e.Date).AddMinutes(minute),DateTimeKind.Unspecified);
+        if(!DateTime.TryParseExact(e.Date,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var date))return null;
+        var local=DateTime.SpecifyKind(date.AddMinutes(minute),DateTimeKind.Unspecified);
         if(zone.IsInvalidTime(local)||zone.IsAmbiguousTime(local))return null;
         return new DateTimeOffset(local,zone.GetUtcOffset(local)).ToUniversalTime();
     }

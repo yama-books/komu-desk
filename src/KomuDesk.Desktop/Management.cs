@@ -63,7 +63,7 @@ internal sealed partial class DeskWindow
         workspace.SizeChanged+=(_,_)=>ArrangeDraft();
         var content=new DockPanel{Margin=new Thickness(8,4,8,4)};
         var commandBar=new StackPanel{Margin=new Thickness(8,4,8,0)};
-        var quick=new WrapPanel();Add(quick,Tool("add","新しい予定",()=>{if(managementPage=="calendar")StartCalendarDraft(false,agendaDate);else{EditAgendaEvent(DateTime.Today);refreshManagement?.Invoke();}}),Tool("tasks","新しいタスク",()=>{if(managementPage=="calendar")StartCalendarDraft(true,agendaDate);else{EditAgendaTask(null);refreshManagement?.Invoke();}}));
+        var quick=new WrapPanel();quick.Children.Add(MenuButton("add","追加",("新しい予定",()=>{if(managementPage=="calendar")StartCalendarDraft(false,agendaDate);else{EditAgendaEvent(DateTime.Today);refreshManagement?.Invoke();}}),("新しいタスク",()=>{if(managementPage=="calendar")StartCalendarDraft(true,agendaDate);else{EditAgendaTask(null);refreshManagement?.Invoke();}})));
         var search=BuildGlobalSearch(false);var subnav=new WrapPanel{Margin=new Thickness(0,2,0,3)};Add(commandBar,search,quick,subnav);DockPanel.SetDock(commandBar,Dock.Top);content.Children.Add(commandBar);content.Children.Add(workspace);Grid.SetColumn(content,1);root.Children.Add(content);
         root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){FocusSearch(search);e.Handled=true;}};
         bool compact=false;bool? manualCompact=null;
@@ -263,7 +263,7 @@ internal sealed partial class DeskWindow
         if(rows.Count==0)p.Children.Add(Text("表示する予定はありません。",13,false,Muted));
         var lessons=rows.Where(r=>r.Source=="lesson").ToArray();if(lessons.Length>0){p.Children.Add(Text("授業",14,true));p.Children.Add(LessonBadges(lessons,modal));}
         foreach(var section in new[]{("予定",new[]{"local","google"}),("タスク",new[]{"task"})}){var list=rows.Where(r=>section.Item2.Contains(r.Source)).ToArray();if(list.Length==0)continue;p.Children.Add(Text(section.Item1,14,true));foreach(var r in list)p.Children.Add(AgendaLine(r,modal));}
-        var actions=new WrapPanel();Add(actions,Tool("add","予定追加",()=>{if(!separate&&managementPage=="calendar")StartCalendarDraft(false,d);else modal(()=>EditAgendaEvent(d));}),Tool("edit","日別変更",()=>modal(()=>EditDay(d))),Tool("add","タスク追加",()=>{if(!separate&&managementPage=="calendar")StartCalendarDraft(true,d);else modal(()=>EditAgendaTask(null,d));}));p.Children.Add(actions);
+        var actions=new WrapPanel();actions.Children.Add(MenuButton("add","この日に追加・変更",("予定を追加",()=>{if(!separate&&managementPage=="calendar")StartCalendarDraft(false,d);else modal(()=>EditAgendaEvent(d));}),("タスクを追加",()=>{if(!separate&&managementPage=="calendar")StartCalendarDraft(true,d);else modal(()=>EditAgendaTask(null,d));}),("日別時間割の変更",()=>modal(()=>EditDay(d)))));p.Children.Add(actions);
         return CardBox(p);
     }
     private Window? dayDetailWindow;
@@ -288,8 +288,7 @@ internal sealed partial class DeskWindow
         foreach(var pair in new[]{("月","calendar-month"),("週","calendar-week"),("日","calendar-day"),("一覧","calendar-list")})
         {var b=Tool(pair.Item2,pair.Item1,()=>{agendaMode=pair.Item1;refresh();});if(agendaMode==pair.Item1){b.Background=Soft;b.BorderBrush=Ink;}toolbar.Children.Add(b);}
         header.Children.Add(toolbar);
-        var imports=new WrapPanel();Add(imports,Tool("sync","Google同期",()=>modal(GoogleSettings)),Tool("spreadsheet","Excel予定",()=>modal(ImportMore)),Tool("spreadsheet","予定貼付",()=>modal(PasteEvents)),Tool("calendar","変更候補",()=>modal(ScheduleReview)),Tool("edit","ローカル予定の一括編集",()=>modal(Events)));
-        header.Children.Add(new Expander{Header="予定の取り込み・時間割連動",Content=imports,Margin=new Thickness(3,1,3,2)});
+        toolbar.Children.Add(MenuButton("menu","その他",("Google連携・同期",()=>modal(GoogleSettings)),("Excelから予定を取り込む",()=>modal(ImportMore)),("予定を貼り付ける",()=>modal(PasteEvents)),("時間割の変更候補",()=>modal(ScheduleReview)),("ローカル予定の一括編集",()=>modal(Events))));
         var filters=new WrapPanel{Margin=new Thickness(0,5,0,5)};filters.Children.Add(Glyph("filter",18));
         for(int i=0;i<SourceIds.Length;i++){int n=i;var cb=new CheckBox{Content=SourceNames[i],IsChecked=agendaSources[i],Margin=new Thickness(5),VerticalContentAlignment=VerticalAlignment.Center};cb.Click+=(_,_)=>{agendaSources[n]=cb.IsChecked==true;refresh();};filters.Children.Add(cb);}
         var completed=new CheckBox{Content="完了も表示",IsChecked=showCompleted,Margin=new Thickness(5)};completed.Click+=(_,_)=>{showCompleted=completed.IsChecked==true;refresh();};filters.Children.Add(completed);var filterBox=new Expander{Header="表示する予定・色の説明",Content=new StackPanel{Children={filters,ColorLegend()}},IsExpanded=showAgendaFilters,Margin=new Thickness(2)};filterBox.Expanded+=(_,_)=>showAgendaFilters=true;filterBox.Collapsed+=(_,_)=>showAgendaFilters=false;header.Children.Add(filterBox);
@@ -330,7 +329,7 @@ internal sealed partial class DeskWindow
             b.ContextMenu=CalendarDayMenu(d,modal);b.PreviewMouseDoubleClick+=(_,e)=>{e.Handled=true;OpenDayDetail(d);};cells.Add((d,b));
             Place(b,i/7+1,i%7);
         }
-        var monthPanel=new StackPanel();var monthHeader=new WrapPanel();Add(monthHeader,Text(agendaDate.ToString("yyyy年M月"),22,true),Tool("add","予定追加",()=>StartCalendarDraft(false,agendaDate)),Tool("tasks","タスク追加",()=>StartCalendarDraft(true,agendaDate)));Add(monthPanel,monthHeader,days,dayDetailHost);
+        var monthPanel=new StackPanel();var monthHeader=new WrapPanel();Add(monthHeader,Text(agendaDate.ToString("yyyy年M月"),22,true));Add(monthPanel,monthHeader,days,dayDetailHost);
         var monthScroll=new ScrollViewer{Content=monthPanel,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};monthPanel.Width=630;monthScroll.ScrollChanged+=(_,e)=>{if(e.ViewportWidthChange!=0&&monthScroll.ViewportWidth>0)monthPanel.Width=Math.Max(630,monthScroll.ViewportWidth);};outer.Children.Add(monthScroll);return outer;
     }
     internal void SetAgendaModeForSmoke(string mode){agendaMode=mode;}
@@ -483,7 +482,7 @@ internal sealed partial class DeskWindow
     }
     private FrameworkElement BuildTasksPage(Action<Action> modal)
     {
-        var p=new StackPanel{MaxWidth=760,HorizontalAlignment=HorizontalAlignment.Stretch};Add(p,Text("タスク",24,true));var actions=new WrapPanel();Add(actions,Tool("add","タスク追加",()=>modal(()=>EditAgendaTask(null))),Tool("edit","一括編集",()=>modal(Tasks)));p.Children.Add(actions);
+        var p=new StackPanel{MaxWidth=760,HorizontalAlignment=HorizontalAlignment.Stretch};Add(p,Text("タスク",24,true));var actions=new WrapPanel();Add(actions,Tool("add","タスク追加",()=>modal(()=>EditAgendaTask(null))),MenuButton("menu","その他",("タスクの一括編集",()=>modal(Tasks)),("Google自動同期の設定",()=>modal(()=>ConfigureTaskSync()))));p.Children.Add(actions);
         var search=new TextBox{Text=taskSearch,MinHeight=30,Margin=new Thickness(3)};var completed=new CheckBox{Content="完了済みも表示",IsChecked=taskCompleted,Margin=new Thickness(4)};Add(p,Text("この一覧を絞り込む",12,false,Muted),search,completed);
         var items=new StackPanel();p.Children.Add(items);
         void Fill(){taskSearch=search.Text;taskCompleted=completed.IsChecked==true;items.Children.Clear();string now=SchoolData.Iso(DateTime.Today);

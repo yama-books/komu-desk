@@ -96,7 +96,7 @@ internal sealed partial class DeskWindow
                 status.Text+=" / 採用 "+all.Count(x=>Decision(x)=="adopt")+" / 保留 "+all.Count(x=>Decision(x)=="hold")+" / 未決定 "+all.Count(x=>Decision(x)=="unresolved");
                 raw.SetRegions(included.Contains(Current())?regions.GetValueOrDefault(Current())??GenericRoster.Detect(selected):Array.Empty<RosterRegion>());
                 if(selected.ReadError!=null)status.Text=selected.ReadError;
-                else if(!included.Contains(Current()))status.Text="シートを表示中。範囲をドラッグして「範囲を追加」、または自動判別を選択してください。";
+                else if(!included.Contains(Current()))status.Text="シートを表示中。範囲をドラッグして「選択範囲を取り込む」を押してください。";
                 if(selected.Hidden||selected.HiddenRows?.Length>0||selected.HiddenColumns?.Length>0)status.Text+=" / 非表示要素あり";
                 if(selected.Merges?.Length>0)status.Text+=" / 結合セルあり（値は自動補完しません）";
                 if(selected.Transposed)status.Text+=" / 転置表示・元座標は選択行に表示";
@@ -214,7 +214,7 @@ internal sealed partial class DeskWindow
             editor.ShowDialog();
             if(smoke&&fromSelection&&!regionApplied)throw new InvalidOperationException("selected range editor: "+note.Text);
         }
-        var manualBar=new WrapPanel();Add(manualBar,Btn("範囲を追加",()=>EditRegions(true)),Btn("自動判別",()=>{if(Current()>=0&&sheets[Current()].ReadError==null){regions.Remove(Current());included.Add(Current());Analyze();}}),Btn("範囲・列設定",()=>EditRegions()));
+        var manualBar=new WrapPanel();Add(manualBar,Primary("add","選択範囲を取り込む",()=>EditRegions(true)),MenuButton("menu","その他",("自動判別",()=>{if(Current()>=0&&sheets[Current()].ReadError==null){regions.Remove(Current());included.Add(Current());Analyze();}}),("範囲・列設定",()=>EditRegions())));
         var other=new StackPanel();Add(other,Btn("行列を転置／元に戻す",()=>{try{int i=Current();if(i<0||sheets[i].ReadError!=null)return;sheets[i]=GenericRoster.Transpose(sheets[i]);regions.Remove(i);included.Remove(i);RefreshRaw();Analyze();}catch{status.Text="転置できません。行列の上限を確認してください。";}}),Btn("このシートの取り込みを解除",()=>{if(Current()>=0){included.Remove(Current());regions.Remove(Current());Analyze();}}));advanced.Children.Add(other);top.Children.Add(manualBar);
         var dateStart=new DatePicker{SelectedDate=existing.Any(s=>s.Year==source.YearFrom)?DateTime.Today.Date:SchoolData.ParseDate(source.YearFrom)};
         if(dateStart.SelectedDate<SchoolData.ParseDate(source.YearFrom))dateStart.SelectedDate=SchoolData.ParseDate(source.YearFrom);

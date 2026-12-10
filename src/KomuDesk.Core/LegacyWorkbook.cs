@@ -114,7 +114,7 @@ public sealed class LegacyWorkbook : IDisposable
                 string? display=type=="b"?text=="1"?"TRUE":text=="0"?"FALSE":null:null;
                 if((type==""||type=="n")&&int.TryParse((string?)c.Attribute("s"),out int style)&&style>=0&&style<displayFormats.Count)
                     display=FormatVisible(text,displayFormats[style]);
-                cells.Add(col,new Cell(text,formula,formula&&(v==null||v.Value==""),type=="e",display));
+                cells.Add(col,new Cell(text,formula,formula&&(v==null||v.Value==""&&type!="str"),type=="e",display));
             }
             if(cells.Count>0)result.Add(number,cells);
         }
