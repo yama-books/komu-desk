@@ -1,0 +1,108 @@
+name: Stage verified v0.1.37 evaluation draft (no publication)
+on:
+  push:
+    branches: [release/app034-v037-preview]
+    paths: ['.github/workflows/publish-v037-preview.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: app034-v037-preview-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Require exact source and all six CI jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          target=fb18be34e53243d12a2a6e7186ee651d6762bc14
+          for i in $(seq 1 60); do
+            gh api repos/$GH_REPO/actions/runs/48611672701 >/tmp/ci.json
+            jq -e --arg target "$target" '.head_sha==$target and .event=="push"' /tmp/ci.json
+            if jq -e '.status=="completed"' /tmp/ci.json >/dev/null; then break; fi
+            sleep 15
+          done
+          jq -e '.status=="completed" and .conclusion=="success"' /tmp/ci.json
+          gh api repos/$GH_REPO/actions/runs/48611672701/jobs --jq '.jobs | length == 6 and all(.[]; .conclusion == "success")' | grep -Fx true
+          gh api repos/$GH_REPO/actions/runs/48611672701/jobs --jq '[.jobs[] | select(.name=="windows-build") | .steps[] | select(.name=="Verify actual updater candidate includes opt-in local sync UI" and .conclusion=="success")] | length' | grep -Fx 1
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48611672701
+          name: komu-desk-v0.1.37-update-candidate
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48611672701
+          name: komu-desk-v0.1.37-installer
+          path: dist
+      - name: Verify exact assets before upload
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          sha256sum -c SETUP-SHA256.txt
+          sha256sum -c WEB-SETUP-SHA256.txt
+          test "$(stat -c %s KOMU-DESK-Web-Setup.exe)" -le 5000000
+          assets=(komu-desk-windows-x64-preview.zip SHA256SUMS.txt KOMU-DESK-Setup.exe SETUP-SHA256.txt KOMU-DESK-Web-Setup.exe WEB-SETUP-SHA256.txt)
+          for name in "${assets[@]}"; do
+            test -s "$name"
+            printf '%s %s %s\n' "$name" "$(stat -c %s "$name")" "$(sha256sum "$name" | cut -d ' ' -f1)"
+          done >/tmp/assets
+          cat /tmp/assets
+      - name: Require merged PR and exact main tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          target=fb18be34e53243d12a2a6e7186ee651d6762bc14
+          main=9d9e56df8fda1c3fc7b761c9daf7ee5e57138f31
+          gh api repos/$GH_REPO/pulls/55 >/tmp/pr.json
+          jq -e --arg target "$target" --arg main "$main" '.head.sha==$target and .base.ref=="main" and .merged==true and .merge_commit_sha==$main' /tmp/pr.json
+          test "$(gh api repos/$GH_REPO/branches/main --jq .commit.sha)" = "$main"
+          test "$(gh api repos/$GH_REPO/git/commits/$main --jq .tree.sha)" = "$(gh api repos/$GH_REPO/git/commits/$target --jq .tree.sha)"
+          echo "$main" >/tmp/main
+      - name: Stage exact six files and verify draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          target=fb18be34e53243d12a2a6e7186ee651d6762bc14
+          tag=v0.1.37-preview
+          if gh api --paginate repos/$GH_REPO/releases --jq '.[].tag_name' | grep -Fx "$tag"; then echo 'Existing release: refusing replacement'; exit 1; fi
+          if gh api repos/$GH_REPO/git/ref/tags/$tag >/dev/null 2>&1; then echo 'Existing tag: refusing replacement'; exit 1; fi
+          cat >/tmp/notes.md <<'EOF'
+          # 日常操作・Excel取り込み・同期復旧・時間記録（評価版）
+          - 予定一覧・横断検索の操作状態を改善。予定編集画面で時間記録を確認。
+          - Excelの表示値を優先し、非表示行・列・シートの扱いを安全化。未対応書式は確認対象。
+          - 同期待ち件数と確認付き再送導線、所有権・送信直前の条件確認、競合の自動再送防止。
+          - 予定変更・実開始・実完了をローカル記録。時間情報のみの任意JSON出力。APP-038受信拡張は別工程。
+          - 旧v0.1.36のデータ保全と更新ポインターを合成CIで確認。更新前のローカルバックアップを推奨。旧版で再保存すると新規項目が失われる可能性あり。
+          - 機密情報未投入の試用環境向け。未署名、Windows実機・Google通信・実Excel監査未完了。無確認の再起動後送信なし。実データを扱う環境では書込を有効化しない。
+          Source: fb18be34e53243d12a2a6e7186ee651d6762bc14
+          CI: https://github.com/yama-books/komu-desk/actions/runs/48611672701
+          EOF
+          printf '\nmain: %s\n' "$(cat /tmp/main)" >>/tmp/notes.md
+          cd dist
+          assets=(komu-desk-windows-x64-preview.zip SHA256SUMS.txt KOMU-DESK-Setup.exe SETUP-SHA256.txt KOMU-DESK-Web-Setup.exe WEB-SETUP-SHA256.txt)
+          gh release create "$tag" "${assets[@]}" --target "$target" --draft --prerelease --title "KOMU DESK v0.1.37-preview" --notes-file /tmp/notes.md
+          id="$(gh api --paginate repos/$GH_REPO/releases --jq '.[] | select(.tag_name=="v0.1.37-preview" and .draft) | .id')"
+          test -n "$id"
+          gh api repos/$GH_REPO/releases/$id >/tmp/draft.json
+          jq -e --arg target "$target" '.draft and .prerelease and .target_commitish==$target and (.assets|length)==6' /tmp/draft.json
+          while read -r name size hash; do
+            jq -e --arg n "$name" --argjson s "$size" --arg d "sha256:$hash" 'any(.assets[]; .name==$n and .size==$s and .digest==$d and .state=="uploaded")' /tmp/draft.json
+          done </tmp/assets
+          jq '{id,tag_name,draft,prerelease,target_commitish,assets:[.assets[]|{name,size,digest}]}' /tmp/draft.json
+          echo 'Verified draft only. Explicit publication approval required.'
