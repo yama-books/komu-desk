@@ -133,6 +133,9 @@ public sealed class LegacyWorkbook : IDisposable
         if(format.Length is <1 or >80||!decimal.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out var n))return null;
         var culture=CultureInfo.InvariantCulture;
         if(Regex.IsMatch(format,@"\A(?:0+|#,##0)(?:\.0+)?%?\z"))return n.ToString(format,culture);
+        // Simple literal Japanese unit suffix only; reject sections, conditions and arbitrary codes.
+        var unit=Regex.Match(format,@"\A(?<number>0+|#,##0)(?<decimal>\.0+)?(?<space> ?)""(?<unit>[年月日時間分秒件人個冊回枚本]+)""\z");
+        if(unit.Success)return n.ToString(unit.Groups["number"].Value+unit.Groups["decimal"].Value,culture)+unit.Groups["space"].Value+unit.Groups["unit"].Value;
         if(format is "yyyy/m/d" or "yyyy/mm/dd" or "m/d/yy" or "yyyy-mm-dd" or "h:mm" or "hh:mm" or "h:mm:ss" or "hh:mm:ss" or "m/d/yy h:mm" or "h:mm AM/PM" or "h:mm:ss AM/PM" or "d-mmm-yy" or "d-mmm" or "mmm-yy")
         {
             try

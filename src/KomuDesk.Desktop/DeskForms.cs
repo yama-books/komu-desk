@@ -89,6 +89,16 @@ internal sealed partial class DeskWindow
         var memoExpander=new Expander{Header=MemoHeader(original.Memo),Content=memoPanel,IsExpanded=false,Margin=new Thickness(0,5,0,3)};memo.TextChanged+=(_,_)=>memoExpander.Header=MemoHeader(memo.Text);fields.Children.Add(memoExpander);
         var syncPanel=new StackPanel();var syncFields=AddLocalSyncFields(syncPanel,id,allDay.IsChecked==true);
         if(syncFields!=null){var options=new Expander{Header=syncFields.Enabled.IsChecked==true?"Google同期 · ON":"Google同期 · OFF",Content=syncPanel,IsExpanded=false};void SyncCaption()=>options.Header=syncFields.Enabled.IsChecked==true?"Google同期 · ON":"Google同期 · OFF";syncFields.Enabled.Checked+=(_,_)=>SyncCaption();syncFields.Enabled.Unchecked+=(_,_)=>SyncCaption();fields.Children.Add(options);}
+        if(id!=null)
+        {
+            var timing=new StackPanel();string LocalStamp(DateTimeOffset? value)=>value?.ToLocalTime().ToString("M/d HH:mm")??"未記録";
+            Add(timing,Text("実開始： "+LocalStamp(original.ActualStartAtUtc),12,false,Muted),Text("実完了： "+LocalStamp(original.ActualCompletedAtUtc),12,false,Muted),Text("記録された予定変更： "+original.ScheduleChanges.Count+"回",12,false,Muted));
+            if(original.ScheduleChanges.Count>0)
+            {
+                var latest=original.ScheduleChanges[^1];Add(timing,Text("最終変更： "+LocalStamp(latest.RecordedAtUtc),12,false,Muted),Text(LocalStamp(latest.PreviousStartUtc)+" → "+LocalStamp(latest.CurrentStartUtc),12,false,Muted));
+            }
+            fields.Children.Add(new Expander{Header="時間の記録",Content=timing,IsExpanded=false});
+        }
         fields.Children.Add(error);
         string CurrentTime()=>allDay.IsChecked==true?"":Agenda.NormalizeTime(time.Text)??time.Text.Trim();
         string CurrentEnd()=>allDay.IsChecked==true?"":Agenda.NormalizeTime(end.Text)??end.Text.Trim();
@@ -107,6 +117,7 @@ internal sealed partial class DeskWindow
             var draft=data.Clone();var item=id==null?new LocalEvent():draft.Events.Single(x=>x.Id==id);item.Title=title.Text.Trim();item.Date=SchoolData.Iso(d);item.Time=t;item.EndTime=finish;item.Memo=memo.Text;item.ShareMemo=shareMemo.IsChecked==true;
             if(!ValidateLocalSync(syncFields,item,out var syncError)){error.Text=syncError;return;}
             if(id==null){EventTiming.Register(item,DateTimeOffset.Now,TimeZoneInfo.Local);draft.Events.Add(item);}
+            else try{EventTiming.RecordScheduleChange(original,item,DateTimeOffset.Now,TimeZoneInfo.Local);}catch(InvalidDataException ex){error.Text=ex.Message;return;}
             ApplyAutomatic(draft);
             if(Commit(draft)){AfterLocalSave(syncFields,item);close();}
         }

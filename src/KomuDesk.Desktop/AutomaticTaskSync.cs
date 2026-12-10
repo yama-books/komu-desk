@@ -50,7 +50,7 @@ internal sealed partial class DeskWindow
                 var before=previous.Tasks.Find(t=>t.Id==task.Id);
                 if(before!=null&&before.Title==task.Title&&before.Due==task.Due&&before.Done==task.Done)continue;
                 var key="task:"+task.Id;var old=state.Links.GetValueOrDefault(key);
-                if(old!=null&&(!old.Enabled||old.CalendarId!=cal))continue;
+                if(old!=null&&(!old.Enabled||old.CalendarId!=cal||old.Status=="conflict"))continue; // conflict requires explicit review, not automatic replay
                 var link=(old??new LocalGoogleLink(cal,Guid.NewGuid().ToString("N"),state.DefaultMinutes,true,"pending",null)) with{Enabled=true,Status="pending",TaskDisplayDate=old?.TaskDisplayDate??SchoolData.Iso(DateTime.Today)};
                 var draft=TaskDraft(task,link.TaskDisplayDate!);
                 try{OwnedCalendarEditClient.ValidateDraft(draft);}catch{continue;}

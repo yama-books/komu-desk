@@ -144,6 +144,9 @@ internal sealed partial class DeskWindow
             googleStatus="ローカル予定を同期中";using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(90));
             using var auth=new GoogleCalendarClient();using var client=new OwnedCalendarEditClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
             var access=await auth.EditAccessAsync(initial.Session,ct.Token);
+            // Recheck immediately before write, after asynchronous credential refresh.
+            var current=localGoogleSync?.Links.GetValueOrDefault(localId);
+            if(localSyncCancel||!LocalGoogleReady||privateRosterOpen||updateBusy||googleState!=initial||current==null||!current.Enabled||current.Status!="pending"||current.CalendarId!=link.CalendarId||current.EventId!=link.EventId||!OwnedSyncChoices().Any(c=>c.Id==link.CalendarId)||DraftForSyncKey(localId,current)!=draft){googleStatus="ローカル保存済み・送信条件が変わりました。同期待ちを確認してください。";return;}
             var result=await client.SyncLocalAsync(link.CalendarId,link.EventId,link.Last,draft,access.Token,initial.Session.SelectedIds,access.Scopes,true,true,ct.Token);
             bool ok=(result.State is "applied" or "unchanged")&&result.Observed!=null;
             var state=localGoogleSync!.Copy();

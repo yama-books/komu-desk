@@ -9,7 +9,15 @@ internal sealed partial class DeskWindow
     {
         var original=data.Events.Find(e=>e.Id==id);if(original==null||original.ActualStartAtUtc!=null)return;
         if(MessageBox.Show(dayDetailWindow??management??this,"この予定の実際の開始時刻を現在時刻としてローカルに記録しますか？","開始記録",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        var draft=data.Clone();if(EventTiming.MarkStarted(draft.Events.Single(e=>e.Id==id),DateTimeOffset.Now)&&Commit(draft))refreshManagement?.Invoke();
+        var draft=data.Clone();if(EventTiming.MarkStarted(draft.Events.Single(e=>e.Id==id),DateTimeOffset.Now,TimeZoneInfo.Local)&&Commit(draft))refreshManagement?.Invoke();
+    }
+    private void RecordEventCompletion(string id)
+    {
+        var original=data.Events.Find(e=>e.Id==id);if(original==null||original.ActualStartAtUtc==null||original.ActualCompletedAtUtc!=null)return;
+        if(MessageBox.Show(dayDetailWindow??management??this,"この予定の実際の完了時刻を現在時刻としてローカルに記録しますか？","完了記録",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        var draft=data.Clone();
+        if(!EventTiming.MarkCompleted(draft.Events.Single(e=>e.Id==id),DateTimeOffset.Now)){MessageBox.Show(dayDetailWindow??management??this,"実開始時刻と現在時刻を確認してください。");return;}
+        if(Commit(draft))refreshManagement?.Invoke();
     }
     private void ExportEventTiming()
     {

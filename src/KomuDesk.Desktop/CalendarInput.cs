@@ -75,6 +75,7 @@ internal sealed partial class DeskWindow
         {
             bool task=row.Source=="task";MenuAction(menu,task?"タスクを変更":"予定を変更",()=>modal(()=>OpenAgendaRow(row)));
             if(!task&&data.Events.Any(e=>e.Id==row.Key&&e.ActualStartAtUtc==null))MenuAction(menu,"実際の開始を記録",()=>modal(()=>RecordEventStart(row.Key)));
+            if(!task&&data.Events.Any(e=>e.Id==row.Key&&e.ActualStartAtUtc!=null&&e.ActualCompletedAtUtc==null))MenuAction(menu,"実際の完了を記録",()=>modal(()=>RecordEventCompletion(row.Key)));
             if(!task&&LocalGoogleReady)
                 MenuAction(menu,LocalRowSyncState(row.Key) is "pending" or "conflict"?"Google同期を確認・再試行":"Google同期設定",()=>modal(()=>OpenAgendaRow(row)));
             if(task){MenuAction(menu,"時間を計測",()=>OpenFocusForTask(row.Key,false));MenuAction(menu,"逆算を開始",()=>OpenFocusForTask(row.Key,true));}
