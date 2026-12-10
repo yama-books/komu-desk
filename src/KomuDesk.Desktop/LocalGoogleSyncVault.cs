@@ -4,7 +4,10 @@ using System.Text.Json;
 using KomuDesk.Calendar;
 namespace KomuDesk.Desktop;
 
-internal sealed record LocalGoogleLink(string CalendarId,string EventId,int Minutes,bool Enabled,string Status,EditableGoogleEvent? Last);
+internal sealed record LocalGoogleLink(string CalendarId,string EventId,int Minutes,bool Enabled,string Status,EditableGoogleEvent? Last)
+{
+    public string? TaskDisplayDate {get;init;}
+}
 internal sealed class LocalGoogleSyncState
 {
     public string DefaultCalendar {get;set;}="";
