@@ -354,3 +354,30 @@ jobs:
           path: setup-dist/
           if-no-files-found: error
           retention-days: 30
+
+  upgrade-candidate:
+    needs: package-preview
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 60925f2373778078b5db695e33602e7cc7032f88
+          path: old-source
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v4
+        with:
+          name: komu-desk-v0.1.37-update-candidate
+          path: candidate-dist
+      - name: Verify candidate using v0.1.36 package and activation code
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $test = 'old-source/tests/KomuDesk.Update.Integration'
+          New-Item -ItemType Directory -Force $test | Out-Null
+          Copy-Item tests/KomuDesk.Update.Integration/* $test
+          dotnet run --project "$test/KomuDesk.Update.Integration.csproj" -c Release -- --isolated-ci (Resolve-Path candidate-dist/komu-desk-windows-x64-preview.zip).Path (Resolve-Path candidate-dist/SHA256SUMS.txt).Path
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate migration test failed' }
