@@ -140,7 +140,7 @@ internal sealed partial class DeskWindow
             if(string.IsNullOrWhiteSpace(title.Text)){error.Text="タスク名を入力してください。";title.Focus();return;}
             if(noDue.IsChecked!=true&&!date.SelectedDate.HasValue){error.Text="期限を選択するか、期限なしを選んでください。";return;}
             var draft=data.Clone();var item=id==null?new Todo():draft.Tasks.Single(x=>x.Id==id);item.Title=title.Text.Trim();item.Due=CurrentDue();item.Done=done.IsChecked==true;item.Memo=memo.Text;if(id==null)draft.Tasks.Add(item);
-            if(Commit(draft))close();
+            if(Commit(draft,syncTasks:true))close();
         }
         var save=Primary("save","保存",Save);save.IsDefault=true;actions.Children.Add(save);
         if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(MessageBox.Show(management??this,"このタスクを削除しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var draft=data.Clone();draft.Tasks.RemoveAll(x=>x.Id==id);if(Commit(draft))close();}));

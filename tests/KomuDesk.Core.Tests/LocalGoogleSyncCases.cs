@@ -31,13 +31,19 @@ internal static class LocalGoogleSyncCases
         Check((await Sync(null,draft)).State=="unchanged"&&fake.Posts==2,"local sync retry observes previous create");
         Check((await Sync(null,changed)).State=="conflict"&&fake.Patches==1,"local sync ambiguous prior mismatch never overwrites");
         fake.Exists=false;fake.ReadForbidden=true;await Reject(()=>Sync(null,draft),"local sync permission error not treated as 404");Check(fake.Posts==2,"local sync no write on forbidden read");
+        fake.ReadForbidden=false;
+        var withMemo=draft with{Description="架空共有メモ"};
+        var memoCreated=await Sync(null,withMemo);Check(memoCreated.State=="applied"&&memoCreated.Observed!.Event.Description=="架空共有メモ"&&fake.Body.Contains("description"),"explicit memo create and readback");
+        var noMemo=changed with{Description=null};var noMemoUpdated=await Sync(memoCreated.Observed,noMemo);
+        Check(noMemoUpdated.State=="applied"&&fake.Description=="架空共有メモ"&&!fake.Body.Contains("description"),"nonshared update preserves remote memo");
+        var clear=await Sync(noMemoUpdated.Observed,noMemo with{Description=""});Check(clear.State=="applied"&&fake.Description=="","explicit shared empty memo clears description");
         return passed;
     }
     sealed class Fake:HttpMessageHandler
     {
         public int Posts,Patches,Calls,Version;public bool Exists,LoseResponse,ReadForbidden,OnlyGoogle=true;
-        public string Role="owner",Title="",Start="",End="",Body="",IfMatch="";
-        string Json()=>JsonSerializer.Serialize(new{id=Id,etag="\"v"+Version+"\"",summary=Title,start=new{date=Start},end=new{date=End},status="confirmed",eventType="default",organizer=new{self=true}});
+        public string Role="owner",Title="",Start="",End="",Body="",IfMatch="",Description="";
+        string Json()=>JsonSerializer.Serialize(new{id=Id,etag="\"v"+Version+"\"",summary=Title,description=Description,start=new{date=Start},end=new{date=End},status="confirmed",eventType="default",organizer=new{self=true}});
         static HttpResponseMessage R(string json,HttpStatusCode code=HttpStatusCode.OK)=>new(code){Content=new StringContent(json,Encoding.UTF8,"application/json")};
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r,CancellationToken ct)
         {
@@ -49,6 +55,7 @@ internal static class LocalGoogleSyncCases
             else if(r.Method==HttpMethod.Patch){Patches++;IfMatch=r.Headers.IfMatch.Single().Tag;Version++;}
             else throw new Exception("unexpected method");
             if(x.TryGetProperty("summary",out var t))Title=t.GetString()!;
+            if(x.TryGetProperty("description",out var memo))Description=memo.GetString()!;
             if(x.TryGetProperty("start",out var a))Start=a.GetProperty("date").GetString()!;
             if(x.TryGetProperty("end",out var b))End=b.GetProperty("date").GetString()!;
             if(LoseResponse)throw new HttpRequestException("synthetic response lost");

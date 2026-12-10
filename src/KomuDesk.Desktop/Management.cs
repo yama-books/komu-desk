@@ -483,7 +483,7 @@ internal sealed partial class DeskWindow
     }
     private FrameworkElement BuildTasksPage(Action<Action> modal)
     {
-        var p=new StackPanel{MaxWidth=760,HorizontalAlignment=HorizontalAlignment.Left,MinWidth=320};Add(p,Text("タスク",24,true));var actions=new WrapPanel();Add(actions,Tool("add","タスク追加",()=>modal(()=>EditAgendaTask(null))),Tool("edit","一括編集",()=>modal(Tasks)));p.Children.Add(actions);
+        var p=new StackPanel{MaxWidth=760,HorizontalAlignment=HorizontalAlignment.Stretch};Add(p,Text("タスク",24,true));var actions=new WrapPanel();Add(actions,Tool("add","タスク追加",()=>modal(()=>EditAgendaTask(null))),Tool("edit","一括編集",()=>modal(Tasks)));p.Children.Add(actions);
         var search=new TextBox{Text=taskSearch,MinHeight=30,Margin=new Thickness(3)};var completed=new CheckBox{Content="完了済みも表示",IsChecked=taskCompleted,Margin=new Thickness(4)};Add(p,Text("この一覧を絞り込む",12,false,Muted),search,completed);
         var items=new StackPanel();p.Children.Add(items);
         void Fill(){taskSearch=search.Text;taskCompleted=completed.IsChecked==true;items.Children.Clear();string now=SchoolData.Iso(DateTime.Today);

@@ -67,9 +67,9 @@ internal sealed partial class DeskWindow : Window
         Closing+=OnClosing; Closed+=(_,_)=>DisposeTray(); InitFocus(); InitGoogle(); RefreshAutomaticAcademicContext(); InitUpdates(); Render(); Tick(); InitTray();
     }
     private void Error(Exception e) => MessageBox.Show(this, e is InvalidDataException or ArgumentException or InvalidOperationException or FormatException ? e.Message : "処理に失敗しました。元データは維持されています。", "KOMU DESK");
-    private bool Commit(SchoolData candidate,bool renderWidget=true)
+    private bool Commit(SchoolData candidate,bool renderWidget=true,bool syncTasks=false)
     {
-        try { candidate.Validate(); GuardYearBoundary(candidate); SchoolMaster.GuardTransition(data,candidate); GuardRosterMaster(candidate); RefreshAutomaticAcademicGoogle(candidate); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); var previous=data; data=candidate; RefreshAutomaticAcademicGoogle(); if(renderWidget)Render(); QueueChangedTasks(previous,candidate); return true; }
+        try { candidate.Validate(); GuardYearBoundary(candidate); SchoolMaster.GuardTransition(data,candidate); GuardRosterMaster(candidate); RefreshAutomaticAcademicGoogle(candidate); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); var previous=data; data=candidate; RefreshAutomaticAcademicGoogle(); if(renderWidget)Render(); if(syncTasks)QueueChangedTasks(previous,candidate); return true; }
         catch(Exception e) { Error(e); return false; }
     }
     private void GuardRosterMaster(SchoolData candidate)
@@ -122,7 +122,7 @@ internal sealed partial class DeskWindow : Window
         var finish=ProtectDraft(w,()=>{grid.CommitEdit(DataGridEditingUnit.Cell,true);grid.CommitEdit(DataGridEditingUnit.Row,true);return initial!=System.Text.Json.JsonSerializer.Serialize(rows);});
         var bar=new WrapPanel(); DockPanel.SetDock(bar,Dock.Bottom);
         Add(bar,Btn("追加",()=>{rows.Add(new T());grid.ScrollIntoView(rows.Last());}),Btn("削除",()=>{ if(grid.SelectedItems.Count==0||MessageBox.Show(w,"選択行を削除しますか？（保存で確定）","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;foreach(var row in grid.SelectedItems.Cast<T>().ToList()) rows.Remove(row); }),
-            Btn("保存",()=>{ if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true)) return; set(d,rows.ToList()); if(Commit(d)) finish(); }),Btn("取消",w.Close));
+            Btn("保存",()=>{ if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true)) return; set(d,rows.ToList()); if(Commit(d,syncTasks:typeof(T)==typeof(Todo))) finish(); }),Btn("取消",w.Close));
         p.Children.Add(bar);p.Children.Add(grid);w.Content=p;w.ShowDialog();
     }
     private record Choice(string Id,string Label);

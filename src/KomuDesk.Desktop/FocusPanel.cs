@@ -244,7 +244,7 @@ internal sealed partial class DeskWindow
         if(s.Current!=null&&MessageBox.Show(focusWindow!,"途中の作業を記録して終了しますか？","作業記録",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         focusRunning=false;
         if(promptLink&&s.AllDone&&s.TaskId!=""&&data.Tasks.Any(t=>t.Id==s.TaskId&&!t.Done)&&MessageBox.Show(focusWindow!,"元のタスクも完了にしますか？","タスク",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
-        {var d=data.Clone();d.Tasks.Single(t=>t.Id==s.TaskId).Done=true;if(Commit(d))refreshManagement?.Invoke();}
+        {var d=data.Clone();d.Tasks.Single(t=>t.Id==s.TaskId).Done=true;if(Commit(d,syncTasks:true))refreshManagement?.Invoke();}
         focusBook.Archive(DateTimeOffset.UtcNow);focusUndo=null;SaveFocus();RefreshFocus();UpdateFocusTicker();
     }
     private void ShowFocusActions()=>ShowFocusActions(false);
