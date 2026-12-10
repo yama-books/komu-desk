@@ -1,0 +1,19 @@
+name: Verify v0.1.34 updater to v0.1.35 public preview
+on:
+  push:
+    branches: [test/app034-update-e2e-v035]
+    paths: ['.github/workflows/update-e2e-v035.yml']
+permissions:
+  contents: read
+jobs:
+  public-update:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      EXPECTED_M20_DIGEST: sha256:9454839ea6f4d9edf5d8e01ce40eea73dc3e449ef445b89de21284c79aa9265d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet run --project tests/KomuDesk.Update.Integration/KomuDesk.Update.Integration.csproj -c Release -- --isolated-ci
