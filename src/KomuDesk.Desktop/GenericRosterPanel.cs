@@ -48,7 +48,7 @@ internal sealed partial class DeskWindow
         Add(top,Text("名列取り込み",22,true),Text("原本は変更しません。確定した名列だけをこのPCで暗号化保存します。外部送信は行いません。実データは校内規則に従って扱ってください。",12,false,Muted));
         var status=Text("Excel・CSV・TSVを選択してください。",12,false,Muted);status.TextWrapping=TextWrapping.Wrap;
         var sheet=new TabControl{MinHeight=34,TabStripPlacement=Dock.Bottom,Padding=new Thickness(0)};
-        var sheetIndices=new List<int>();var showHidden=new CheckBox{Content="補助・非表示シートも表示"};
+        var sheetIndices=new List<int>();
         var raw=new RosterSheetGrid();var rangeBox=new TextBox{Width=110,Margin=new Thickness(4,0,8,0)};
         var selectionInfo=Text("範囲を選択",12,false,Muted);
         raw.SelectionChanged+=()=>{rangeBox.Text=raw.Address;selectionInfo.Text=raw.SelectionSummary;};
@@ -60,7 +60,7 @@ internal sealed partial class DeskWindow
         var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Extended;
         foreach(var item in new[]{("元位置","Position"),("学年","Grade"),("組","Class"),("番","Number"),("氏名","Name"),("判定","Status"),("理由","Reason"),("採否","Decision")})grid.Columns.Add(Col(item.Item1,item.Item2));
         var detail=Text("",12,false,Muted);detail.TextWrapping=TextWrapping.Wrap;
-        grid.SelectionChanged+=(_,_)=>{detail.Text=grid.SelectedItem is GenericDisplay row?string.Join(" / ",row.Candidate.Raw.Select(c=>LessonReports.ExcelColumn(c.Column)+": "+c.Value+(c.RawValue==null?"":" [生値 "+c.RawValue+"]")+(c.OriginalRow.HasValue?" [元 "+LessonReports.ExcelColumn(c.OriginalColumn!.Value)+c.OriginalRow+"]":""))):"";};
+        grid.SelectionChanged+=(_,_)=>{detail.Text=grid.SelectedItem is GenericDisplay row?string.Join(" / ",row.Candidate.Raw.Select(c=>LessonReports.ExcelColumn(c.Column)+": "+c.Value+(c.OriginalRow.HasValue?" [元 "+LessonReports.ExcelColumn(c.OriginalColumn!.Value)+c.OriginalRow+"]":""))):"";};
         var bottom=new StackPanel();DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);Add(bottom,new Expander{Header="選択行の元セル",Content=new ScrollViewer{Content=detail,MaxHeight=76,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}});
         var workspace=new Grid();workspace.RowDefinitions.Add(new(){Height=new GridLength(3,GridUnitType.Star),MinHeight=180});workspace.RowDefinitions.Add(new(){Height=GridLength.Auto});workspace.RowDefinitions.Add(new(){Height=new GridLength(2,GridUnitType.Star),MinHeight=110});
         var sheetPane=new DockPanel();DockPanel.SetDock(sheet,Dock.Bottom);sheetPane.Children.Add(sheet);
@@ -107,24 +107,22 @@ internal sealed partial class DeskWindow
         void RebuildTabs(int prefer=-1)
         {
             sheet.Items.Clear();sheetIndices.Clear();
-            for(int i=0;i<sheets.Length;i++){if((sheets[i].Hidden||sheets[i].Name.Equals("SelectOption",StringComparison.OrdinalIgnoreCase))&&showHidden.IsChecked!=true)continue;sheetIndices.Add(i);sheet.Items.Add(new TabItem{Header=sheets[i].Name+(sheets[i].Hidden?"（非表示）":"")+(sheets[i].ReadError!=null?" ⚠":"")});}
+            for(int i=0;i<sheets.Length;i++){if(sheets[i].Hidden||sheets[i].Name.Equals("SelectOption",StringComparison.OrdinalIgnoreCase))continue;sheetIndices.Add(i);sheet.Items.Add(new TabItem{Header=sheets[i].Name+(sheets[i].Hidden?"（非表示）":"")+(sheets[i].ReadError!=null?" ⚠":"")});}
             sheet.SelectedIndex=sheetIndices.Contains(prefer)?sheetIndices.IndexOf(prefer):sheetIndices.Count>0?0:-1;
         }
         void RefreshRaw(){raw.LoadSheet(Current()>=0?sheets[Current()]:null);}
-        showHidden.Checked+=(_,_)=>{var i=Current();setting=true;RebuildTabs(i);setting=false;RefreshRaw();Analyze(false);};
-        showHidden.Unchecked+=(_,_)=>{var i=Current();setting=true;RebuildTabs(i);setting=false;RefreshRaw();Analyze(false);};
         void Load(RosterSheet[] value)
         {
             setting=true;sheets=value;choices.Clear();regions.Clear();grid.ItemsSource=null;detail.Text="";
             included.Clear();RebuildTabs();grade.SelectedIndex=0;ClassChoices("");setting=false;
             RefreshRaw();
-            if(sheets.Length==0)status.Text="シートがありません。";else if(Current()<0)status.Text="補助・非表示シートのみです。詳細設定から表示してください。";else Analyze();
+            if(sheets.Length==0)status.Text="シートがありません。";else if(Current()<0)status.Text="表示対象のシートがありません。Excelで表示シートを確認してください。";else Analyze();
         }
         void File()
         {
             var picker=new OpenFileDialog{Title="名列ファイル",Filter="Excel・CSV・TSV (*.xlsx;*.xlsm;*.csv;*.tsv)|*.xlsx;*.xlsm;*.csv;*.tsv|すべてのファイル (*.*)|*.*"};
             if(picker.ShowDialog(w)!=true)return;
-            try{Load(GenericRoster.ReadFile(picker.FileName,encoding.SelectedIndex==1?GenericRoster.Cp932():null,isolateSheets:true));}
+            try{Load(GenericRoster.ReadFile(picker.FileName,encoding.SelectedIndex==1?GenericRoster.Cp932():null,isolateSheets:true,visibleOnly:true));}
             catch(DecoderFallbackException){status.Text="文字コードが一致しません。詳細設定でCP932を選んで開き直してください。";}
             catch(InvalidDataException ex){status.Text=ex.Message+" 以前のプレビューは変更していません。";}
             catch(IOException){status.Text="ファイルを開けません。Excelを閉じるか、ローカルにコピーして再試行してください。";}
@@ -133,7 +131,7 @@ internal sealed partial class DeskWindow
         var pasted=new TextBox{AcceptsReturn=true,AcceptsTab=true,Height=80,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         var pastePanel=new StackPanel();Add(pastePanel,Text("OSのクリップボード履歴や同期設定にもご注意ください。",12,false,Muted),pasted,Btn("貼り付け内容を解析",()=>{try{Load(new[]{GenericRoster.ReadDelimited(pasted.Text,'\t')});pasted.Clear();}catch{status.Text="貼り付け内容を解析できません。";}}));
         var bar=new WrapPanel();Add(bar,Btn("ファイルを開く",File),Text("学年"),grade,Text("組"),cls);
-        var advanced=new StackPanel();Add(advanced,showHidden,Text("CSV文字コード"),encoding,new Expander{Header="貼り付け",Content=pastePanel});
+        var advanced=new StackPanel();Add(advanced,Text("CSV文字コード"),encoding,new Expander{Header="貼り付け",Content=pastePanel});
         Add(top,bar,new Expander{Header="詳細設定",Content=advanced},status);
         sheet.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;var fallback=choices.GetValueOrDefault(Current());grade.SelectedValue=fallback.Grade??"";ClassChoices(fallback.Grade??"",fallback.Class??"");setting=false;RefreshRaw();Analyze(false);};
         grade.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;string g=grade.SelectedValue as string??"";ClassChoices(g);choices[Current()]=(g,"");setting=false;Analyze();};
@@ -233,7 +231,7 @@ internal sealed partial class DeskWindow
             if(grid.SelectedItems.Count!=1||grid.SelectedItem is not GenericDisplay selected||selected.Candidate.Status is "header" or "blank")return;
             var row=selected.Candidate;var editor=Dialog("選択行の所属・氏名・番号を確認",610,650);editor.Owner=w;
             var p=new StackPanel{Margin=new Thickness(14)};
-            Add(p,Text("元セルから必要な情報を確認・入力",19,true),Text(string.Join(" / ",row.Raw.Select(c=>LessonReports.ExcelColumn(c.Column)+":"+c.Value)),12,false,Muted),Text("非表示・数式・欄外の値は手動確認が必要です。原本を修正せず、ここで登録値を明示します。",12,false,Muted));
+            Add(p,Text("元セルから必要な情報を確認・入力",19,true),Text(string.Join(" / ",row.Raw.Select(c=>LessonReports.ExcelColumn(c.Column)+":"+c.Value)),12,false,Muted),Text("表示値のエラー・未計算・欄外の値は手動確認が必要です。原本を修正せず、ここで登録値を明示します。",12,false,Muted));
             var g=new ComboBox{ItemsSource=source.Grades.Select(x=>new Choice(x.Id,x.Name)).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=row.GradeId};
             var c=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Id"};
             void Classes(){c.ItemsSource=source.Classes.Where(x=>x.GradeId==(g.SelectedValue as string)).Select(x=>new Choice(x.Id,x.Name)).ToArray();c.SelectedValue=row.ClassId;if(c.SelectedIndex<0&&c.Items.Count==1)c.SelectedIndex=0;}
@@ -289,7 +287,7 @@ internal sealed partial class DeskWindow
                     Load(new[]{new RosterSheet("架空名列",new[]{new RosterCell(1,1,"架空欄外"),new RosterCell(4,2,"出席番号"),new RosterCell(4,3,"氏名"),new RosterCell(4,4,"フリガナ"),new RosterCell(5,2,"1"),new RosterCell(5,3,"架空取込甲"),new RosterCell(5,4,"カクウトリコミコウ"),new RosterCell(9,7,"架空欄外")}),new RosterSheet("SelectOption",new[]{new RosterCell(1,1,"架空補助")}),new RosterSheet("架空別シート",new[]{new RosterCell(12,5,"架空欄外")})});
                     raw.CheckCoordinateSelection();
                     if(sheet.Items.Count!=2||!raw.SelectAddress("A1:C2")||raw.Address!="A1:C2")throw new InvalidOperationException("sheet tabs/range");
-                    showHidden.IsChecked=true;if(sheet.Items.Count!=3)throw new InvalidOperationException("helper tab available");showHidden.IsChecked=false;
+                    if(sheet.Items.Count!=2)throw new InvalidOperationException("helper tab excluded");
                     sheet.SelectedIndex=1;if(raw.SheetName!="架空別シート"||!raw.SelectAddress("E12")||raw.SelectedValue!="架空欄外")throw new InvalidOperationException("sheet raw outside");
                     sheet.SelectedIndex=0;
                     grade.SelectedValue=source.Grades[0].Id;cls.SelectedValue=source.Classes[0].Id;

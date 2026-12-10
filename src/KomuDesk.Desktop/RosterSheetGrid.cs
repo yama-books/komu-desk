@@ -165,7 +165,7 @@ internal sealed class RosterSheetGrid : Grid
                     var rect=new Rect(x,y,width,RH);bool selected=r>=range.Top&&r<=range.Bottom&&c>=range.Left&&c<=range.Right;
                     bool assigned=owner.regions.Any(g=>r>=Math.Max(1,g.Header==0?g.FirstRow:g.Header)&&r<=g.LastRow&&c>=g.FirstColumn&&c<=g.LastColumn);
                     dc.DrawRectangle(selected?shade:assigned?registered:Brushes.White,line,rect);
-                    if(owner.cells.TryGetValue((r,c),out var cell))DrawText(cell.Value+(cell.Formula?" ƒ":""),rect,cell.Invalid?Brushes.DarkRed:Brushes.Black);
+                    if(owner.cells.TryGetValue((r,c),out var cell))DrawText(cell.Invalid&&cell.Value==""?"（未計算）":cell.Value,rect,cell.Invalid?Brushes.DarkRed:Brushes.Black);
                     if(selected){if(r==range.Top)dc.DrawLine(outline,rect.TopLeft,rect.TopRight);if(r==range.Bottom)dc.DrawLine(outline,rect.BottomLeft,rect.BottomRight);if(c==range.Left)dc.DrawLine(outline,rect.TopLeft,rect.BottomLeft);if(c==range.Right)dc.DrawLine(outline,rect.TopRight,rect.BottomRight);}
                     if(r==owner.br&&c==owner.bc)dc.DrawRectangle(null,outline,rect);
                 }

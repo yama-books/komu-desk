@@ -38,7 +38,9 @@ internal static class GenericRosterCases
         Check(GenericRoster.Analyze(d,noHeader,new[]{manual},d.Grades[0].Id,d.Classes[0].Id).Rows.Single().Status=="candidate","generic roster manual mapping");
         Check(GenericRoster.HeaderRoles(s,1,3,5).Count==2&&GenericRoster.HeaderRoles(s,1,3,5)["name"]==5,"selected range header mapping");
         var formula=new RosterSheet("架空",new[]{new RosterCell(1,1,"番号"),new RosterCell(1,2,"氏名"),new RosterCell(2,1,"1"),new RosterCell(2,2,"架空",true)});
-        Check(GenericRoster.Analyze(d,formula,null,d.Grades[0].Id,d.Classes[0].Id).Rows.Any(x=>x.Status=="review"),"generic roster formula requires review");
+        Check(GenericRoster.Analyze(d,formula,null,d.Grades[0].Id,d.Classes[0].Id).Rows.Any(x=>x.Status=="candidate"),"generic roster cached formula uses displayed result");
+        var invalid=formula with{Cells=formula.Cells.Select(c=>c.Row==2&&c.Column==2?c with{Invalid=true}:c).ToArray()};
+        Check(GenericRoster.Analyze(d,invalid,null,d.Grades[0].Id,d.Classes[0].Id).Rows.Any(x=>x.Status=="review"),"generic roster missing selected display value requires review");
         var hidden=s with{HiddenRows=new[]{2}};Check(GenericRoster.Analyze(d,hidden).Rows.Any(x=>x.Row==2&&x.Status=="review"&&x.Reason.Contains("非表示")),"generic roster hidden row review");
         var other=r.Rows.Where(x=>x.Status=="candidate").Select(x=>x with{Sheet="別シート"});
         Check(GenericRoster.MarkCrossSheetDuplicates(r.Rows.Concat(other)).Count(x=>x.Reason=="シート間の出席番号重複")==4,"generic roster cross-sheet duplicates");
@@ -53,6 +55,7 @@ internal static class GenericRosterCases
             var xlsx=Path.Combine(dir,"fixture.xlsx");BuildWorkbook(xlsx,false);
             var bytes=File.ReadAllBytes(xlsx);var book=GenericRoster.ReadFile(xlsx).Single();
             Check(book.Cells.All(c=>c.Row<1000000),"generic formatting-only millionth row ignored");
+            Check(GenericRoster.ReadFile(xlsx,visibleOnly:true).Length==0,"generic visible-only excludes hidden workbook sheet");
             Check(book.Hidden&&book.HiddenRows!.Contains(3)&&book.HiddenColumns!.Contains(4)&&book.Merges!.Contains("A4:B4"),"generic xlsx visibility and merges");
             var id=book.Cells.Single(c=>c.Row==2&&c.Column==3);Check(id.Value=="00012"&&id.RawValue=="12","generic xlsx simple zero format raw/display");
             Check(book.Cells.Any(c=>c.Row==3&&c.Column==2&&c.Formula&&c.Invalid),"generic xlsx missing cache flagged");

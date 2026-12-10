@@ -16,7 +16,7 @@ public sealed class LegacyWorkbook : IDisposable
     private readonly List<string> shared = new();
     private readonly HashSet<string> hiddenSheets = new(StringComparer.Ordinal);
     private readonly bool date1904;
-    private readonly List<int> zeroWidths=new();
+    private readonly List<string> displayFormats=new();
     private static readonly XNamespace M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     public LegacyWorkbook(string path)
@@ -49,7 +49,7 @@ public sealed class LegacyWorkbook : IDisposable
                 foreach(var xf in styles.Root?.Element(M+"cellXfs")?.Elements(M+"xf")??Enumerable.Empty<XElement>())
                 {
                     int id=(int?)xf.Attribute("numFmtId")??0;string format=formats.GetValueOrDefault(id,"");
-                    zeroWidths.Add(format.Length is >=1 and <=80&&format.All(c=>c=='0')?format.Length:0);
+                    displayFormats.Add(format!=""?format:id switch{1=>"0",2=>"0.00",3=>"#,##0",4=>"#,##0.00",9=>"0%",10=>"0.00%",14=>"yyyy/m/d",15=>"d-mmm-yy",16=>"d-mmm",17=>"mmm-yy",18=>"h:mm AM/PM",19=>"h:mm:ss AM/PM",20=>"h:mm",21=>"h:mm:ss",22=>"m/d/yy h:mm",_=>""});
                 }
             }
             if(archive.GetEntry("xl/sharedStrings.xml")!=null) foreach(var s in Read("xl/sharedStrings.xml").Root!.Elements(M+"si")) shared.Add(TextOf(s));
@@ -111,15 +111,34 @@ public sealed class LegacyWorkbook : IDisposable
                     text=shared[si];
                 }
                 if(type=="inlineStr"&&c.Element(M+"is") is XElement inline)text=TextOf(inline);
-                string? display=null;
-                if((type==""||type=="n")&&int.TryParse((string?)c.Attribute("s"),out int style)&&style>=0&&style<zeroWidths.Count&&zeroWidths[style]>0&&
-                    decimal.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out decimal value)&&value>=0&&decimal.Truncate(value)==value)
-                    display=value.ToString(new string('0',zeroWidths[style]),CultureInfo.InvariantCulture);
+                string? display=type=="b"?text=="1"?"TRUE":text=="0"?"FALSE":null:null;
+                if((type==""||type=="n")&&int.TryParse((string?)c.Attribute("s"),out int style)&&style>=0&&style<displayFormats.Count)
+                    display=FormatVisible(text,displayFormats[style]);
                 cells.Add(col,new Cell(text,formula,formula&&(v==null||v.Value==""),type=="e",display));
             }
             if(cells.Count>0)result.Add(number,cells);
         }
         return result;
+    }
+    // Conservative display formatter. No formula evaluation, arbitrary custom-format interpretation or Excel automation.
+    private string? FormatVisible(string text,string format)
+    {
+        if(format.Length is <1 or >80||!decimal.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out var n))return null;
+        var culture=CultureInfo.InvariantCulture;
+        if(Regex.IsMatch(format,@"\A(?:0+|#,##0)(?:\.0+)?%?\z"))return n.ToString(format,culture);
+        if(format is "yyyy/m/d" or "yyyy/mm/dd" or "m/d/yy" or "yyyy-mm-dd" or "h:mm" or "hh:mm" or "h:mm:ss" or "hh:mm:ss" or "m/d/yy h:mm" or "h:mm AM/PM" or "h:mm:ss AM/PM" or "d-mmm-yy" or "d-mmm" or "mmm-yy")
+        {
+            try
+            {
+                double serial=(double)n;if(serial<0||serial>100000)return null;
+                bool timeOnly=format.StartsWith("h",StringComparison.Ordinal);
+                var dt=timeOnly?DateTime.MinValue.AddDays(serial%1):date1904?new DateTime(1904,1,1).AddDays(serial):serial>=61?DateTime.FromOADate(serial):throw new ArgumentException();
+                string dotnet=format switch{"yyyy/m/d"=>"yyyy/M/d","yyyy/mm/dd"=>"yyyy/MM/dd","m/d/yy"=>"M/d/yy","yyyy-mm-dd"=>"yyyy-MM-dd","m/d/yy h:mm"=>"M/d/yy H:mm","h:mm"=>"H:mm","hh:mm"=>"HH:mm","h:mm:ss"=>"H:mm:ss","hh:mm:ss"=>"HH:mm:ss","h:mm AM/PM"=>"h:mm tt","h:mm:ss AM/PM"=>"h:mm:ss tt","d-mmm-yy"=>"d-MMM-yy","d-mmm"=>"d-MMM","mmm-yy"=>"MMM-yy",_=>format};
+                return dt.ToString(dotnet,culture);
+            }
+            catch(ArgumentException){return null;}
+        }
+        return null;
     }
     public DateTime Date(string text)
     {
