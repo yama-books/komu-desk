@@ -147,6 +147,21 @@ public sealed class LegacyWorkbook : IDisposable
         }
         return null;
     }
+    // Dedicated templates keep typed structural codes/dates, but labels must use visible values.
+    public static string VisibleLabel(Cell cell)
+    {
+        if(cell.Error||cell.CacheMissing||cell.DisplayUnsupported)throw new InvalidDataException("表示値を確定できないセルがあります。Excelで表示内容を確認して保存してください。");
+        return (cell.Display??cell.Value).Trim();
+    }
+    public Dictionary<int,Dictionary<string,Cell>> RequiredTemplateRows(string sheet,int first,int last,string columns,bool allowHiddenRows=false)
+    {
+        var visibility=SheetVisibility(sheet);
+        if(visibility.Hidden||visibility.HiddenColumns.Any(n=>n>=1&&n<=26&&columns.Contains((char)('A'+n-1))))throw new InvalidDataException("必要なシートまたは列が非表示です。Excelで表示してから取り込んでください。");
+        var rows=Rows(sheet,true);
+        if(!allowHiddenRows&&visibility.HiddenRows.Any(n=>n>=first&&n<=last&&rows.TryGetValue(n,out var row)&&row.Keys.Any(k=>k.Length==1&&columns.Contains(k[0]))))throw new InvalidDataException("固定形式の必要な行が非表示です。Excelで表示してから取り込んでください。");
+        if(allowHiddenRows)foreach(int n in visibility.HiddenRows)rows.Remove(n);
+        return rows;
+    }
     public DateTime Date(string text)
     {
         if(double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out double serial))
