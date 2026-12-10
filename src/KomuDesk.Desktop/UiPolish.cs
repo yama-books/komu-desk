@@ -24,7 +24,7 @@ internal sealed partial class DeskWindow
         var root=new DockPanel();
         var top=new WrapPanel();var query=new TextBox{Text=agendaSearch,Width=220,MinHeight=32,Margin=new Thickness(3)};
         System.Windows.Automation.AutomationProperties.SetName(query,"予定検索");
-        var count=Text("",12,false,Muted);Add(top,Text("一覧内の絞り込み",11,false,Muted),Glyph("search"),query,Tool("close","検索クリア",()=>query.Clear(),false),count);
+        var count=Text("",12,false,Muted);var clear=Tool("close","検索クリア",()=>query.Clear(),false);clear.IsEnabled=query.Text.Length>0;Add(top,Text("一覧内の絞り込み",11,false,Muted),Glyph("search"),query,clear,count);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Single;
         grid.LoadingRow+=(_,e)=>{if(e.Row.Item is ListEntry item)e.Row.ContextMenu=AgendaContextMenu(item.Row,modal);};grid.UnloadingRow+=(_,e)=>e.Row.ContextMenu=null;
@@ -42,9 +42,19 @@ internal sealed partial class DeskWindow
             var view=new ListCollectionView(rows);view.GroupDescriptions.Add(new PropertyGroupDescription("Date"));grid.ItemsSource=view;count.Text=rows.Length==0?"表示する予定はありません。":rows.Length+"件";
         }
         void Detail(){if(grid.SelectedItem is ListEntry item)modal(()=>OpenAgendaRow(item.Row));}
-        var footer=new WrapPanel();Add(footer,Tool("edit","詳細を開く",Detail),Tool("spreadsheet","選択授業の出欠簿",()=>{if(grid.SelectedItem is ListEntry item&&item.Row.Lesson is Lesson lesson)modal(()=>OpenAttendance(lesson));}),Text("日付ごとに表示 · Google予定は読み取り専用",12,false,Muted));DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
+        var footer=new WrapPanel();var detail=Tool("edit","詳細を開く",Detail);var attendance=Tool("spreadsheet","選択授業の出欠簿",()=>{if(grid.SelectedItem is ListEntry item&&item.Row.Lesson is Lesson lesson)modal(()=>OpenAttendance(lesson));});
+        var hint=Text("",12,false,Muted);
+        void SelectionState()
+        {
+            bool selected=grid.SelectedItem is ListEntry;
+            detail.IsEnabled=selected;attendance.IsEnabled=grid.SelectedItem is ListEntry entry&&entry.Row.Lesson!=null&&entry.Row.Lesson.State is "confirmed" or "estimated" or "remaining";
+            hint.Text=!selected?"行を選択すると操作できます。":attendance.IsEnabled?"ダブルクリック・Enterで詳細。":"ダブルクリック・Enterで詳細。出欠簿は対象授業のみ。";
+            clear.IsEnabled=query.Text.Length>0;
+        }
+        grid.SelectionChanged+=(_,_)=>SelectionState();
+        Add(footer,detail,attendance,hint);DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         grid.MouseDoubleClick+=(_,_)=>Detail();grid.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;Detail();}};
-        query.TextChanged+=(_,_)=>Fill();Fill();root.Children.Add(grid);return root;
+        query.TextChanged+=(_,_)=>{Fill();SelectionState();};Fill();SelectionState();root.Children.Add(grid);return root;
     }
     private FrameworkElement WeekTimeline(Action refresh,Action<Action> modal)
     {
