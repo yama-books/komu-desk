@@ -6,7 +6,7 @@ Local-first Windows desktop planner for teachers: timetable, calendar, lesson co
 
 ## 設計方針
 - Windows向け。時間割・年間予定・授業計上・進度・名列・出欠・タスク・帳票はローカル処理。
-- 外部通信は任意の Google Calendar 読み取り連携と必要なOAuth、および任意のGitHub Releases更新のみ。Google Tasks、外部AI、テレメトリ、クラウド保存なし。
+- 外部通信は任意の Google Calendar 読み取り連携・必要なOAuth・任意のGitHub Releases更新。評価版の限定送信は明示設定・所有カレンダー・送信確認等の条件付きで、機密データのない試用環境のみ。Google Tasks、外部AI、テレメトリ、クラウド保存なし。
 - 既存Excelを読み取り専用で取り込み、授業数を再計算。原本・実データ・個人情報は公開しない。
 - オフラインで主要機能が完結することを必須とする。
 
@@ -23,7 +23,7 @@ Local-first Windows desktop planner for teachers: timetable, calendar, lesson co
 日本語セットアップで配置先、スタートメニュー、デスクトップ・自動起動を設定します。管理者権限不要のユーザー単位、既存ZIP更新方式継続。未署名の候補、実機検収と公開は別工程。[インストーラー仕様](docs/INSTALLER.md)。
 
 ## 状態
-2026-12-08：v0.1.28-preview 更新候補を準備中。S0–S5統合候補はCI合格済み。配布用ZIPの検証と校務端末の安全受入を区別する。通常のGoogle連携は読み取り専用。現行公開版はv0.1.26-preview。詳細：[更新候補・実機検収](docs/RELEASE_V028_ACCEPTANCE.md)。
+2026-12-11：公開評価版 v0.1.36-preview。次期 v0.1.37-preview は日常UI・Excel表示値・同期復旧・時間記録の統合候補。候補CI、配布承認、公開、実機検収は別工程です。[次期変更](docs/DAILY_ABC_NEXT.md)。
 
 2026-11-24：App Factory [Issue #23](https://github.com/moyashimisosoup/app-factory/issues/23) からPublicリポジトリを生成し、初期設計を保存。実装、CI、配布、Windows実機確認は未実施。ソース公開とアプリ配布は別工程。
 
