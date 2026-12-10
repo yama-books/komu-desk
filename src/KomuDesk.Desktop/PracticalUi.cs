@@ -72,13 +72,23 @@ internal sealed partial class DeskWindow
         IEnumerable<DependencyObject> Walk(DependencyObject node){yield return node;for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)foreach(var child in Walk(VisualTreeHelper.GetChild(node,i)))yield return child;}
         T Find<T>(string name) where T:FrameworkElement=>Walk(this).OfType<T>().First(x=>System.Windows.Automation.AutomationProperties.GetName(x)==name);
         void Click(string name){Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();}
+        void AddFromMenu(string name)
+        {
+            var add=Find<Button>("追加");
+            if(Walk(this).OfType<Button>().Any(b=>System.Windows.Automation.AutomationProperties.GetName(b)==name))throw new InvalidOperationException("duplicate creation control");
+            add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+            var menu=add.ContextMenu??throw new InvalidOperationException("add menu missing");
+            if(!menu.IsOpen)throw new InvalidOperationException("add menu not opened");
+            var choice=menu.Items.OfType<MenuItem>().Single(x=>Equals(x.Header,name));
+            menu.IsOpen=false;choice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));UpdateLayout();
+        }
         var oldDay=day;var empty=Enumerable.Range(0,365).Select(i=>DateTime.Today.AddDays(i)).First(d=>LessonEngine.Day(data,d,DateTime.Now).Lessons.Count==0);
         day=empty;RenderWidget();UpdateLayout();Find<Button>("空の時間割を展開");Click("空の時間割を展開");Find<Button>("時間割を折りたたむ");Click("時間割を折りたたむ");
         var scroll=Find<ScrollViewer>("デスクトップのスクロール");if(!SystemParameters.HighContrast){scroll.ApplyTemplate();if(scroll.Resources[typeof(ScrollBar)] is not System.Windows.Style||scroll.Template.FindName("PART_VerticalScrollBar",scroll) is not ScrollBar sb||sb.Width!=9)throw new InvalidOperationException("slim scrollbar");}
         day=oldDay;RenderWidget();Width=1360;Height=900;agendaDate=DateTime.Today;agendaMode="月";Content=BuildManagementContent("calendar");UpdateLayout();
         if(Walk(this).OfType<Button>().Count(b=>b.MinHeight>=138&&b.Content is StackPanel)<42)throw new InvalidOperationException("large month");
-        Click("新しい予定");Find<TextBox>("予定名").Text="架空の並行入力";var draft=calendarDraft;Click("次へ");if(!ReferenceEquals(draft,calendarDraft)||Find<TextBox>("予定名").Text!="架空の並行入力")throw new InvalidOperationException("draft lost while navigating");Click("閲覧中の日付を使う");Click("保存");if(calendarDraft!=null||!data.Events.Any(e=>e.Title=="架空の並行入力"&&e.Date==SchoolData.Iso(agendaDate)))throw new InvalidOperationException("inline event save");
-        Click("新しいタスク");Find<TextBox>("タスク名").Text="架空タスク";Click("保存");if(calendarDraft!=null||!data.Tasks.Any(t=>t.Title=="架空タスク"))throw new InvalidOperationException("inline task save");
+        AddFromMenu("新しい予定");Find<TextBox>("予定名").Text="架空の並行入力";var draft=calendarDraft;Click("次へ");if(!ReferenceEquals(draft,calendarDraft)||Find<TextBox>("予定名").Text!="架空の並行入力")throw new InvalidOperationException("draft lost while navigating");Click("閲覧中の日付を使う");Click("保存");if(calendarDraft!=null||!data.Events.Any(e=>e.Title=="架空の並行入力"&&e.Date==SchoolData.Iso(agendaDate)))throw new InvalidOperationException("inline event save");
+        AddFromMenu("新しいタスク");Find<TextBox>("タスク名").Text="架空タスク";Click("保存");if(calendarDraft!=null||!data.Tasks.Any(t=>t.Title=="架空タスク"))throw new InvalidOperationException("inline task save");
         Click("授業管理");Click("授業数");
         var rangeStart=SchoolData.ParseDate(data.YearFrom);var rangeEnd=rangeStart.AddDays(60);
         var pickers=Walk(this).OfType<DatePicker>().ToArray();
@@ -92,6 +102,6 @@ internal sealed partial class DeskWindow
         Find<Button>("Excelに保存");
         Find<ComboBox>("帳票対象授業").SelectedValue="";UpdateLayout();
         Click("授業日・進度");if((string?)Find<ComboBox>("授業日対象授業").SelectedValue!="")throw new InvalidOperationException("clear shared group filter");
-        Click("カレンダー");Click("新しい予定");UpdateLayout();
+        Click("カレンダー");AddFromMenu("新しい予定");UpdateLayout();
     }
 }
