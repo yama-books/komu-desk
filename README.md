@@ -23,7 +23,7 @@ Local-first Windows desktop planner for teachers: timetable, calendar, lesson co
 日本語セットアップで配置先、スタートメニュー、デスクトップ・自動起動を設定します。管理者権限不要のユーザー単位、既存ZIP更新方式継続。未署名の候補、実機検収と公開は別工程。[インストーラー仕様](docs/INSTALLER.md)。
 
 ## 状態
-2026-12-11：公開評価版 v0.1.36-preview。次期 v0.1.37-preview は日常UI・Excel表示値・同期復旧・時間記録の統合候補。候補CI、配布承認、公開、実機検収は別工程です。[次期変更](docs/DAILY_ABC_NEXT.md)。
+2026-12-11：公開評価版 v0.1.37-preview。次期 v0.1.38-preview は表示文言・選択欄の共通改善候補。[監査内容](docs/UI_LABEL_AUDIT.md)。実機・通信検収は別工程です。
 
 2026-11-24：App Factory [Issue #23](https://github.com/moyashimisosoup/app-factory/issues/23) からPublicリポジトリを生成し、初期設計を保存。実装、CI、配布、Windows実機確認は未実施。ソース公開とアプリ配布は別工程。
 
