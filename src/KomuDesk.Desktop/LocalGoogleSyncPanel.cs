@@ -49,6 +49,7 @@ internal sealed partial class DeskWindow
         void Toggle(){options.Visibility=enabled.IsChecked==true?Visibility.Visible:Visibility.Collapsed;calendar.IsEnabled=old==null;remember.Visibility=LocalGoogleReady?Visibility.Visible:Visibility.Collapsed;}
         void Refresh(bool initial)
         {
+            if(id!=null)old=localGoogleSync?.Links.GetValueOrDefault(id);
             var desired=old?.CalendarId??calendar.SelectedValue as string??localGoogleSync?.DefaultCalendar??"";
             var choices=OwnedSyncChoices();calendar.ItemsSource=choices;calendar.SelectedValue=desired;
             if(calendar.SelectedIndex<0&&old==null&&choices.Length==1)calendar.SelectedIndex=0;
@@ -83,7 +84,7 @@ internal sealed partial class DeskWindow
         if(activeLocalSyncId==item.Id){error="この予定の同期中です。終了後に編集してください。";return false;}
         if(fields.Enabled.IsChecked!=true)return true;
         if(!ValidationProfile.AllowsTitle(item.Title)){error="検収版では「KOMU DESK 架空同期検査」「KOMU DESK 架空同期検査（更新）」「KOMU DESK 架空同期検査（時刻）」だけ送信できます。";return false;}
-        if(!LocalGoogleReady||privateRosterOpen||updateBusy||fields.Calendar.SelectedValue is not string cal||(!googleState!.Session.SelectedIds.Contains(cal)&&googleState.Session.SelectedIds.Count>=20)||!OwnedSyncChoices().Any(c=>c.Id==cal)||fields.Original!=null&&fields.Original.CalendarId!=cal){error="同期先・権限を確認するか、チェックを外してローカルに保存してください。";return false;}
+        if(!LocalGoogleReady||privateRosterOpen||updateBusy||fields.Calendar.SelectedValue is not string cal||(!googleState!.Session.SelectedIds.Contains(cal)&&googleState.Session.SelectedIds.Count>=20)||!OwnedSyncChoices().Any(c=>c.Id==cal)||localGoogleSync!.Links.TryGetValue(item.Id,out var currentLink)&&currentLink.CalendarId!=cal){error="同期先・権限を確認するか、チェックを外してローカルに保存してください。";return false;}
         try{OwnedCalendarEditClient.ValidateDraft(LocalDraft(item,fields.Duration.SelectedItem is int n?n:60));return true;}
         catch{error="Googleへ同期する予定名・時刻を確認してください。";return false;}
     }
@@ -102,6 +103,7 @@ internal sealed partial class DeskWindow
             }
             string cal=(string)fields.Calendar.SelectedValue;
             if(!EnsureLocalCalendarSelected(cal)){googleStatus="ローカル保存済み・同期先を保存できません。";return;}
+            if(old!=null&&old.CalendarId!=cal){googleStatus="ローカル保存済み・以前の同期先と異なるため送信しません。";return;}
             var link=old==null?new LocalGoogleLink(cal,Guid.NewGuid().ToString("N"),minutes,true,"pending",null):old with{Minutes=minutes,Enabled=true,Status="pending"};
             state.Links[item.Id]=link;
             if(!demo)LocalGoogleSyncVault.Save(state);localGoogleSync=state; // durable intent before any network

@@ -113,8 +113,12 @@ internal sealed partial class DeskWindow
         if(!demo)return;
         var old=googleState!;
         googleState=old with{Session=old.Session with{SelectedIds=new()}};
-        var controls=AddLocalSyncFields(new StackPanel(),data.Events.First().Id,true)!;
-        if(!controls.Enabled.IsEnabled||!EnsureLocalCalendarSelected("fictional-owned"))throw new InvalidOperationException("existing local sync without selected calendar");
+        var unlinked=new LocalEvent{Title="架空未同期",Date=SchoolData.Iso(DateTime.Today)};data.Events.Add(unlinked);
+        var controls=AddLocalSyncFields(new StackPanel(),unlinked.Id,true)!;
+        if(!controls.Enabled.IsEnabled||controls.Calendar.Items.Count!=1||!EnsureLocalCalendarSelected("fictional-owned"))throw new InvalidOperationException("existing unlinked local sync without selected calendar");
+        var onlyReader=googleState!;googleState=onlyReader with{Session=onlyReader.Session with{Calendars=onlyReader.Session.Calendars.Where(c=>c.AccessRole=="reader").ToList()}};
+        if(AddLocalSyncFields(new StackPanel(),unlinked.Id,true)!.Enabled.IsEnabled)throw new InvalidOperationException("reader-only calendar must not enable write");
+        googleState=onlyReader;data.Events.Remove(unlinked);
         var e=data.Events.First();var before=localGoogleSync!.Links[e.Id].EventId;
         data.Tasks.Add(new Todo{Title="架空期限付き",Due="2030-04-04"});
         data.Tasks.Add(new Todo{Title="架空期限なし",Done=true});
