@@ -1,0 +1,96 @@
+name: Publish approved verified v0.1.37 draft
+on:
+  push:
+    branches: [release/app034-v037-preview]
+    paths: ['.github/workflows/approve-v037-preview.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: app034-v037-preview-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify approved exact draft, source, merged tree and CI then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          target=fb18be34e53243d12a2a6e7186ee651d6762bc14
+          main=9d9e56df8fda1c3fc7b761c9daf7ee5e57138f31
+          tag=v0.1.37-preview
+          id=477114998
+          gh api repos/$GH_REPO/actions/runs/48611672701 | jq -e --arg t "$target" '.head_sha==$t and .conclusion=="success"'
+          gh api repos/$GH_REPO/actions/runs/48611672701/jobs --jq '.jobs | length == 6 and all(.[]; .conclusion=="success")' | grep -Fx true
+          gh api repos/$GH_REPO/actions/runs/48616199801 | jq -e '.head_sha=="7b4b41a03a308732faad47efe9d7900bdebf16c8" and .conclusion=="success"'
+          gh api repos/$GH_REPO/pulls/55 | jq -e --arg t "$target" --arg m "$main" '.merged and .head.sha==$t and .merge_commit_sha==$m'
+          test "$(gh api repos/$GH_REPO/branches/main --jq .commit.sha)" = "$main"
+          test "$(gh api repos/$GH_REPO/git/commits/$main --jq .tree.sha)" = "$(gh api repos/$GH_REPO/git/commits/$target --jq .tree.sha)"
+          gh api repos/$GH_REPO/releases/$id >/tmp/draft.json
+          jq -e --arg t "$target" '.draft and .prerelease and .tag_name=="v0.1.37-preview" and .target_commitish==$t and (.assets|length)==6' /tmp/draft.json
+          cat >/tmp/expected <<'EOF'
+          KOMU-DESK-Setup.exe 54536056 edff62004c72288d9727ecc23723a9e80a4342d3bec8ccc0bd78f74e035e42ef
+          KOMU-DESK-Web-Setup.exe 2121544 b15ffc5101672a9d4a6d215dee2cd9400b6172395490c30ca5253897c3415d98
+          komu-desk-windows-x64-preview.zip 77309243 ff6ffb876af07ff0841a03998ef310fbb4ea45266ba09880b335def7a25e37b2
+          SETUP-SHA256.txt 86 2f5b9c391e3afd77d03bf680e811baf9de7319533bbfc48d7bd3f6be0a0052c9
+          SHA256SUMS.txt 100 954ef92fb3349ad936e71bcd2713f6e156f866cb29eba137c22b0dcdfefc0c55
+          WEB-SETUP-SHA256.txt 90 74cd78589843feb0d5d06bcc1318a2de437491375206f78c662838f903afc639
+          EOF
+          while read -r n s h; do
+            jq -e --arg n "$n" --argjson s "$s" --arg d "sha256:$h" 'any(.assets[]; .name==$n and .size==$s and .digest==$d and .state=="uploaded")' /tmp/draft.json
+          done </tmp/expected
+          if gh api repos/$GH_REPO/git/ref/tags/$tag >/dev/null 2>&1; then
+            test "$(gh api repos/$GH_REPO/git/ref/tags/$tag --jq .object.sha)" = "$target"
+          fi
+          gh api --method PATCH repos/$GH_REPO/releases/$id -F draft=false -F prerelease=true >/tmp/public.json
+          jq -e '.draft==false and .prerelease and (.assets|length)==6' /tmp/public.json
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$tag --jq .object.sha)" = "$target"
+          while read -r n s h; do
+            jq -e --arg n "$n" --argjson s "$s" --arg d "sha256:$h" 'any(.assets[]; .name==$n and .size==$s and .digest==$d)' /tmp/public.json
+          done </tmp/expected
+          jq '{id,tag_name,published_at,target_commitish,assets:[.assets[]|{name,size,digest}]}' /tmp/public.json
+  public-download:
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fb18be34e53243d12a2a6e7186ee651d6762bc14
+      - name: Download and verify six public assets without authentication
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='https://github.com/yama-books/komu-desk/releases/download/v0.1.37-preview'
+          $release=Invoke-RestMethod 'https://api.github.com/repos/yama-books/komu-desk/releases/tags/v0.1.37-preview'
+          if($release.draft -or !$release.prerelease -or $release.assets.Count -ne 6){throw 'Release state mismatch'}
+          New-Item -ItemType Directory dist | Out-Null
+          foreach($a in $release.assets){
+            $name=$a.name
+            if($name -notin @('KOMU-DESK-Setup.exe','KOMU-DESK-Web-Setup.exe','komu-desk-windows-x64-preview.zip','SETUP-SHA256.txt','WEB-SETUP-SHA256.txt','SHA256SUMS.txt')){throw 'Unexpected file'}
+            $out=Join-Path dist $name
+            & curl.exe --fail --location --retry 3 --max-time 180 "$base/$name" --output $out
+            if($LASTEXITCODE -ne 0 -or ('sha256:'+(Get-FileHash $out -Algorithm SHA256).Hash.ToLowerInvariant()) -ne $a.digest -or (Get-Item $out).Length -ne $a.size){throw "Public asset mismatch: $name"}
+            Write-Host "Public SHA256 PASS: $name"
+          }
+      - name: Verify published updater ZIP and actual candidate UI and installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Expand-Archive -LiteralPath dist/komu-desk-windows-x64-preview.zip -DestinationPath public-app
+          $exe=(Resolve-Path public-app/KOMU-DESK.exe).Path
+          $p=Start-Process -FilePath $exe -ArgumentList @('--verify-update-package','dist/komu-desk-windows-x64-preview.zip','dist/SHA256SUMS.txt','v0.1.37-preview','public-extracted') -PassThru
+          if(!$p.WaitForExit(120000)){$p.Kill();throw 'Package verification timeout'}
+          if($p.ExitCode -ne 0 -or !(Test-Path public-extracted/KOMU-DESK.exe)){throw 'Published update package rejected'}
+          $p=Start-Process -FilePath $exe -ArgumentList @('--smoke','public-sync.png','--local-sync-test') -PassThru
+          if(!$p.WaitForExit(30000)){$p.Kill();throw 'Published sync UI timeout'}
+          if($p.ExitCode -ne 0 -or !(Test-Path public-sync.png)){throw 'Published sync UI failed'}
+          ./installer/verify-installer.ps1 -Setup dist/KOMU-DESK-Setup.exe
+          Write-Host 'Public package, sync UI and offline installer PASS.'
