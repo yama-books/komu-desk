@@ -24,13 +24,14 @@ internal sealed partial class DeskWindow
         }
         var e=data.Events.Find(x=>x.Id==key);return e==null?null:LocalDraft(e,link.Minutes);
     }
-    private List<BulkSyncRow> BuildBulkRows(string calendar,string undated,bool events,bool tasks)
+    private List<BulkSyncRow> BuildBulkRows(string calendar,string undated,bool events,bool tasks,bool pendingOnly=false)
     {
         var rows=new List<BulkSyncRow>();
         var state=localGoogleSync!;
         void AddRow(string key,string kind,string title,string date,string? taskDate)
         {
             var old=state.Links.GetValueOrDefault(key);
+            if(pendingOnly&&(old==null||!old.Enabled||old.Status!="pending"||old.CalendarId!=calendar))return;
             if(old!=null&&old.CalendarId!=calendar){rows.Add(new(key,kind,title,date,"別の同期先・対象外",null,null));return;}
             try
             {
@@ -55,9 +56,10 @@ internal sealed partial class DeskWindow
         var choose=new ComboBox{ItemsSource=OwnedSyncChoices(),DisplayMemberPath="Name",SelectedValuePath="Id",SelectedValue=localGoogleSync!.DefaultCalendar,MinHeight=34};
         if(choose.SelectedIndex<0&&choose.Items.Count==1)choose.SelectedIndex=0;
         var events=new CheckBox{Content="既存のローカル予定",IsChecked=true};var tasks=new CheckBox{Content="既存のタスク（完了済み含む）",IsChecked=true};
+        var pendingOnly=new CheckBox{Content="同期待ちだけ（再送の確認）",IsChecked=false};
         var date=new DatePicker{SelectedDate=DateTime.Today};var remember=new CheckBox{Content="このカレンダーを今後の予定同期先にする",IsChecked=true};
         var note=Text("Googleカレンダー上にタスクを終日予定として登録します。期限なしは指定日に表示し、元の期限は変更しません。以前と異なる同期先には複製しません。",12,false,Muted);note.TextWrapping=TextWrapping.Wrap;
-        Add(top,Text("一括同期",21,true),Text("送信先と内容を確認してください。名列・出欠・授業実績は含みません。",12,false,Muted),choose,events,tasks,Text("期限なしタスクの表示日（初回登録時）",12,false,Muted),date,remember,note);
+        Add(top,Text("一括同期",21,true),Text("送信先と内容を確認してください。名列・出欠・授業実績は含みません。",12,false,Muted),choose,events,tasks,pendingOnly,Text("期限なしタスクの表示日（初回登録時）",12,false,Muted),date,remember,note);
         var footer=new StackPanel();DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         var status=Text("",12,false,Muted);status.TextWrapping=TextWrapping.Wrap;
         var actions=new WrapPanel();Add(footer,status,actions);
@@ -69,11 +71,11 @@ internal sealed partial class DeskWindow
         var close=Btn("閉じる",w.Close);Add(actions,send,stop,close);
         void Refresh()
         {
-            rows=choose.SelectedValue is string cal&&date.SelectedDate is DateTime day?BuildBulkRows(cal,SchoolData.Iso(day),events.IsChecked==true,tasks.IsChecked==true):new();
+            rows=choose.SelectedValue is string cal&&date.SelectedDate is DateTime day?BuildBulkRows(cal,SchoolData.Iso(day),events.IsChecked==true,tasks.IsChecked==true,pendingOnly.IsChecked==true):new();
             grid.ItemsSource=rows;send.IsEnabled=!sending&&rows.Any(r=>r.Eligible);
-            status.Text=rows.Count==0?"所有する同期先を選択してください。":$"対象 {rows.Count(r=>r.Eligible)}件 / 確認・対象外 {rows.Count(r=>!r.Eligible)}件";
+            status.Text=choose.SelectedValue is not string?"所有する同期先を選択してください。":rows.Count==0?"対象項目はありません。":$"対象 {rows.Count(r=>r.Eligible)}件 / 確認・対象外 {rows.Count(r=>!r.Eligible)}件";
         }
-        choose.SelectionChanged+=(_,_)=>Refresh();date.SelectedDateChanged+=(_,_)=>Refresh();events.Click+=(_,_)=>Refresh();tasks.Click+=(_,_)=>Refresh();
+        choose.SelectionChanged+=(_,_)=>Refresh();date.SelectedDateChanged+=(_,_)=>Refresh();events.Click+=(_,_)=>Refresh();tasks.Click+=(_,_)=>Refresh();pendingOnly.Click+=(_,_)=>{if(pendingOnly.IsChecked==true)remember.IsChecked=false;Refresh();};
         send.Click+=async (_,_)=>{
             if(sending||localGoogleBusy||choose.SelectedValue is not string cal)return;
             var selected=rows.Where(r=>r.Eligible).ToArray();
@@ -84,10 +86,11 @@ internal sealed partial class DeskWindow
             {
                 if(!EnsureLocalCalendarSelected(cal))throw new InvalidOperationException("同期先の設定に失敗しました。");
                 var next=localGoogleSync!.Copy();
-                if(remember.IsChecked==true){next.DefaultCalendar=cal;next.DefaultEnabled=true;}
+                if(remember.IsChecked==true&&pendingOnly.IsChecked!=true){next.DefaultCalendar=cal;next.DefaultEnabled=true;}
                 foreach(var row in selected)
                 {
                     var link=row.Link! with{Enabled=true,Status="pending"};
+                    if(pendingOnly.IsChecked==true&&(!next.Links.TryGetValue(row.Key,out var pending)||!pending.Enabled||pending.Status!="pending"||pending.CalendarId!=cal||pending.EventId!=link.EventId))throw new InvalidOperationException("同期待ちの状態が変わりました。再確認してください。");
                     if(DraftForSyncKey(row.Key,link)!=row.Draft)throw new InvalidOperationException("一覧の内容が変更されました。再確認してください。");
                     next.Links[row.Key]=link;
                 }
@@ -129,6 +132,11 @@ internal sealed partial class DeskWindow
         localGoogleSync.Links[undated.Key]=undated.Link!;
         var repeated=BuildBulkRows("fictional-owned","2030-04-06",true,true).Single(r=>r.Key==undated.Key);
         if(repeated.Link!.EventId!=undated.Link!.EventId||repeated.Draft!.Start!="2030-04-05")throw new InvalidOperationException("undated retry stable");
+        localGoogleSync.Links[undated.Key]=undated.Link! with{Status="pending",Enabled=true};
+        var pending=BuildBulkRows("fictional-owned","2030-04-06",true,true,true);
+        if(!pending.Any(r=>r.Key==undated.Key&&r.Link!.EventId==undated.Link!.EventId)||pending.Any(r=>r.Link==null||!r.Link.Enabled||r.Link.Status!="pending")||pending.Any(r=>r.Key==dated.Key))throw new InvalidOperationException("pending retry must exclude new items");
+        localGoogleSync.Links[undated.Key]=undated.Link! with{Status="conflict",Enabled=true};
+        if(BuildBulkRows("fictional-owned","2030-04-06",true,true,true).Any(r=>r.Key==undated.Key)||BuildBulkRows("other","2030-04-06",true,true,true).Count!=0)throw new InvalidOperationException("pending retry must exclude conflicts and other calendars");
         if(BuildBulkRows("other","2030-04-05",true,true).Single(r=>r.Key==e.Id).Eligible)throw new InvalidOperationException("bulk cross calendar duplication");
         googleState=old;
     }
