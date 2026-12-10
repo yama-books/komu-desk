@@ -50,7 +50,7 @@ internal sealed partial class DeskWindow
     {
         var tone=ToneFor(row);var p=new DockPanel{LastChildFill=true};var mark=ToneMark(tone,12);DockPanel.SetDock(mark,Dock.Left);p.Children.Add(mark);
         var t=Text(row.Title,11,false,Ink);t.TextWrapping=TextWrapping.NoWrap;t.TextTrimming=TextTrimming.CharacterEllipsis;p.Children.Add(t);
-        var card=ToneCard(p,tone);card.ToolTip=row.Time+" "+row.Title+" · "+StateText(row);card.Padding=new Thickness(3,1,3,1);card.Margin=new Thickness(0,1,0,1);card.ContextMenu=AgendaContextMenu(row,modal);return card;
+        var card=ToneCard(p,tone);card.ToolTip=row.Time+" "+row.Title+" · "+StateText(row);card.Padding=new Thickness(3,1,3,1);card.Margin=new Thickness(0,1,0,1);card.ContextMenu=AgendaContextMenu(row,modal);card.MouseLeftButtonUp+=(_,e)=>{e.Handled=true;modal(()=>OpenAgendaRow(row));};return card;
     }
     private static void PaintAgenda(Button button,AgendaTone tone)
     {

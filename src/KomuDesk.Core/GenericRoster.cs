@@ -37,7 +37,7 @@ public static class GenericRoster
     }
     public static Encoding Cp932(){Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);return Encoding.GetEncoding(932,EncoderFallback.ExceptionFallback,DecoderFallback.ExceptionFallback);}
     public static string[] Roles=>Aliases.Values.Distinct().Order().ToArray();
-    public static RosterSheet[] ReadFile(string path,Encoding? csvEncoding=null,bool isolateSheets=false)
+    public static RosterSheet[] ReadFile(string path,Encoding? csvEncoding=null,bool isolateSheets=false,bool visibleOnly=false)
     {
         string ext=Path.GetExtension(path).ToLowerInvariant();
         if(ext is ".xlsx" or ".xlsm")
@@ -45,11 +45,12 @@ public static class GenericRoster
             using var wb=new LegacyWorkbook(path);var result=new List<RosterSheet>();int total=0;
             foreach(var sheet in wb.SheetNames)
             {
+                if(visibleOnly&&(wb.IsHidden(sheet)||sheet.Equals("SelectOption",StringComparison.OrdinalIgnoreCase)))continue;
                 try
                 {
                     var visibility=wb.SheetVisibility(sheet);
                     // Ignore formatting-only empty cells, not cached formulas/errors or values.
-                    var cells=wb.Rows(sheet,ignoreFormattingOnly:true).SelectMany(r=>r.Value.Where(c=>c.Value.Value!=""||c.Value.HasFormula||c.Value.Error).Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),c.Value.Display??c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing,c.Value.Display==null?null:c.Value.Value))).ToArray();
+                    var cells=wb.Rows(sheet,ignoreFormattingOnly:true,visible:visibleOnly?visibility:null).SelectMany(r=>r.Value.Where(c=>c.Value.Value!=""||c.Value.CacheMissing||c.Value.Error).Select(c=>new RosterCell(r.Key,ColumnNumber(c.Key),visibleOnly&&c.Value.DisplayUnsupported?"（表示形式未対応）":c.Value.Display??c.Value.Value,c.Value.HasFormula,c.Value.Error||c.Value.CacheMissing||visibleOnly&&c.Value.DisplayUnsupported,visibleOnly||c.Value.Display==null?null:c.Value.Value))).ToArray();
                     ValidateCells(new(sheet,cells));Need(total+cells.Length<=MaxCells,"名列セル数が上限を超えています。");total+=cells.Length;
                     result.Add(new(sheet,cells,visibility.Hidden,visibility.HiddenRows,visibility.HiddenColumns,visibility.Merges));
                 }
@@ -96,7 +97,7 @@ public static class GenericRoster
     public static Dictionary<string,int> HeaderRoles(RosterSheet sheet,int header,int left,int right)
     {
         var roles=new Dictionary<string,int>();
-        foreach(var cell in sheet.Cells.Where(c=>c.Row==header&&c.Column>=left&&c.Column<=right&&!c.Formula&&!c.Invalid).OrderBy(c=>c.Column))
+        foreach(var cell in sheet.Cells.Where(c=>c.Row==header&&c.Column>=left&&c.Column<=right&&!c.Invalid).OrderBy(c=>c.Column))
             if(Aliases.TryGetValue(Header(cell.Value),out var role))roles.TryAdd(role,cell.Column);
         return roles;
     }
@@ -108,7 +109,7 @@ public static class GenericRoster
         var headers=new List<(int Row,int First,int Last,Dictionary<string,int> Roles)>();
         foreach(var row in groups)
         {
-            var cells=row.Where(c=>!c.Invalid&&!c.Formula&&Aliases.ContainsKey(Header(c.Value))).OrderBy(c=>c.Column).ToArray();
+            var cells=row.Where(c=>!c.Invalid&&Aliases.ContainsKey(Header(c.Value))).OrderBy(c=>c.Column).ToArray();
             var roles=new Dictionary<string,int>();int first=0,last=0;
             void Flush(){if(roles.ContainsKey("number")&&HasName(roles))headers.Add((row.Key,first,last,new(roles)));roles.Clear();first=0;last=0;}
             foreach(var c in cells)
@@ -169,9 +170,9 @@ public static class GenericRoster
                 string code=V("student-code");string grade="",cls="";
                 bool numberOk=int.TryParse(Norm(V("number")),NumberStyles.None,CultureInfo.InvariantCulture,out int number)&&number is >=1 and <=9999;
                 string reason="",status="candidate";
-                if(cells.All(c=>string.IsNullOrWhiteSpace(c.Value)&&!c.Invalid&&!c.Formula)){status="blank";reason="空欄";}
+                if(cells.All(c=>string.IsNullOrWhiteSpace(c.Value)&&!c.Invalid)){status="blank";reason="空欄";}
                 else if(sheet.Hidden||hiddenRows.Contains(pair.Key)||cells.Any(c=>hiddenColumns.Contains(c.Column))){status="review";reason="非表示シート・行・列の内容を確認";}
-                else if(cells.Any(c=>c.Invalid||c.Formula)){status="review";reason="数式キャッシュまたはエラーを確認";}
+                else if(cells.Any(c=>c.Invalid&&region.Roles.Values.Contains(c.Column))){status="review";reason="登録対象セルの表示値を確認（表示形式・未計算・エラー）";}
                 else if(string.IsNullOrWhiteSpace(name)||!numberOk){status="review";reason="氏名・出席番号が不足または不正";}
                 else
                 {
@@ -192,7 +193,7 @@ public static class GenericRoster
         {
             var cells=pair.Value.Where(c=>!used.Contains((c.Row,c.Column))).ToArray();
             if(cells.Length==0)continue;
-            bool empty=cells.All(c=>string.IsNullOrWhiteSpace(c.Value)&&!c.Invalid&&!c.Formula);
+            bool empty=cells.All(c=>string.IsNullOrWhiteSpace(c.Value)&&!c.Invalid);
             output.Add(new(sheet.Name,pair.Key,cells.Min(c=>c.Column),cells.Max(c=>c.Column),"","",null,"","","",empty?"blank":"outside",empty?"空欄":"領域外・追加欄候補",cells));
         }
         var duplicate=output.Where(x=>x.Status=="candidate").GroupBy(x=>(x.ClassId,x.Number)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();

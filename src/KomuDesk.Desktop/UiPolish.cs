@@ -60,17 +60,20 @@ internal sealed partial class DeskWindow
         for(int i=0;i<7;i++)g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(dayWidth)});
         for(int i=0;i<3;i++)g.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         void Put(UIElement element,int row,int col){Grid.SetRow(element,row);Grid.SetColumn(element,col);g.Children.Add(element);}
+        var detailHost=new ContentControl{Content=DayDetail(agendaDate,modal)};var headers=new List<(DateTime Date,Button Button)>();
+        void Choose(DateTime date){agendaDate=date;detailHost.Content=DayDetail(date,modal);foreach(var h in headers){h.Button.BorderBrush=h.Date==date?Ink:Line;h.Button.Background=h.Date==date?Soft:White;}}
         Put(Text("終日等",12,true,Muted),1,0);
         var ruler=new Canvas{Height=(hi-lo)*hour,Width=rulerWidth};
         for(int h=lo;h<hi;h++){var label=Text(h.ToString("00")+":00",11,false,Muted);Canvas.SetTop(label,(h-lo)*hour);ruler.Children.Add(label);}Put(ruler,2,0);
         for(int i=0;i<7;i++)
         {
-            var d=dates[i];var select=WidgetButton(DayText(d),DayText(d),()=>{agendaDate=d;refresh();});select.Margin=new Thickness(2);if(d==agendaDate){select.BorderBrush=Ink;select.Background=Soft;}select.ContextMenu=CalendarDayMenu(d,modal);Put(select,0,i+1);
+            var d=dates[i];var select=WidgetButton(DayText(d),DayText(d),()=>Choose(d));select.Margin=new Thickness(2);if(d==agendaDate){select.BorderBrush=Ink;select.Background=Soft;}select.ContextMenu=CalendarDayMenu(d,modal);select.PreviewMouseDoubleClick+=(_,e)=>{e.Handled=true;OpenDayDetail(d);};headers.Add((d,select));Put(select,0,i+1);
             var floating=new StackPanel{Margin=new Thickness(2)};
             var lessons=rows[i].Where(r=>r.Source=="lesson").ToArray();if(lessons.Length>0)floating.Children.Add(LessonBadges(lessons,modal));
             foreach(var r in rows[i].Where(r=>r.Source!="lesson"&&!r.StartMinute.HasValue)){var b=WidgetButton(Text(r.Time+" "+r.Title,11),r.Title+" "+StateText(r),()=>modal(()=>OpenAgendaRow(r)));b.ContextMenu=AgendaContextMenu(r,modal);PaintAgenda(b,ToneFor(r));b.Margin=new Thickness(0,1,0,1);floating.Children.Add(b);}
             Put(floating,1,i+1);
             var canvas=new Canvas{Height=(hi-lo)*hour,Width=dayWidth,Background=d==DateTime.Today?Soft:White,ClipToBounds=true,ContextMenu=CalendarDayMenu(d,modal)};
+            canvas.MouseLeftButtonDown+=(_,e)=>{if(e.ClickCount==2&&e.OriginalSource==canvas){e.Handled=true;OpenDayDetail(d);}};
             for(int h=lo;h<hi;h++){var line=new Border{Width=dayWidth,Height=1,Background=Line};Canvas.SetTop(line,(h-lo)*hour);canvas.Children.Add(line);}
             foreach(var item in Agenda.Place(rows[i].Where(r=>r.Source!="lesson")))
             {
@@ -84,6 +87,6 @@ internal sealed partial class DeskWindow
             Put(canvas,2,i+1);
         }
         root.Children.Add(new ScrollViewer{Content=g,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled});
-        root.Children.Add(DayDetail(agendaDate,modal));return PageScroll(root);
+        root.Children.Add(detailHost);return PageScroll(root);
     }
 }

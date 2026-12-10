@@ -16,7 +16,7 @@ public sealed class LegacyWorkbook : IDisposable
     private readonly List<string> shared = new();
     private readonly HashSet<string> hiddenSheets = new(StringComparer.Ordinal);
     private readonly bool date1904;
-    private readonly List<int> zeroWidths=new();
+    private readonly List<string> displayFormats=new();
     private static readonly XNamespace M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     public LegacyWorkbook(string path)
@@ -49,7 +49,7 @@ public sealed class LegacyWorkbook : IDisposable
                 foreach(var xf in styles.Root?.Element(M+"cellXfs")?.Elements(M+"xf")??Enumerable.Empty<XElement>())
                 {
                     int id=(int?)xf.Attribute("numFmtId")??0;string format=formats.GetValueOrDefault(id,"");
-                    zeroWidths.Add(format.Length is >=1 and <=80&&format.All(c=>c=='0')?format.Length:0);
+                    displayFormats.Add(format!=""?format:id switch{1=>"0",2=>"0.00",3=>"#,##0",4=>"#,##0.00",9=>"0%",10=>"0.00%",14=>"yyyy/m/d",15=>"d-mmm-yy",16=>"d-mmm",17=>"mmm-yy",18=>"h:mm AM/PM",19=>"h:mm:ss AM/PM",20=>"h:mm",21=>"h:mm:ss",22=>"m/d/yy h:mm",49=>"@",0=>"",_=>"[unsupported]"});
                 }
             }
             if(archive.GetEntry("xl/sharedStrings.xml")!=null) foreach(var s in Read("xl/sharedStrings.xml").Root!.Elements(M+"si")) shared.Add(TextOf(s));
@@ -67,7 +67,7 @@ public sealed class LegacyWorkbook : IDisposable
         return XDocument.Load(xml);
     }
     private static string TextOf(XElement x) => string.Concat(x.Elements().Where(e=>e.Name==M+"t"||e.Name==M+"r").Select(e=>e.Name==M+"t"?e.Value:string.Concat(e.Elements(M+"t").Select(t=>t.Value))));
-    public sealed record Cell(string Value, bool HasFormula, bool CacheMissing, bool Error,string? Display=null);
+    public sealed record Cell(string Value, bool HasFormula, bool CacheMissing, bool Error,string? Display=null,bool DisplayUnsupported=false);
     public sealed record Visibility(bool Hidden,int[] HiddenRows,int[] HiddenColumns,string[] Merges);
     public Visibility SheetVisibility(string sheet)
     {
@@ -82,10 +82,11 @@ public sealed class LegacyWorkbook : IDisposable
         }
         return new(hiddenSheets.Contains(sheet),rows,cols.ToArray(),xml.Descendants(M+"mergeCell").Select(e=>(string?)e.Attribute("ref")??"").ToArray());
     }
-    public Dictionary<int,Dictionary<string,Cell>> Rows(string sheet,bool ignoreFormattingOnly=false)
+    public Dictionary<int,Dictionary<string,Cell>> Rows(string sheet,bool ignoreFormattingOnly=false,Visibility? visible=null)
     {
         if(!sheets.TryGetValue(sheet,out var target)) throw new InvalidDataException("選択したシートが見つかりません。");
         var result=new Dictionary<int,Dictionary<string,Cell>>();
+        var hiddenRows=(visible?.HiddenRows??Array.Empty<int>()).ToHashSet();var hiddenColumns=(visible?.HiddenColumns??Array.Empty<int>()).ToHashSet();
         foreach(var row in Read(target).Descendants(M+"row"))
         {
             // Some Excel templates style entire columns or thousands of otherwise empty rows.
@@ -93,6 +94,7 @@ public sealed class LegacyWorkbook : IDisposable
             bool Meaningful(XElement c)=>c.Element(M+"f")!=null||c.Element(M+"v")!=null||c.Element(M+"is")!=null||(string?)c.Attribute("t")=="e";
             if(ignoreFormattingOnly&&!row.Elements(M+"c").Any(Meaningful))continue;
             if(!int.TryParse((string?)row.Attribute("r"),out int number)||number<1||number>100000) throw new InvalidDataException("行番号が上限外です。");
+            if(hiddenRows.Contains(number))continue;
             var cells=new Dictionary<string,Cell>(StringComparer.Ordinal);
             foreach(var c in row.Elements(M+"c"))
             {
@@ -101,6 +103,7 @@ public sealed class LegacyWorkbook : IDisposable
                 var match=Regex.Match(address,@"^([A-Z]{1,3})([0-9]{1,6})$");
                 if(!match.Success) throw new InvalidDataException("セル位置が不正です。");
                 string col=match.Groups[1].Value;
+                if(visible!=null&&hiddenColumns.Contains(GenericRoster.ColumnNumber(col)))continue;
                 if(int.Parse(match.Groups[2].Value,CultureInfo.InvariantCulture)!=number)throw new InvalidDataException("セル行番号が一致しません。");
                 string type=(string?)c.Attribute("t")??"";
                 var v=c.Element(M+"v"); bool formula=c.Element(M+"f")!=null;
@@ -111,15 +114,38 @@ public sealed class LegacyWorkbook : IDisposable
                     text=shared[si];
                 }
                 if(type=="inlineStr"&&c.Element(M+"is") is XElement inline)text=TextOf(inline);
-                string? display=null;
-                if((type==""||type=="n")&&int.TryParse((string?)c.Attribute("s"),out int style)&&style>=0&&style<zeroWidths.Count&&zeroWidths[style]>0&&
-                    decimal.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out decimal value)&&value>=0&&decimal.Truncate(value)==value)
-                    display=value.ToString(new string('0',zeroWidths[style]),CultureInfo.InvariantCulture);
-                cells.Add(col,new Cell(text,formula,formula&&(v==null||v.Value==""),type=="e",display));
+                string? display=type=="b"?text=="1"?"TRUE":text=="0"?"FALSE":null:null;
+                bool unsupported=false;
+                if(text!=""&&(type==""||type=="n")&&int.TryParse((string?)c.Attribute("s"),out int style))
+                {
+                    if(style<0||style>=displayFormats.Count)unsupported=true;
+                    else {var format=displayFormats[style];if(format!=""&&format!="@"&&format!="General"){display=FormatVisible(text,format);unsupported=display==null;}}
+                }
+                cells.Add(col,new Cell(text,formula,formula&&(v==null||v.Value==""&&type!="str"),type=="e",display,unsupported));
             }
             if(cells.Count>0)result.Add(number,cells);
         }
         return result;
+    }
+    // Conservative display formatter. No formula evaluation, arbitrary custom-format interpretation or Excel automation.
+    private string? FormatVisible(string text,string format)
+    {
+        if(format.Length is <1 or >80||!decimal.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out var n))return null;
+        var culture=CultureInfo.InvariantCulture;
+        if(Regex.IsMatch(format,@"\A(?:0+|#,##0)(?:\.0+)?%?\z"))return n.ToString(format,culture);
+        if(format is "yyyy/m/d" or "yyyy/mm/dd" or "m/d/yy" or "yyyy-mm-dd" or "h:mm" or "hh:mm" or "h:mm:ss" or "hh:mm:ss" or "m/d/yy h:mm" or "h:mm AM/PM" or "h:mm:ss AM/PM" or "d-mmm-yy" or "d-mmm" or "mmm-yy")
+        {
+            try
+            {
+                double serial=(double)n;if(serial<0||serial>100000)return null;
+                bool timeOnly=format.StartsWith("h",StringComparison.Ordinal);
+                var dt=timeOnly?DateTime.MinValue.AddDays(serial%1):date1904?new DateTime(1904,1,1).AddDays(serial):serial>=61?DateTime.FromOADate(serial):throw new ArgumentException();
+                string dotnet=format switch{"yyyy/m/d"=>"yyyy/M/d","yyyy/mm/dd"=>"yyyy/MM/dd","m/d/yy"=>"M/d/yy","yyyy-mm-dd"=>"yyyy-MM-dd","m/d/yy h:mm"=>"M/d/yy H:mm","h:mm"=>"H:mm","hh:mm"=>"HH:mm","h:mm:ss"=>"H:mm:ss","hh:mm:ss"=>"HH:mm:ss","h:mm AM/PM"=>"h:mm tt","h:mm:ss AM/PM"=>"h:mm:ss tt","d-mmm-yy"=>"d-MMM-yy","d-mmm"=>"d-MMM","mmm-yy"=>"MMM-yy",_=>format};
+                return dt.ToString(dotnet,culture);
+            }
+            catch(ArgumentException){return null;}
+        }
+        return null;
     }
     public DateTime Date(string text)
     {

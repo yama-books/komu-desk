@@ -13,8 +13,10 @@ internal sealed class LocalGoogleSyncState
     public string DefaultCalendar {get;set;}="";
     public int DefaultMinutes {get;set;}=60;
     public bool DefaultEnabled {get;set;}
+    public bool AutoTasksEnabled {get;set;}
+    public string TaskCalendar {get;set;}="";
     public Dictionary<string,LocalGoogleLink> Links {get;set;}=new();
-    public LocalGoogleSyncState Copy()=>new(){DefaultCalendar=DefaultCalendar,DefaultMinutes=DefaultMinutes,DefaultEnabled=DefaultEnabled,Links=new(Links)};
+    public LocalGoogleSyncState Copy()=>new(){DefaultCalendar=DefaultCalendar,DefaultMinutes=DefaultMinutes,DefaultEnabled=DefaultEnabled,AutoTasksEnabled=AutoTasksEnabled,TaskCalendar=TaskCalendar,Links=new(Links)};
 }
 internal static class LocalGoogleSyncVault
 {

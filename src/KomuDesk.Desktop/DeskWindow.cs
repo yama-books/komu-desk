@@ -67,9 +67,9 @@ internal sealed partial class DeskWindow : Window
         Closing+=OnClosing; Closed+=(_,_)=>DisposeTray(); InitFocus(); InitGoogle(); RefreshAutomaticAcademicContext(); InitUpdates(); Render(); Tick(); InitTray();
     }
     private void Error(Exception e) => MessageBox.Show(this, e is InvalidDataException or ArgumentException or InvalidOperationException or FormatException ? e.Message : "処理に失敗しました。元データは維持されています。", "KOMU DESK");
-    private bool Commit(SchoolData candidate,bool renderWidget=true)
+    private bool Commit(SchoolData candidate,bool renderWidget=true,bool syncTasks=false)
     {
-        try { candidate.Validate(); GuardYearBoundary(candidate); SchoolMaster.GuardTransition(data,candidate); GuardRosterMaster(candidate); RefreshAutomaticAcademicGoogle(candidate); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); data=candidate; RefreshAutomaticAcademicGoogle(); if(renderWidget)Render(); return true; }
+        try { candidate.Validate(); GuardYearBoundary(candidate); SchoolMaster.GuardTransition(data,candidate); GuardRosterMaster(candidate); RefreshAutomaticAcademicGoogle(candidate); if(!GuardAttendanceSchedule(candidate))return false; if(!demo) store.Save(candidate); var previous=data; data=candidate; RefreshAutomaticAcademicGoogle(); if(renderWidget)Render(); if(syncTasks)QueueChangedTasks(previous,candidate); return true; }
         catch(Exception e) { Error(e); return false; }
     }
     private void GuardRosterMaster(SchoolData candidate)
@@ -102,7 +102,7 @@ internal sealed partial class DeskWindow : Window
     private Window Dialog(string title,double width=760,double height=500)
     {
         var work=SystemParameters.WorkArea;
-        var w=new Window{Title=title,Owner=management??this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+        var w=new Window{Title=title,Owner=dayDetailWindow??management??this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Width=Math.Min(width,work.Width),Height=Math.Min(height,work.Height),MinWidth=Math.Min(320,work.Width),MinHeight=Math.Min(240,work.Height),
             FontFamily=FontFamily,Background=Paper,Foreground=Ink,Icon=Icon};
         ApplyDeskChrome(w);return w;
@@ -122,7 +122,7 @@ internal sealed partial class DeskWindow : Window
         var finish=ProtectDraft(w,()=>{grid.CommitEdit(DataGridEditingUnit.Cell,true);grid.CommitEdit(DataGridEditingUnit.Row,true);return initial!=System.Text.Json.JsonSerializer.Serialize(rows);});
         var bar=new WrapPanel(); DockPanel.SetDock(bar,Dock.Bottom);
         Add(bar,Btn("追加",()=>{rows.Add(new T());grid.ScrollIntoView(rows.Last());}),Btn("削除",()=>{ if(grid.SelectedItems.Count==0||MessageBox.Show(w,"選択行を削除しますか？（保存で確定）","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;foreach(var row in grid.SelectedItems.Cast<T>().ToList()) rows.Remove(row); }),
-            Btn("保存",()=>{ if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true)) return; set(d,rows.ToList()); if(Commit(d)) finish(); }),Btn("取消",w.Close));
+            Btn("保存",()=>{ if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true)) return; set(d,rows.ToList()); if(Commit(d,syncTasks:typeof(T)==typeof(Todo))) finish(); }),Btn("取消",w.Close));
         p.Children.Add(bar);p.Children.Add(grid);w.Content=p;w.ShowDialog();
     }
     private record Choice(string Id,string Label);
@@ -138,7 +138,7 @@ internal sealed partial class DeskWindow : Window
         try{var d=data.Clone();SchedulePresets.Apply(d);Commit(d);}catch{MessageBox.Show(management??this,"現在の時間割・時程と競合しました。既存設定は変更していません。");}
     }
     private void Versions()=>Edit<Timetable>("時間割の版","有効期間は yyyy-MM-dd。既存版と重複しないように設定します。",d=>d.Timetables,(d,l)=>d.Timetables=l,Col("名称","Name"),Col("開始日","From"),Col("終了日","To"));
-    private void Events()=>Edit<LocalEvent>("予定","日付 yyyy-MM-dd、時刻 HH:mm（空欄は終日）。",d=>d.Events,(d,l)=>{foreach(var e in l)e.Time=Agenda.NormalizeTime(e.Time)??e.Time;d.Events=l;},Col("日付","Date"),Col("時刻","Time"),Col("予定名","Title"));
+    private void Events()=>Edit<LocalEvent>("予定","日付 yyyy-MM-dd、時刻 HH:mm（空欄は終日）。",d=>d.Events,(d,l)=>{foreach(var e in l){e.Time=Agenda.NormalizeTime(e.Time)??e.Time;e.EndTime=Agenda.NormalizeTime(e.EndTime)??e.EndTime;if(!d.Events.Any(old=>old.Id==e.Id))EventTiming.Register(e,DateTimeOffset.Now,TimeZoneInfo.Local);}d.Events=l;},Col("日付","Date"),Col("開始","Time"),Col("終了","EndTime"),Col("予定名","Title"),Col("メモ","Memo"));
     private void Tasks()=>Edit<Todo>("タスク","期限は yyyy-MM-dd または空欄。",d=>d.Tasks,(d,l)=>d.Tasks=l,Col("タスク","Title"),Col("期限","Due"),CheckCol("完了","Done"));
     private void DayChanges()
     {

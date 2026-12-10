@@ -98,7 +98,7 @@ internal sealed partial class DeskWindow
         bool done=box.IsChecked==true;
         if(old.Done==done)return;
         var draft=data.Clone();draft.Tasks.Single(t=>t.Id==id).Done=done;
-        if(!Commit(draft,!widget)){box.IsChecked=old.Done;return;}
+        if(!Commit(draft,!widget,syncTasks:true)){box.IsChecked=old.Done;return;}
         if(!done||!MotionAllowed||card.ActualHeight<1){refresh();return;}
         card.IsHitTestVisible=false;card.ClipToBounds=true;card.Height=card.ActualHeight;
         var scale=new ScaleTransform(1,1);box.RenderTransformOrigin=new Point(.5,.5);box.RenderTransform=scale;

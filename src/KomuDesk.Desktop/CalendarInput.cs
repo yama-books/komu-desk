@@ -52,9 +52,18 @@ internal sealed partial class DeskWindow
     }
     private static void MenuAction(ContextMenu menu,string label,Action action)
     {var item=new MenuItem{Header=label};item.Click+=(_,_)=>action();menu.Items.Add(item);}
+    private static Button MenuButton(string icon,string label,params (string Label,Action Open)[] entries)
+    {
+        Button? button=null;
+        var menu=new ContextMenu{Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+        foreach(var entry in entries)MenuAction(menu,entry.Label,entry.Open);
+        button=Tool(icon,label,()=>{menu.PlacementTarget=button;menu.IsOpen=true;});
+        button.ContextMenu=menu;return button;
+    }
     private ContextMenu CalendarDayMenu(DateTime date,Action<Action> modal)
     {
         var menu=new ContextMenu();
+        MenuAction(menu,"この日の予定とタスクを開く",()=>OpenDayDetail(date));
         MenuAction(menu,"この日に予定を追加",()=>StartCalendarDraft(false,date));
         MenuAction(menu,"この日にタスクを追加",()=>StartCalendarDraft(true,date));
         MenuAction(menu,"日別時間割の変更",()=>modal(()=>EditDay(date)));MenuAction(menu,"授業なし日を一括設定",()=>modal(BulkClosedDays));return menu;
@@ -65,10 +74,11 @@ internal sealed partial class DeskWindow
         if(row.Source=="local"||row.Source=="task")
         {
             bool task=row.Source=="task";MenuAction(menu,task?"タスクを変更":"予定を変更",()=>modal(()=>OpenAgendaRow(row)));
+            if(!task&&data.Events.Any(e=>e.Id==row.Key&&e.ActualStartAtUtc==null))MenuAction(menu,"実際の開始を記録",()=>modal(()=>RecordEventStart(row.Key)));
             if(!task&&LocalGoogleReady)
                 MenuAction(menu,LocalRowSyncState(row.Key) is "pending" or "conflict"?"Google同期を確認・再試行":"Google同期設定",()=>modal(()=>OpenAgendaRow(row)));
             if(task){MenuAction(menu,"時間を計測",()=>OpenFocusForTask(row.Key,false));MenuAction(menu,"逆算を開始",()=>OpenFocusForTask(row.Key,true));}
-            if(task)MenuAction(menu,row.State=="done"?"未完了に戻す":"完了にする",()=>modal(()=>{var d=data.Clone();var item=d.Tasks.FirstOrDefault(t=>t.Id==row.Key);if(item==null)return;item.Done=!item.Done;Commit(d);}));
+            if(task)MenuAction(menu,row.State=="done"?"未完了に戻す":"完了にする",()=>modal(()=>{var d=data.Clone();var item=d.Tasks.FirstOrDefault(t=>t.Id==row.Key);if(item==null)return;item.Done=!item.Done;Commit(d,syncTasks:true);}));
             menu.Items.Add(new Separator());
             MenuAction(menu,task?"タスクを削除":"予定を削除",()=>modal(()=>{
                 if(!task&&activeLocalSyncId==row.Key){MessageBox.Show(management??this,"この予定の同期中です。");return;}

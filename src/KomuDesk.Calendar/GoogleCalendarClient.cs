@@ -30,6 +30,7 @@ public sealed record DesktopCredential(string ClientId,string ClientSecret)
 public sealed record CalendarChoice(string Id,string Name,string AccessRole="");
 public sealed record GoogleEvent(string CalendarId,string Id,string Title,string Start,string End,bool AllDay)
 {
+    public string Description {get;init;}="";
     public bool OnDate(DateTime date)
     {
         if(AllDay)
@@ -237,12 +238,12 @@ public sealed class GoogleCalendarClient : IDisposable
         if(a!=""&&b!="")
         {
             if(DateOnly.ParseExact(a,"yyyy-MM-dd",CultureInfo.InvariantCulture)>=DateOnly.ParseExact(b,"yyyy-MM-dd",CultureInfo.InvariantCulture))throw new InvalidDataException("終日予定の期間が不正です。");
-            return new GoogleEvent(calendarId,id,title,a,b,true);
+            return new GoogleEvent(calendarId,id,title,a,b,true){Description=Value(item,"description")};
         }
         a=Value(start,"dateTime");b=Value(end,"dateTime");
         if(!DateTimeOffset.TryParse(a,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var x)||!DateTimeOffset.TryParse(b,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var y)||x>=y)
             throw new InvalidDataException("予定の時刻を読み取れません。");
-        return new GoogleEvent(calendarId,id,title,x.ToString("o"),y.ToString("o"),false);
+        return new GoogleEvent(calendarId,id,title,x.ToString("o"),y.ToString("o"),false){Description=Value(item,"description")};
     }
     public void Dispose()=>http.Dispose();
 }
