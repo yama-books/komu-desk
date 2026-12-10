@@ -17,6 +17,12 @@ internal sealed partial class DeskWindow
         public string End {get;set;}="";
         public string Status {get;set;}="";
     }
+    private sealed class AcademicTitleRow
+    {
+        public string Title {get;set;}="";
+        public string Kind {get;set;}="term-start";
+    }
+    private static string AcademicKindLabel(string kind)=>AcademicRules.DefaultTitles.FirstOrDefault(r=>r.Kind==kind)?.Title??"要確認";
     private sealed class AcademicTermRow
     {
         public int Number {get;set;}
@@ -155,12 +161,14 @@ internal sealed partial class DeskWindow
         var windowColumn=ComboCol("考査回","ExamId",Array.Empty<Choice>(),"Id","Label");
         var eg=Grid(exams,210,windowColumn,ComboCol("担当授業","GroupId",GroupChoices(),"Id","Label"),ComboCol("実施","Status",new[]{new Choice("unset","未設定"),new Choice("none","なし"),new Choice("scheduled","あり")},"Id","Label"),Col("実施日","Date"),Col("時限","Period"),ComboCol("算入","CountMode",new[]{new Choice("default","学校既定"),new Choice("yes","する"),new Choice("no","しない")},"Id","Label"));
         var output=Text("",12,false,Muted);output.TextWrapping=TextWrapping.Wrap;
-        bool End()=>new[]{tg,wg,eg}.All(g=>g.CommitEdit(DataGridEditingUnit.Cell,true)&&g.CommitEdit(DataGridEditingUnit.Row,true));
+        var titleRows=new ObservableCollection<AcademicTitleRow>((prior?.TitleRules??AcademicRules.DefaultTitles.ToArray()).Select(r=>new AcademicTitleRow{Title=r.Title,Kind=r.Kind}));
+        var titleGrid=Grid(titleRows,220,Col("予定名","Title"),ComboCol("行事の種類","Kind",AcademicRules.DefaultTitles.Select(r=>new Choice(r.Kind,r.Title)).ToArray(),"Id","Label"));
+        AcademicTitleRule[] TitleRules(){var rules=titleRows.Select(r=>new AcademicTitleRule(r.Title.Trim(),r.Kind)).ToArray();AcademicRules.ValidateTitles(rules);return rules;}
+        bool End()=>new[]{tg,wg,eg,titleGrid}.All(g=>g.CommitEdit(DataGridEditingUnit.Cell,true)&&g.CommitEdit(DataGridEditingUnit.Row,true));
         void RefreshWindows()=>windowColumn.ItemsSource=windows.Where(x=>x.Start.Trim()!="").Select(x=>new Choice(x.Id,$"{x.Term}学期 {(x.Kind=="mid"?"中間":"期末")} {x.Start}")).ToArray();
         RefreshWindows();
         wg.CellEditEnding+=(_,_)=>wg.Dispatcher.BeginInvoke(new Action(RefreshWindows));
-        var titleBox=new TextBox{Text=string.Join("\n",(prior?.TitleRules??AcademicRules.DefaultTitles.ToArray()).Select(r=>r.Title+"\t"+r.Kind)),AcceptsReturn=true,AcceptsTab=true,Height=125,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-        string Fingerprint()=>JsonSerializer.Serialize(new{terms,windows,exams,resume=resume.IsChecked,rules=titleBox.Text});
+        string Fingerprint()=>JsonSerializer.Serialize(new{terms,windows,exams,resume=resume.IsChecked,rules=titleRows});
         string initial=Fingerprint(),reviewed="";
         var finish=ProtectDraft(w,()=>{End();return initial!=Fingerprint();});
         var cached=googleState?.Snapshot;var selectedGoogle=googleState?.Session.SelectedIds.ToHashSet()??new HashSet<string>();
@@ -175,7 +183,7 @@ internal sealed partial class DeskWindow
         bool candidatesValid=false;
         void RefreshCandidates()
         {
-            candidatesValid=false;var rules=AcademicRules.ParseTitles(titleBox.Text);
+            candidatesValid=false;if(!End())throw new InvalidDataException("入力を確認してください。");var rules=TitleRules();
             var events=source.Events.Select(e=>new AcademicEvent("local","local",e.Id,e.Date+"|"+e.Time,e.Date,e.Title)).ToList();
             if(useGoogle.IsChecked==true&&cached!=null)
             {
@@ -208,16 +216,21 @@ internal sealed partial class DeskWindow
             syncText.Text=(cached==null?"Google保存予定なし":$"Google最終取得 {cached.LastSuccessUtc.ToLocalTime():M/d HH:mm}")+$"　認識した予定 {markers.Length}件　学年要確認 {markers.Count(m=>!m.Resolved)}件";
             if(markers.Any(m=>m.GradeIds!=null)&&source.Grades.Any(g=>AcademicTitleParser.GradeOrdinal(g)==null))reasonText.Text+="　学年区分を照合できない登録学年があります。";
             candidateText.Text=(cached==null?"Google予定：未取得":$"Google保存済み範囲 {cached.From} ～ {cached.To} / {cached.LastSuccessUtc.ToLocalTime():yyyy-MM-dd HH:mm} / PC時刻帯 {TimeZoneInfo.Local.DisplayName}")
-              +"\n"+(markers.Length==0?"一致する候補がありません。手動設定できます。":string.Join("\n",markers.Select(m=>m.Date+"  "+m.Event.Title+" ["+m.Event.Source+"]"+(m.Resolved?"":" · 学年要確認"))))
+              +"\n"+(markers.Length==0?"一致する候補がありません。手動設定できます。":string.Join("\n",markers.Select(m=>m.Date+"  "+m.Event.Title+" ["+(m.Event.Source=="google"?"Googleカレンダー":"このアプリ")+"]"+(m.Resolved?"":" · 学年要確認"))))
               +"\n同期範囲外・未取得を行事なしと判断しません。保存済み境界は自動変更されません。";
             if(prior!=null){var boundaries=prior.Terms.SelectMany(t=>new[]{t.Start,t.Final?.Start,t.Final?.End}.Concat(t.Midterms.SelectMany(m=>new AcademicBoundary?[]{m.Start,m.End}))).OfType<AcademicBoundary>();
                 var diff=AcademicRules.CompareSources(boundaries,candidates,s=>s.Source=="local"||useGoogle.IsChecked==true&&cached!=null&&selectedGoogle.Contains(s.SourceId)&&string.CompareOrdinal(s.Date,cached.From)>=0&&string.CompareOrdinal(s.Date,cached.To)<=0);
-                if(diff.Length>0)candidateText.Text+="\n\n確定済み境界との差分（自動適用なし）\n"+string.Join("\n",diff.Select(x=>x.Kind+" "+x.ApprovedDate+" → "+(x.CurrentDate==""?"—":x.CurrentDate)+" "+x.Status));}
+                if(diff.Length>0)candidateText.Text+="\n\n確定済み境界との差分（自動適用なし）\n"+string.Join("\n",diff.Select(x=>AcademicKindLabel(x.Kind)+" "+x.ApprovedDate+" → "+(x.CurrentDate==""?"—":x.CurrentDate)+" "+x.Status));}
             reviewed="";
         }
         useGoogle.Click+=(_,_)=>{try{RefreshCandidates();}catch(Exception){candidateText.Text="保存済み予定を判定できません。Googleを含めずに再確認してください。";candidates=Array.Empty<AcademicCandidate>();reviewed="";}};
-        titleBox.TextChanged+=(_,_)=>{candidatesValid=false;reviewed="";};
-        var rulePanel=new StackPanel();Add(rulePanel,Text("行事名＋タブ＋種類。種類は first-start / term-start / final-start / final-end / mid-start / mid-end。別名は行を追加。",12,false,Muted),titleBox,Btn("候補を再抽出",()=>{try{RefreshCandidates();}catch(Exception ex){output.Text=ex is InvalidDataException?ex.Message:"候補を抽出できません。";}}));
+        void InvalidateRules(){candidatesValid=false;reviewed="";}
+        titleGrid.CellEditEnding+=(_,_)=>InvalidateRules();titleRows.CollectionChanged+=(_,_)=>InvalidateRules();
+        var ruleActions=new WrapPanel();var removeRule=Btn("選択行を削除",()=>{if(End()&&titleGrid.SelectedItem is AcademicTitleRow row&&titleRows.Count>1)titleRows.Remove(row);});
+        void RuleButtons()=>removeRule.IsEnabled=titleGrid.SelectedItem is AcademicTitleRow&&titleRows.Count>1;
+        titleGrid.SelectionChanged+=(_,_)=>RuleButtons();titleRows.CollectionChanged+=(_,_)=>RuleButtons();RuleButtons();
+        Add(ruleActions,Btn("別名を追加",()=>{if(!End()||titleRows.Count>=100)return;var row=new AcademicTitleRow();titleRows.Add(row);titleGrid.SelectedItem=row;titleGrid.ScrollIntoView(row);}),removeRule,Btn("候補を再抽出",()=>{try{RefreshCandidates();}catch(Exception ex){output.Text=ex is InvalidDataException?ex.Message:"候補を抽出できません。";}}));
+        var rulePanel=new StackPanel();Add(rulePanel,Text("予定名と対応する行事を選択します。別名も登録できます。",12,false,Muted),titleGrid,ruleActions);
         var autoOptions=new StackPanel();Add(autoOptions,resume,useGoogle,rulePanel);
         var candidateDetails=new Expander{Header="認識した予定・出所",Content=new ScrollViewer{MaxHeight=230,Content=candidateText,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}};
         RefreshCandidates();
@@ -275,7 +288,7 @@ internal sealed partial class DeskWindow
             }
             if(windows.Any(x=>x.Term<1||x.Term>terms.Count||x.Kind is not ("final" or "mid")))throw new InvalidDataException("考査回の学期番号・種類を確認してください。");
             if(!candidatesValid)RefreshCandidates();
-            var result=new AcademicPlan{ResumeNextDay=resume.IsChecked==true,TitleRules=AcademicRules.ParseTitles(titleBox.Text)};
+            var result=new AcademicPlan{ResumeNextDay=resume.IsChecked==true,TitleRules=TitleRules()};
             result.Terms=terms.Select(t=>{
                 var rows=windows.Where(x=>x.Term==t.Number).ToArray();
                 if(rows.Count(x=>x.Kind=="final")>1)throw new InvalidDataException("同じ学期に期末考査が複数あります。");

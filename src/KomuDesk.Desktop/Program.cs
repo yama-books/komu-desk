@@ -141,7 +141,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            if(smoke)WriteSmokeFailure(args,ex);else MessageBox.Show("起動できませんでした。データは上書きしていません。\n" + ex.GetType().Name, "KOMU DESK");
+            if(smoke)WriteSmokeFailure(args,ex);else MessageBox.Show("起動できませんでした。データは上書きしていません。アプリを閉じ、再起動しても改善しない場合は保存データの状態を確認してください。", "KOMU DESK");
             return 1;
         }
     }
