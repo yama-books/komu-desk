@@ -55,6 +55,7 @@ internal sealed partial class DeskWindow
     private ContextMenu CalendarDayMenu(DateTime date,Action<Action> modal)
     {
         var menu=new ContextMenu();
+        MenuAction(menu,"この日の予定とタスクを開く",()=>OpenDayDetail(date));
         MenuAction(menu,"この日に予定を追加",()=>StartCalendarDraft(false,date));
         MenuAction(menu,"この日にタスクを追加",()=>StartCalendarDraft(true,date));
         MenuAction(menu,"日別時間割の変更",()=>modal(()=>EditDay(date)));MenuAction(menu,"授業なし日を一括設定",()=>modal(BulkClosedDays));return menu;

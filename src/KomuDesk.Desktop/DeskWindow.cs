@@ -102,7 +102,7 @@ internal sealed partial class DeskWindow : Window
     private Window Dialog(string title,double width=760,double height=500)
     {
         var work=SystemParameters.WorkArea;
-        var w=new Window{Title=title,Owner=management??this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+        var w=new Window{Title=title,Owner=dayDetailWindow??management??this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Width=Math.Min(width,work.Width),Height=Math.Min(height,work.Height),MinWidth=Math.Min(320,work.Width),MinHeight=Math.Min(240,work.Height),
             FontFamily=FontFamily,Background=Paper,Foreground=Ink,Icon=Icon};
         ApplyDeskChrome(w);return w;
