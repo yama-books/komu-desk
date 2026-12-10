@@ -511,6 +511,7 @@ internal sealed partial class DeskWindow
         Section("データ管理","通常バックアップには名列・出欠・認証情報を含みません。",("backup","バックアップ",Backup),("restore","復元",Restore),("backup","暗号化データの保全・復元",PrivateDataRecovery));
         var advanced=new WrapPanel();Add(advanced,Tool("spreadsheet","Excel初期移行",()=>modal(ImportExcel)),Tool("spreadsheet","Excel予定追加",()=>modal(ImportMore)));
         p.Children.Add(new Expander{Header="詳細なデータ取り込み",Content=advanced});
+        p.Children.Add(new Expander{Header="分析・他アプリ連携",Content=Tool("save","予定の時間記録を出力",()=>modal(ExportEventTiming))});
         return PageScroll(p);
     }
 }

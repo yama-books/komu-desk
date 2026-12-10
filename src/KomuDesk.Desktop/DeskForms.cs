@@ -106,7 +106,7 @@ internal sealed partial class DeskWindow
             string finish=CurrentEnd();if(finish!=""&&(Agenda.Minute(finish) is not int m||Agenda.Minute(t) is not int start||m<=start)){error.Text="終了時刻は同日の開始時刻より後にしてください。";end.Focus();return;}
             var draft=data.Clone();var item=id==null?new LocalEvent():draft.Events.Single(x=>x.Id==id);item.Title=title.Text.Trim();item.Date=SchoolData.Iso(d);item.Time=t;item.EndTime=finish;item.Memo=memo.Text;item.ShareMemo=shareMemo.IsChecked==true;
             if(!ValidateLocalSync(syncFields,item,out var syncError)){error.Text=syncError;return;}
-            if(id==null)draft.Events.Add(item);
+            if(id==null){EventTiming.Register(item,DateTimeOffset.Now,TimeZoneInfo.Local);draft.Events.Add(item);}
             ApplyAutomatic(draft);
             if(Commit(draft)){AfterLocalSave(syncFields,item);close();}
         }

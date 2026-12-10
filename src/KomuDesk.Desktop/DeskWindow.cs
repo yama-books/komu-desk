@@ -138,7 +138,7 @@ internal sealed partial class DeskWindow : Window
         try{var d=data.Clone();SchedulePresets.Apply(d);Commit(d);}catch{MessageBox.Show(management??this,"現在の時間割・時程と競合しました。既存設定は変更していません。");}
     }
     private void Versions()=>Edit<Timetable>("時間割の版","有効期間は yyyy-MM-dd。既存版と重複しないように設定します。",d=>d.Timetables,(d,l)=>d.Timetables=l,Col("名称","Name"),Col("開始日","From"),Col("終了日","To"));
-    private void Events()=>Edit<LocalEvent>("予定","日付 yyyy-MM-dd、時刻 HH:mm（空欄は終日）。",d=>d.Events,(d,l)=>{foreach(var e in l){e.Time=Agenda.NormalizeTime(e.Time)??e.Time;e.EndTime=Agenda.NormalizeTime(e.EndTime)??e.EndTime;}d.Events=l;},Col("日付","Date"),Col("開始","Time"),Col("終了","EndTime"),Col("予定名","Title"),Col("メモ","Memo"));
+    private void Events()=>Edit<LocalEvent>("予定","日付 yyyy-MM-dd、時刻 HH:mm（空欄は終日）。",d=>d.Events,(d,l)=>{foreach(var e in l){e.Time=Agenda.NormalizeTime(e.Time)??e.Time;e.EndTime=Agenda.NormalizeTime(e.EndTime)??e.EndTime;if(!d.Events.Any(old=>old.Id==e.Id))EventTiming.Register(e,DateTimeOffset.Now,TimeZoneInfo.Local);}d.Events=l;},Col("日付","Date"),Col("開始","Time"),Col("終了","EndTime"),Col("予定名","Title"),Col("メモ","Memo"));
     private void Tasks()=>Edit<Todo>("タスク","期限は yyyy-MM-dd または空欄。",d=>d.Tasks,(d,l)=>d.Tasks=l,Col("タスク","Title"),Col("期限","Due"),CheckCol("完了","Done"));
     private void DayChanges()
     {
