@@ -152,7 +152,7 @@ internal sealed partial class DeskWindow
     private void RuleSettings()
     {
         var profiles=new[]{new Choice("","通常時程")}.Concat(data.BellProfiles.Select(p=>new Choice(p.Id,p.Name))).ToArray();
-        Edit<ScheduleRule>("予定連動ルール","予定名は完全一致（全角半角は正規化）。sourceは local / google。曜日0=日、1=月〜6=土。時程・上限・全休から指定。自動は初期OFF。既存変更・過去・実績・競合は保護します。",d=>d.ScheduleRules,(d,l)=>d.ScheduleRules=l,Col("予定名","Title"),ComboCol("出所","Source",new[]{new Choice("local","ローカル"),new Choice("google","Google")},"Id","Label"),Col("曜日","Weekday"),Col("上限時限","MaxPeriod"),ComboCol("時程","ProfileId",profiles,"Id","Label"),CheckCol("全休","Closed"),CheckCol("自動","Automatic"));
+        Edit<ScheduleRule>("予定連動ルール","一致する予定名と予定の出所を選び、適用する曜日・時程などを指定します。既存変更・過去・実績は保護されます。",d=>d.ScheduleRules,(d,l)=>d.ScheduleRules=l,Col("予定名","Title"),ComboCol("出所","Source",new[]{new Choice("local","このアプリ"),new Choice("google","Google")},"Id","Label"),ComboCol("曜日","Weekday",WeekdayChoices(),"Id","Label"),Col("上限時限","MaxPeriod"),ComboCol("時程","ProfileId",profiles,"Id","Label"),CheckCol("全休","Closed"),CheckCol("自動","Automatic"));
     }
     private IEnumerable<ScheduleInput> ScheduleInputs(SchoolData d)
     {

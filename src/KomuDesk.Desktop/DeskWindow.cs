@@ -125,7 +125,9 @@ internal sealed partial class DeskWindow : Window
             Btn("保存",()=>{ if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true)) return; try{set(d,rows.ToList()); if(Commit(d,syncTasks:typeof(T)==typeof(Todo))) finish();}catch(Exception ex){Error(ex);} }),Btn("取消",w.Close));
         p.Children.Add(bar);p.Children.Add(grid);w.Content=p;w.ShowDialog();
     }
-    private record Choice(string Id,string Label);
+    private record Choice(string Id,string Label){public override string ToString()=>Label;}
+    private record WeekdayChoice(int? Id,string Label){public override string ToString()=>Label;}
+    private static WeekdayChoice[] WeekdayChoices()=>new[]{new WeekdayChoice(null,"指定なし")}.Concat(new[]{"日曜日","月曜日","火曜日","水曜日","木曜日","金曜日","土曜日"}.Select((name,index)=>new WeekdayChoice(index,name))).ToArray();
     private Choice[] GroupChoices()=>data.Groups.Select(g=>new Choice(g.Id,data.GroupName(g.Id))).ToArray();
     private void Grades()=>SchoolMasterSettings();
     private void Classes()=>SchoolMasterSettings();
@@ -143,8 +145,8 @@ internal sealed partial class DeskWindow : Window
     private void DayChanges()
     {
         var w=Dialog("日別変更",400,220);var p=new StackPanel{Margin=new Thickness(14)};
-        Add(p,Btn("一日単位・曜日変更",()=>{w.Close();Edit<DayChange>("日別変更","曜日：0=日、1=月…6=土、空欄は元の曜日。全休をチェックすると休講。",d=>d.Days,(d,l)=>d.Days=l,Col("日付","Date"),CheckCol("全休","Closed"),CheckCol("通常指定","ForceNormalLessons"),Col("曜日","Weekday"),Col("理由","Reason"));}),
-            Btn("個別の時限変更",()=>{w.Close();Edit<LessonChange>("個別変更","cancel=休講、replace=置換・追加。normal=通常、exam=考査。",d=>d.Changes,(d,l)=>d.Changes=l,Col("日付","Date"),Col("時限","Period"),Col("処理","Action"),ComboCol("授業","GroupId",GroupChoices(),"Id","Label"),Col("種別","Kind"),Col("理由","Reason"));}));
+        Add(p,Btn("一日単位・曜日変更",()=>{w.Close();Edit<DayChange>("日別変更","曜日を指定しない場合は元の曜日。全休を選ぶと休講。",d=>d.Days,(d,l)=>d.Days=l,Col("日付","Date"),CheckCol("全休","Closed"),CheckCol("通常指定","ForceNormalLessons"),ComboCol("曜日","Weekday",WeekdayChoices(),"Id","Label"),Col("理由","Reason"));}),
+            Btn("個別の時限変更",()=>{w.Close();Edit<LessonChange>("個別変更","時限ごとの変更内容と授業の種類を選択します。",d=>d.Changes,(d,l)=>d.Changes=l,Col("日付","Date"),Col("時限","Period"),ComboCol("処理","Action",new[]{new Choice("cancel","休講"),new Choice("replace","置換・追加")},"Id","Label"),ComboCol("授業","GroupId",GroupChoices(),"Id","Label"),ComboCol("種別","Kind",new[]{new Choice("normal","通常授業"),new Choice("exam","考査")},"Id","Label"),Col("理由","Reason"));}));
         w.Content=p;w.ShowDialog();
     }
     private void Weekly()

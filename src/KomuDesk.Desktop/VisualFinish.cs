@@ -55,7 +55,7 @@ internal sealed partial class DeskWindow
                 </ControlTemplate>
               </ToggleButton.Template>
             </ToggleButton>
-            <ContentPresenter IsHitTestVisible="False" Margin="9,3,31,3" VerticalAlignment="Center" HorizontalAlignment="Left" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
+            <ContentPresenter IsHitTestVisible="False" Margin="9,3,31,3" VerticalAlignment="Center" HorizontalAlignment="Left" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
             <Border x:Name="focusRing" CornerRadius="8" BorderBrush="#343431" BorderThickness="2" Opacity="0" IsHitTestVisible="False"/>
             <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="None">
               <Border MinWidth="{Binding ActualWidth, ElementName=outer}" MaxHeight="{TemplateBinding MaxDropDownHeight}" Background="White" BorderBrush="#D4D4D0" BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,3,0,0">
@@ -129,6 +129,17 @@ internal sealed partial class DeskWindow
         var original=Content;var combo=new ComboBox{ItemsSource=new[]{"A","B"},SelectedIndex=0,Width=160,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top};Content=combo;UpdateLayout();Pump(120);combo.ApplyTemplate();if(!combo.IsLoaded)throw new InvalidOperationException("combo not loaded");
         if(combo.Template.FindName("PART_Popup",combo) is not Popup popup)throw new InvalidOperationException("combo popup");
         combo.Focus();combo.IsDropDownOpen=true;Pump(150);if(!combo.IsDropDownOpen||!popup.IsOpen)throw new InvalidOperationException("combo open");combo.SelectedIndex=1;combo.IsDropDownOpen=false;Pump(100);if(!Equals(combo.SelectedItem,"B")||popup.IsOpen)throw new InvalidOperationException("combo selection");
+        // Inspect rendered text, not just SelectedValue (the record used to leak in the closed selector).
+        var choices=new[]{new Choice("","全クラス"),new Choice("fixture-internal-id","架空A")};
+        var labeled=new ComboBox{ItemsSource=choices,DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=0,Width=260,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top};
+        Content=labeled;UpdateLayout();Pump(120);labeled.ApplyTemplate();
+        void AssertLabel(string label,string id){Pump(100);var visible=Walk(labeled).OfType<TextBlock>().Select(t=>t.Text).ToArray();if(!visible.Contains(label)||visible.Any(t=>t.Contains("Choice {")||t.Contains("fixture-internal-id"))||!Equals(labeled.SelectedValue,id))throw new InvalidOperationException("closed selector label/ID regression");}
+        AssertLabel("全クラス","");
+        labeled.SelectedIndex=1;AssertLabel("架空A","fixture-internal-id");
+        labeled.IsDropDownOpen=true;Pump(150);if(labeled.ItemContainerGenerator.ContainerFromIndex(0) is not ComboBoxItem option||!Walk(option).OfType<TextBlock>().Any(t=>t.Text=="全クラス"))throw new InvalidOperationException("dropdown item label regression");
+        labeled.IsDropDownOpen=false;Pump(80);
+        Content=BuildManagementContent("roster");UpdateLayout();Pump(120);
+        var roster=Find<ComboBox>("名列対象クラス");if(!Walk(roster).OfType<TextBlock>().Any(t=>t.Text=="全クラス")||!Equals(roster.SelectedValue,""))throw new InvalidOperationException("roster hub label regression");
         Content=BuildManagementContent("calendar");UpdateLayout();
         if(Walk(this).OfType<Button>().Count(b=>b.MinHeight>=112&&b.Content is StackPanel)<42)throw new InvalidOperationException("month cell size");
         Content=original;UpdateLayout();
