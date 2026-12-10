@@ -16,7 +16,7 @@ public static class Agenda
     {
         var date=SchoolData.Iso(day);
         var rows=new List<AgendaRow>();
-        rows.AddRange(data.Events.Where(e=>e.Date==date).Select(e=>new AgendaRow(day.Date,"local",e.Id,e.Title,e.Time==""?"終日":e.Time,e.Time==""?0:2,StartMinute:Minute(e.Time))));
+        rows.AddRange(data.Events.Where(e=>e.Date==date).Select(e=>new AgendaRow(day.Date,"local",e.Id,e.Title,e.Time==""?"終日":e.Time+(e.EndTime==""?"":"〜"+e.EndTime),e.Time==""?0:2,StartMinute:Minute(e.Time),EndMinute:Minute(e.EndTime))));
         rows.AddRange(LessonEngine.Day(data,day,now).VisibleLessons.Select(l=>new AgendaRow(day.Date,"lesson",l.Date+":"+l.Period+":"+l.GroupId,data.GroupName(l.GroupId),l.Start==""?"時刻未設定":l.Start,l.Start==""?3:2,l.State,l,Minute(l.Start),Minute(l.End))));
         rows.AddRange(data.Tasks.Where(t=>t.Due==date&&(completed||!t.Done)).Select(t=>new AgendaRow(day.Date,"task",t.Id,t.Title,"期限",4,t.Done?"done":"open")));
         return Sort(rows);

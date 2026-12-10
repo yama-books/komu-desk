@@ -42,7 +42,7 @@ internal sealed partial class DeskWindow
         if(duration.SelectedIndex<0)duration.SelectedItem=60;
         var remember=new CheckBox{Content="次回もこの設定を使用",IsChecked=id==null};
         var options=new StackPanel();Add(options,Text("同期先（所有カレンダーのみ）",12,false,Muted),calendar,Text("時刻付き予定の長さ（分）",12,false,Muted),duration);
-        var note=Text("保存・同期は表示した予定名・日付・時刻のみの送信確認です。個人情報は入力しないでください。同期先変更・Google削除は行いません。",12,false,Muted);
+        var note=Text("保存・同期は表示した予定名・日付・時刻と、共有を選んだメモの送信確認です。個人情報は入力しないでください。同期先変更・Google削除は行いません。",12,false,Muted);
         var reason=Text("",12,false,Muted);
         var open=Btn("Google連携設定を開く",()=>{});
         open.Click+=(_,_)=>{GoogleSettings(Window.GetWindow(fields));Refresh(false);};
@@ -71,12 +71,12 @@ internal sealed partial class DeskWindow
     private GoogleEditDraft LocalDraft(LocalEvent e,int minutes)
     {
         var day=SchoolData.ParseDate(e.Date);
-        if(e.Time=="")return new(e.Title,e.Date,SchoolData.Iso(day.AddDays(1)),true);
-        var start=day+SchoolData.ParseTime(e.Time);var end=start.AddMinutes(minutes);
+        if(e.Time=="")return new GoogleEditDraft(e.Title,e.Date,SchoolData.Iso(day.AddDays(1)),true){Description=e.ShareMemo?e.Memo:null};
+        var start=day+SchoolData.ParseTime(e.Time);var end=e.EndTime==""?start.AddMinutes(minutes):day+SchoolData.ParseTime(e.EndTime);
         var zone=TimeZoneInfo.Local;
         if(zone.IsInvalidTime(start)||zone.IsInvalidTime(end)||zone.IsAmbiguousTime(start)||zone.IsAmbiguousTime(end))throw new InvalidOperationException("時刻帯の切り替わりを避けてください。");
         string F(DateTime x)=>new DateTimeOffset(x,zone.GetUtcOffset(x)).ToString("yyyy-MM-dd'T'HH:mm:sszzz",CultureInfo.InvariantCulture);
-        return new(e.Title,F(start),F(end),false);
+        return new GoogleEditDraft(e.Title,F(start),F(end),false){Description=e.ShareMemo?e.Memo:null};
     }
     private bool ValidateLocalSync(LocalSyncFields? fields,LocalEvent item,out string error)
     {
@@ -147,7 +147,9 @@ internal sealed partial class DeskWindow
             var result=await client.SyncLocalAsync(link.CalendarId,link.EventId,link.Last,draft,access.Token,initial.Session.SelectedIds,access.Scopes,true,true,ct.Token);
             bool ok=(result.State is "applied" or "unchanged")&&result.Observed!=null;
             var state=localGoogleSync!.Copy();
-            state.Links[localId]=link with{Status=ok?"synced":result.State=="conflict"?"conflict":"pending",Last=ok?result.Observed:link.Last};
+            var latest=state.Links.GetValueOrDefault(localId)??link;
+            bool changed=latest.Enabled&&DraftForSyncKey(localId,latest)!=draft;
+            state.Links[localId]=latest with{Status=!latest.Enabled?"disabled":result.State=="conflict"?"conflict":ok&&!changed?"synced":"pending",Last=ok?result.Observed:link.Last};
             LocalGoogleSyncVault.Save(state);localGoogleSync=state;
             googleStatus=ok?"ローカル予定をGoogleに同期しました":result.State=="conflict"?"Google側の変更と競合しました。上書きしていません。":"ローカル保存済み・同期待ち。予定を再度開いて保存してください。";
             if(ok&&result.Observed is {} observed&&googleState==initial&&initial.Snapshot is {} cache)
@@ -208,6 +210,7 @@ internal sealed partial class DeskWindow
             }
             finally{if(System.IO.File.Exists(path))System.IO.File.Delete(path);}
             CheckBulkLocalSyncUi();
+            CheckAutoTaskSyncUi();
             Content=EventEditor(DateTime.Today,null,()=>{});
         }
         finally{localSyncUiTest=false;data=oldData;googleState=oldState;localGoogleSync=oldSync;}

@@ -38,7 +38,7 @@ internal sealed partial class DeskWindow
                 if(taskDate!=null&&link.TaskDisplayDate==null)link=link with{TaskDisplayDate=taskDate};
                 var draft=DraftForSyncKey(key,link)??throw new InvalidOperationException();
                 OwnedCalendarEditClient.ValidateDraft(draft);
-                rows.Add(new(key,kind,draft.Title,draft.Start,old==null?"新規":old.Status=="conflict"?"競合確認":old.Status=="synced"?"照合・更新":"再同期",draft,link));
+                rows.Add(new(key,kind,draft.Title+(draft.Description==null?"":" [共有メモ: "+draft.Description+"]"),draft.Start,old==null?"新規":old.Status=="conflict"?"競合確認":old.Status=="synced"?"照合・更新":"再同期",draft,link));
             }
             catch{rows.Add(new(key,kind,title,date,"日付・内容要確認",null,null));}
         }
@@ -78,7 +78,7 @@ internal sealed partial class DeskWindow
             if(sending||localGoogleBusy||choose.SelectedValue is not string cal)return;
             var selected=rows.Where(r=>r.Eligible).ToArray();
             if(selected.Length==0)return;
-            if(MessageBox.Show(w,$"一覧に表示された {selected.Length}件の予定・タスク名と日付・時刻を、選択した所有カレンダーへ送信します。機密情報がないことを確認してください。競合は上書きしません。","一括同期の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            if(MessageBox.Show(w,$"一覧に表示された {selected.Length}件の予定・タスク名、日付・時刻、共有メモを、選択した所有カレンダーへ送信します。機密情報がないことを確認してください。競合は上書きしません。","一括同期の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             sending=true;send.IsEnabled=false;stop.IsEnabled=true;close.IsEnabled=false;top.IsEnabled=false;localBulkRunning=true;
             try
             {
