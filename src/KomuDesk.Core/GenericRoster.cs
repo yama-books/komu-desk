@@ -21,9 +21,9 @@ public static class GenericRoster
         ["学年番号"]="grade-number",["学年コード"]="grade-number",["gradecode"]="grade-number",["学年"]="grade-name",["学年名"]="grade-name",["年"]="grade-name",["grade"]="grade-name",
         ["組番号"]="class-number",["クラス番号"]="class-number",["組コード"]="class-number",["classcode"]="class-number",["組"]="class-name",["クラス"]="class-name",["学級"]="class-name",["組名"]="class-name",["class"]="class-name",
         ["出席番号"]="number",["番号"]="number",["番"]="number",["no."]="number",["no"]="number",
-        ["氏名"]="name",["生徒名"]="name",["名前"]="name",["姓名"]="name",["name"]="name",["姓"]="surname",["名"]="given",
+        ["氏名"]="name",["3氏名"]="name",["生徒名"]="name",["名前"]="name",["姓名"]="name",["name"]="name",["姓"]="surname",["名"]="given",
         ["フリガナ"]="reading",["ふりがな"]="reading",["読み"]="reading",["カナ"]="reading",["よみがな"]="reading",
-        ["姓カナ"]="surname-kana",["名カナ"]="given-kana",["学籍番号"]="student-code",["生徒id"]="student-code",["学籍id"]="student-code"
+        ["姓カナ"]="surname-kana",["姓(カナ)"]="surname-kana",["姓(かな)"]="surname-kana",["名カナ"]="given-kana",["名(カナ)"]="given-kana",["名(かな)"]="given-kana",["学籍番号"]="student-code",["生徒id"]="student-code",["学籍id"]="student-code",["id"]="student-code",["個人id"]="student-code",["生徒コード"]="student-code",["学籍コード"]="student-code",["学生id"]="student-code"
     };
     public static RosterSheet Transpose(RosterSheet sheet)
     {
@@ -130,6 +130,30 @@ public static class GenericRoster
             if(next>h.Row+1)result.Add(new(h.Row,h.Row+1,next-1,h.First,h.Last,h.Roles));
         }
         return result.ToArray();
+    }
+    // Proposal only: an unlabelled first column in a single conventional table may be the source ID.
+    // Do not change automatic analysis, infer identities from unrelated columns, or bypass user confirmation.
+    public static RosterRegion[] Propose(RosterSheet sheet)
+    {
+        var detected=Detect(sheet);
+        if(detected.Length!=1)return detected;
+        var region=detected[0];
+        var roles=new Dictionary<string,int>(region.Roles);
+        int first=region.FirstColumn;
+        // Propose a numeric class code only when the generic class column contains numbers throughout.
+        // Explicit class-name/number mappings remain editable; no affiliation is inferred from source ID.
+        if(roles.TryGetValue("class-name",out int cls)&&!roles.ContainsKey("class-number"))
+        {
+            var header=sheet.Cells.FirstOrDefault(c=>c.Row==region.Header&&c.Column==cls);
+            var values=sheet.Cells.Where(c=>c.Column==cls&&c.Row>=region.FirstRow&&c.Row<=region.LastRow&&!string.IsNullOrWhiteSpace(c.Value)).ToArray();
+            if(header!=null&&(Header(header.Value) is "組" or "クラス" or "学級")&& values.Length>0&&values.All(c=>!c.Invalid&&int.TryParse(Norm(c.Value),NumberStyles.None,CultureInfo.InvariantCulture,out int n)&&n is >=1 and <=9999))
+            {roles.Remove("class-name");roles["class-number"]=cls;}
+        }
+        if(first==2&&!roles.ContainsKey("student-code")&&!(sheet.HiddenColumns??Array.Empty<int>()).Contains(1)
+            &&!sheet.Cells.Any(c=>c.Row==region.Header&&c.Column==1&&(!string.IsNullOrWhiteSpace(c.Value)||c.Invalid))
+            &&sheet.Cells.Any(c=>c.Row>=region.FirstRow&&c.Row<=region.LastRow&&c.Column==1&&!c.Invalid&&!string.IsNullOrWhiteSpace(c.Value)))
+        {roles["student-code"]=1;first=1;}
+        return new[]{region with{FirstColumn=first,Roles=roles}};
     }
     public static RosterRowCandidate[] MarkCrossSheetDuplicates(IEnumerable<RosterRowCandidate> rows)
     {
