@@ -93,7 +93,7 @@ internal sealed partial class DeskWindow
         var grade=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=140,ItemsSource=new[]{new Choice("","学年の補完なし")}.Concat(source.Grades.Select(g=>new Choice(g.Id,g.Name))).ToArray(),SelectedIndex=0};
         var cls=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=140};
         var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Extended;
-        foreach(var item in new[]{("元位置","Position"),("学年","Grade"),("組","Class"),("番","Number"),("氏名","Name"),("ID","Code"),("判定","Status"),("理由","Reason"),("採否","Decision")})grid.Columns.Add(Col(item.Item1,item.Item2));
+        foreach(var item in new[]{("ID","Code"),("学年","Grade"),("組","Class"),("番号","Number"),("氏名","Name"),("判定","Status"),("理由","Reason"),("採否","Decision"),("元位置","Position")})grid.Columns.Add(Col(item.Item1,item.Item2));
         var detail=Text("",12,false,Muted);detail.TextWrapping=TextWrapping.Wrap;
         grid.SelectionChanged+=(_,_)=>{detail.Text=grid.SelectedItem is GenericDisplay row?string.Join(" / ",row.Candidate.Raw.Select(c=>LessonReports.ExcelColumn(c.Column)+": "+c.Value+(c.OriginalRow.HasValue?" [元 "+LessonReports.ExcelColumn(c.OriginalColumn!.Value)+c.OriginalRow+"]":""))):"";};
         var bottom=new DockPanel{Margin=new Thickness(0,4,0,0)};DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);
@@ -101,7 +101,12 @@ internal sealed partial class DeskWindow
         var step1=new ImportStep(1,"元データを読み込む","Excelを開くか、コピーした表を貼り付けます。");
         var step2=new ImportStep(2,"列を対応させる","自動判別したID・氏名などの列を確認します。");
         var step3=new ImportStep(3,"読み込み結果を確認する","内容を確認して登録します。");
-        workspace.Children.Add(step1.Card);Grid.SetRow(step2.Card,1);workspace.Children.Add(step2.Card);Grid.SetRow(step3.Card,2);workspace.Children.Add(step3.Card);root.Children.Add(workspace);
+        workspace.Children.Add(step1.Card);Grid.SetRow(step2.Card,1);workspace.Children.Add(step2.Card);Grid.SetRow(step3.Card,2);workspace.Children.Add(step3.Card);
+        var flowScroll=new ScrollViewer{Content=workspace,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,CanContentScroll=false};
+        root.Children.Add(flowScroll);
+        double minFlowHeight=340;
+        void FitFlow(){double height=Math.Max(minFlowHeight,flowScroll.ActualHeight);if(double.IsNaN(workspace.Height)||Math.Abs(workspace.Height-height)>0.5)workspace.Height=height;}
+        flowScroll.SizeChanged+=(_,_)=>FitFlow();
         var sheetPane=new DockPanel();DockPanel.SetDock(sheet,Dock.Bottom);sheetPane.Children.Add(sheet);
         var rangeBar=new WrapPanel();Add(rangeBar,Text("範囲",12,false,Muted),rangeBox,selectionInfo);
         var rangeDetails=new Expander{Header="範囲を指定（任意）",Content=rangeBar,FontSize=12};DockPanel.SetDock(rangeDetails,Dock.Top);sheetPane.Children.Add(rangeDetails);sheetPane.Children.Add(raw);
@@ -116,7 +121,7 @@ internal sealed partial class DeskWindow
         void RefreshStages()
         {
             bool loaded=Current()>=0&&sheets[Current()].ReadError==null;
-            bool mapped=loaded&&included.Contains(Current())&&analyzed.Any(r=>r.Status is "candidate" or "review");
+            bool mapped=loaded&&included.Contains(Current())&&analyzed.Any(r=>r.Sheet==sheets[Current()].Name&&(r.Status is "candidate" or "review"));
             int pending=analyzed.Count(r=>Decision(r)=="unresolved"),adopt=analyzed.Count(r=>Decision(r)=="adopt");
             step1.SetState(loaded?"読み込み済み":"最初にここから",!loaded,loaded);
             step2.SetState(mapped?"対応済み":loaded?"次の操作":"読み込み後",loaded&&!mapped,mapped);
@@ -127,6 +132,7 @@ internal sealed partial class DeskWindow
             resultFooter.Visibility=mapped?Visibility.Visible:Visibility.Collapsed;
             workspace.RowDefinitions[0].Height=loaded?new GridLength(mapped?2:1,GridUnitType.Star):GridLength.Auto;
             workspace.RowDefinitions[2].Height=mapped?new GridLength(3,GridUnitType.Star):GridLength.Auto;
+            minFlowHeight=mapped?690:loaded?450:340;FitFlow();
             resultHint.Text=mapped?$"採用 {adopt} 人　　要確認 {pending} 行　　保留 {analyzed.Count(r=>Decision(r)=="hold")} 行（全シート）": "列の対応を確定すると、ここに登録候補が表示されます。";
             Emphasize(openAction,!loaded);Emphasize(pasteAction,!loaded);Emphasize(mapAction,loaded&&!mapped);Emphasize(registerAction,mapped);
             if(registerAction!=null)registerAction.IsEnabled=mapped&&pending==0&&adopt>0;
@@ -142,6 +148,7 @@ internal sealed partial class DeskWindow
         string DecisionLabel(string s)=>s switch{"adopt"=>"採用","hold"=>"保留","exclude"=>"除外",_=>"未決定"};
         void Analyze(bool reset=true)
         {
+            bool hadRowEdits=decisions.Count>0||overrides.Count>0;
             if(reset){decisions.Clear();overrides.Clear();analyzed=Array.Empty<RosterRowCandidate>();}
             try
             {
@@ -155,15 +162,15 @@ internal sealed partial class DeskWindow
                     rows.AddRange(result.Rows.Where(r=>r.Status!="outside"||overrides.ContainsKey(Key(r))).Select(r=>overrides.GetValueOrDefault(Key(r),r)));count+=result.Regions.Length;
                 }
                 var all=RosterCommit.Classify(source,existing,GenericRoster.MarkCrossSheetDuplicates(rows));analyzed=all;var selected=sheets[Current()];
-                grid.ItemsSource=all.Where(r=>r.Sheet==selected.Name).Select(r=>new GenericDisplay(r,$"{r.Row}行 {LessonReports.ExcelColumn(r.FirstColumn)}:{LessonReports.ExcelColumn(r.LastColumn)}",source.Grades.Find(g=>g.Id==r.GradeId)?.Name??"",source.Classes.Find(c=>c.Id==r.ClassId)?.Name??"",r.Number?.ToString()??"",r.Name,r.StudentCode,Japanese(r.Status),r.Reason,DecisionLabel(Decision(r)))).ToArray();
-                status.Text=$"採用 {all.Count(x=>Decision(x)=="adopt")} 人 / 要確認 {all.Count(x=>Decision(x)=="unresolved")} 行 / 保留 {all.Count(x=>Decision(x)=="hold")} 行";
+                grid.ItemsSource=all.Where(r=>r.Sheet==selected.Name&&r.Status is not ("header" or "blank")).Select(r=>new GenericDisplay(r,$"{r.Row}行 {LessonReports.ExcelColumn(r.FirstColumn)}:{LessonReports.ExcelColumn(r.LastColumn)}",source.Grades.Find(g=>g.Id==r.GradeId)?.Name??"",source.Classes.Find(c=>c.Id==r.ClassId)?.Name??"",r.Number?.ToString()??"",r.Name,r.StudentCode,Japanese(r.Status),r.Reason,DecisionLabel(Decision(r)))).ToArray();
+                status.Text=all.Any(r=>Decision(r)=="unresolved")?"要確認の行は、列対応または個別修正・保留から確認してください。":"";
                 raw.SetRegions(included.Contains(Current())?regions.GetValueOrDefault(Current())??GenericRoster.Detect(selected):Array.Empty<RosterRegion>());
                 if(selected.ReadError!=null)status.Text=selected.ReadError;
                 else if(!included.Contains(Current()))status.Text="元データを表示しました。②「列の対応を確認」で取り込み列を確定してください。";
                 if(selected.Hidden||selected.HiddenRows?.Length>0||selected.HiddenColumns?.Length>0)status.Text+=" / 非表示要素あり";
                 if(selected.Merges?.Length>0)status.Text+=" / 結合セルあり（値は自動補完しません）";
                 if(selected.Transposed)status.Text+=" / 転置表示・元座標は選択行に表示";
-                if(reset&&included.Count>0)status.Text+=" / 行ごとの修正・採否は初期化されました。";
+                if(reset&&hadRowEdits)status.Text+=" / 行ごとの修正・採否は初期化されました。";
             }
             catch{analyzed=Array.Empty<RosterRowCandidate>();grid.ItemsSource=null;detail.Text="";status.Text="解析できません。範囲・列対応・ファイル形式を確認してください。";}
             finally{RefreshStages();}
@@ -210,7 +217,7 @@ internal sealed partial class DeskWindow
         var bar=new WrapPanel{Margin=new Thickness(0,0,0,8)};openAction=ImportAction("ファイルを開く",File);pasteAction=ImportAction("Excelから貼り付け",Paste);Add(bar,openAction,pasteAction);
         var advanced=new StackPanel();var fallbackBar=new WrapPanel();Add(fallbackBar,Text("不足する学年"),grade,Text("不足する組"),cls);
         Add(advanced,fallbackBar,Text("CSV文字コード"),encoding,new Expander{Header="テキストから貼り付け",Content=pastePanel});
-        var sourceTools=new StackPanel();Add(sourceTools,bar,new Expander{Header="読み込みの詳細設定（任意）",Content=advanced,FontSize=12,Margin=new Thickness(0,0,0,6)});DockPanel.SetDock(sourceTools,Dock.Top);Add(step1.Body,sourceTools,sheetPane);
+        var sourceTools=new StackPanel();Add(sourceTools,bar,new Expander{Header="読み込みの詳細設定（任意）",Content=new ScrollViewer{Content=advanced,MaxHeight=145,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},FontSize=12,Margin=new Thickness(0,0,0,6)});DockPanel.SetDock(sourceTools,Dock.Top);Add(step1.Body,sourceTools,sheetPane);
         var closeButton=ImportAction("閉じる",w.Close,false);DockPanel.SetDock(closeButton,Dock.Right);Add(bottom,closeButton,status);
         sheet.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;var fallback=choices.GetValueOrDefault(Current());grade.SelectedValue=fallback.Grade??"";ClassChoices(fallback.Grade??"",fallback.Class??"");setting=false;RefreshRaw();stepTwo.IsEnabled=sheets[Current()].ReadError==null;Analyze(false);};
         grade.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;string g=grade.SelectedValue as string??"";ClassChoices(g);choices[Current()]=(g,"");setting=false;Analyze();};
@@ -351,7 +358,7 @@ internal sealed partial class DeskWindow
         var decisionBar=new WrapPanel();
         Add(decisionBar,Btn("選択行を手動修正",EditRow),Btn("学年・組を設定",Master),Btn("選択行を採用",()=>Decide("adopt")),Btn("選択行を保留",()=>Decide("hold")),Btn("選択行を除外",()=>Decide("exclude")),Btn("未決定行をすべて保留",()=>{foreach(var r in analyzed.Where(r=>Decision(r)=="unresolved"))decisions[Key(r)]="hold";Analyze(false);}));
         grid.MouseDoubleClick+=(_,_)=>EditRow();
-        var reviewTools=new Expander{Header="個別修正・保留・学年組設定（任意）",Content=decisionBar,FontSize=12};
+        var reviewTools=new Expander{Header="個別修正・保留・学年組設定（任意）",Content=new ScrollViewer{Content=decisionBar,MaxHeight=70,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},FontSize=12};
         var rowDetails=new Expander{Header="選択行の元セル（任意）",Content=new ScrollViewer{Content=detail,MaxHeight=64,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},FontSize=12};
         bool savedImport=false;
         void Apply()
