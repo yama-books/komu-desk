@@ -24,8 +24,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          target=de922ad89c683bc8c89e88a9a67ebd342b00a0b8
-          for pair in 48726367080:push 48726373885:pull_request; do
+          target=a0f6e9cabbedde7b69a30f85a629e6f4def00626
+          for pair in 48730208451:push 48730217800:pull_request; do
             id="${pair%%:*}"
             event="${pair#*:}"
             for i in $(seq 1 80); do
@@ -40,13 +40,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 48726367080
+          run-id: 48730208451
           name: komu-desk-v0.1.39-update-candidate
           path: dist
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 48726367080
+          run-id: 48730208451
           name: komu-desk-v0.1.39-installer
           path: dist
       - name: Verify exact assets before upload
@@ -69,7 +69,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          target=de922ad89c683bc8c89e88a9a67ebd342b00a0b8
+          target=a0f6e9cabbedde7b69a30f85a629e6f4def00626
           base=579450278425230c88c2a143ae491c8f70461a3b
           tag=v0.1.39-preview
           if gh api --paginate repos/$GH_REPO/releases --jq '.[].tag_name' | grep -Fx "$tag"; then echo 'Existing release: refusing replacement'; exit 1; fi
@@ -89,7 +89,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          target=de922ad89c683bc8c89e88a9a67ebd342b00a0b8
+          target=a0f6e9cabbedde7b69a30f85a629e6f4def00626
           tag=v0.1.39-preview
           if gh api --paginate repos/$GH_REPO/releases --jq '.[].tag_name' | grep -Fx "$tag"; then echo 'Existing release: refusing replacement'; exit 1; fi
           if gh api repos/$GH_REPO/git/ref/tags/$tag >/dev/null 2>&1; then echo 'Existing tag: refusing replacement'; exit 1; fi
@@ -100,8 +100,8 @@ jobs:
           - 学年はIDから推測しない。原本非変更、既存の暗号化・重複・確認機構を維持。
           - 保存形式・同期権限・データ通信は変更しない。未署名の評価版。原本Excel・本人Windows・実機通信監査は未検収。
           - 機密情報未投入の試用環境向け。実データを扱う環境では書込を有効化しない。
-          Source: de922ad89c683bc8c89e88a9a67ebd342b00a0b8
-          CI: https://github.com/yama-books/komu-desk/actions/runs/48726367080
+          Source: a0f6e9cabbedde7b69a30f85a629e6f4def00626
+          CI: https://github.com/yama-books/komu-desk/actions/runs/48730208451
           EOF
           printf '\nmain: %s\n' "$(cat /tmp/main)" >>/tmp/notes.md
           cd dist
@@ -129,7 +129,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: de922ad89c683bc8c89e88a9a67ebd342b00a0b8
+          ref: a0f6e9cabbedde7b69a30f85a629e6f4def00626
       - name: Download and verify six public assets without authentication
         shell: pwsh
         run: |
@@ -179,7 +179,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 48726367080
+          run-id: 48730208451
           name: komu-desk-v0.1.39-update-candidate
           path: ci-package
       - name: Verify v0.1.38 updater discovery, public download and activation
@@ -190,6 +190,6 @@ jobs:
           $expected = ((Get-Content ci-package/SHA256SUMS.txt -Raw).Trim() -split '\s+')[0]
           if ($digest -ne $expected) { throw 'Candidate checksum mismatch' }
           $env:EXPECTED_M20_DIGEST = "sha256:$digest"
-          Copy-Item release-control/tests/KomuDesk.Update.Integration/Program.cs old-source/tests/KomuDesk.Update.Integration/Program.cs -Force
+          Copy-Item release-control/tests/KomuDesk.Update.Integration/* old-source/tests/KomuDesk.Update.Integration/ -Force
           dotnet run --project old-source/tests/KomuDesk.Update.Integration/KomuDesk.Update.Integration.csproj -c Release -- --isolated-ci
           if ($LASTEXITCODE -ne 0) { throw 'Public update E2E failed' }
