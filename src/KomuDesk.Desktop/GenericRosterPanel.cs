@@ -169,7 +169,7 @@ internal sealed partial class DeskWindow
             var mapPanel=new WrapPanel();var advancedRoles=new WrapPanel();var map=new Dictionary<string,ComboBox>();var note=Text("",12,false,Muted);note.TextWrapping=TextWrapping.Wrap;
             var extraName=new TextBox{MinWidth=100};var extraColumn=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=100};
             var extras=new Dictionary<string,int>();var extraList=Text("",12,false,Muted);
-            var rg=new ComboBox{ItemsSource=new[]{new Choice("","シート設定を使用")}.Concat(source.Grades.Select(g=>new Choice(g.Id,g.Name))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=0,MinWidth=150};
+            var rg=new ComboBox{ItemsSource=new[]{new Choice("","学年の補完なし／シート設定")}.Concat(source.Grades.Select(g=>new Choice(g.Id,g.Name))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=0,MinWidth=150};
             var rc=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=150};
             void RegionClasses(string? selected=null){rc.ItemsSource=new[]{new Choice("","組の補完なし")}.Concat(source.Classes.Where(c=>c.GradeId==(rg.SelectedValue as string)).Select(c=>new Choice(c.Id,c.Name))).ToArray();rc.SelectedValue=selected??"";if(rc.SelectedIndex<0)rc.SelectedIndex=0;}
             rg.SelectionChanged+=(_,_)=>RegionClasses();RegionClasses();
@@ -214,9 +214,9 @@ internal sealed partial class DeskWindow
             {
                 try{var candidate=list.ToList();int n=regionSelect.SelectedIndex;if(add)candidate.Add(ReadRegion());else if(n>=0)candidate[n]=ReadRegion();else return;Validate(candidate);list=candidate;RefreshList(add?list.Count-1:n);note.Text="領域を設定しました。";}catch{note.Text="範囲・必須列・領域重複を確認してください。";}
             }
-            Add(p,Text("② 列の対応を確認",20,true),Text("自動判別した列を確認し、必要に応じて変更してください。IDは出席番号と別に保存します。見出しのない先頭列もID候補になることがあります。",12,false,Muted));if(!fromSelection&&list.Count>1)p.Children.Add(regionSelect);
+            Add(p,Text("② 列の対応を確認",20,true),Text("自動判別した列を確認してください。IDは出席番号とは別です。",12,false,Muted));if(!fromSelection&&list.Count>1)p.Children.Add(regionSelect);
             var range=new WrapPanel();foreach(var (label,control) in new[]{("見出し行（なし=0）",h),("開始行",first),("終了行",last),("開始列",left),("終了列",right)}){var field=new StackPanel{Margin=new Thickness(3)};control.MinWidth=80;Add(field,Text(label,12),control);range.Children.Add(field);}
-            var affiliation=new WrapPanel();Add(affiliation,Text("この領域の不足学年"),rg,Text("不足組"),rc);Add(p,mapPanel);var detailRoles=new StackPanel();Add(p,Text("表に学年・組がない場合だけ指定",12,false,Muted),affiliation);Add(detailRoles,range,Btn("見出しの列名を更新",()=>BuildRoles()),advancedRoles,Text("任意備考（必要な列のみ）",13,true));
+            var affiliation=new WrapPanel();Add(affiliation,Text("学年"),rg,Text("組"),rc);Add(p,mapPanel);var detailRoles=new StackPanel();Add(p,Text("表に学年・組の列がない場合は、ここで指定してください。",12,false,Muted),affiliation);Add(detailRoles,range,Btn("見出しの列名を更新",()=>BuildRoles()),advancedRoles,Text("任意備考（必要な列のみ）",13,true));
             var extraBar=new WrapPanel();Add(extraBar,Text("項目名"),extraName,extraColumn,Btn("備考列を追加",()=>{string name=extraName.Text.Trim();if(name==""||name.Length>100||extraColumn.SelectedValue is not string v||!int.TryParse(v,out int col))return;extras["extra:"+name]=col;RefreshExtra();}),Btn("備考指定を全解除",()=>{extras.Clear();RefreshExtra();}));Add(detailRoles,extraBar,extraList);p.Children.Add(new Expander{Header="詳細な列対応・備考",Content=detailRoles});
             var actions=new WrapPanel();
             if(!fromSelection&&list.Count>1)Add(detailRoles,Btn("選択範囲を削除",()=>{int n=regionSelect.SelectedIndex;if(n>=0){list.RemoveAt(n);RefreshList(Math.Min(n,list.Count-1));}}));

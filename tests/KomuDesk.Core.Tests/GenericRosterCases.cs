@@ -24,6 +24,12 @@ internal static class GenericRosterCases
         Check(!GenericRoster.Detect(unlabelledId).Single().Roles.ContainsKey("student-code"),"ID proposal does not change legacy automatic analysis");
         var labelledOther=GenericRoster.ReadDelimited("備考\t出席番号\t氏名\n架空備考\t3\t架空ID甲",'\t');
         Check(!GenericRoster.Propose(labelledOther).Single().Roles.ContainsKey("student-code"),"do not infer unrelated labelled column as ID");
+        var commonFormat=GenericRoster.ReadDelimited("\t組\t番\t3氏名\t姓(ｶﾅ)\t名(ｶﾅ)\r\n00042\t2\t3\t架空甲\tカクウ\tコウ",'\t');
+        var commonProposal=GenericRoster.Propose(commonFormat);
+        Check(commonProposal.Single().Roles["class-number"]==2&&commonProposal.Single().Roles["student-code"]==1&&commonProposal.Single().Roles["surname-kana"]==5&&commonProposal.Single().Roles["given-kana"]==6,"generic school roster header and numeric class proposal");
+        var commonRow=GenericRoster.Analyze(d,commonFormat,commonProposal,d.Grades[0].Id).Rows.Single(x=>x.Status=="candidate");
+        Check(commonRow.StudentCode=="00042"&&commonRow.ClassId==d.Classes[1].Id&&commonRow.Reading=="カクウコウ","generic school roster ID affiliation and split reading");
+        Check(GenericRoster.Analyze(d,commonFormat,commonProposal).Rows.Any(x=>x.Status=="review"),"source ID never implies grade");
         var csv=GenericRoster.ReadDelimited("氏名,出席番号,備考\r\n\"架空,甲\",1,\"行1\r\n行2\"",',');
         Check(csv.Cells.Any(c=>c.Value=="架空,甲")&&csv.Cells.Any(c=>c.Value=="行1\r\n行2"),"generic roster quoted csv multiline");
         Reject(()=>GenericRoster.ReadDelimited("\"unclosed",','),"generic roster malformed csv refused");
