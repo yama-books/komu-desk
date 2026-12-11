@@ -15,6 +15,9 @@ internal static class GenericRosterCases
         Check(r.Rows.Single(x=>x.Name=="架空甲").StudentCode=="00012","generic roster text leading zero retained");
         Check(r.Rows.SelectMany(x=>x.Raw).Count()==s.Cells.Length,"generic roster cell accounting");
         Check(r.Rows.Any(x=>x.Status=="review"&&x.Raw.Any(c=>c.Value=="欄外")),"generic roster extra incomplete row retained");
+        var idSheet=GenericRoster.ReadDelimited("ＩＤ\t学年番号\t組番号\t出席番号\t氏名\r\n00042\t1\t2\t3\t架空ID甲", '\t');
+        var idResult=GenericRoster.Analyze(d,idSheet);
+        Check(idResult.Regions.Single().Roles["student-code"]==1&&idResult.Rows.Single(x=>x.Status=="candidate").StudentCode=="00042"&&idResult.Rows.Single(x=>x.Status=="candidate").Number==3,"generic roster first ID column separate from seat number");
         var csv=GenericRoster.ReadDelimited("氏名,出席番号,備考\r\n\"架空,甲\",1,\"行1\r\n行2\"",',');
         Check(csv.Cells.Any(c=>c.Value=="架空,甲")&&csv.Cells.Any(c=>c.Value=="行1\r\n行2"),"generic roster quoted csv multiline");
         Reject(()=>GenericRoster.ReadDelimited("\"unclosed",','),"generic roster malformed csv refused");

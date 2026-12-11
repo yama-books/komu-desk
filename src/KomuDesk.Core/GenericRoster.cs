@@ -23,7 +23,7 @@ public static class GenericRoster
         ["出席番号"]="number",["番号"]="number",["番"]="number",["no."]="number",["no"]="number",
         ["氏名"]="name",["生徒名"]="name",["名前"]="name",["姓名"]="name",["name"]="name",["姓"]="surname",["名"]="given",
         ["フリガナ"]="reading",["ふりがな"]="reading",["読み"]="reading",["カナ"]="reading",["よみがな"]="reading",
-        ["姓カナ"]="surname-kana",["名カナ"]="given-kana",["学籍番号"]="student-code",["生徒id"]="student-code",["学籍id"]="student-code"
+        ["姓カナ"]="surname-kana",["名カナ"]="given-kana",["学籍番号"]="student-code",["生徒id"]="student-code",["学籍id"]="student-code",["id"]="student-code",["個人id"]="student-code",["生徒コード"]="student-code",["学籍コード"]="student-code",["学生id"]="student-code"
     };
     public static RosterSheet Transpose(RosterSheet sheet)
     {
