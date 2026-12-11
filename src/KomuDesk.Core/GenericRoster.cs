@@ -131,6 +131,19 @@ public static class GenericRoster
         }
         return result.ToArray();
     }
+    // Proposal only: an unlabelled first column in a single conventional table may be the source ID.
+    // Do not change automatic analysis, infer identities from unrelated columns, or bypass user confirmation.
+    public static RosterRegion[] Propose(RosterSheet sheet)
+    {
+        var detected=Detect(sheet);
+        if(detected.Length!=1)return detected;
+        var region=detected[0];
+        if(region.FirstColumn!=2||region.Roles.ContainsKey("student-code")||(sheet.HiddenColumns??Array.Empty<int>()).Contains(1))return detected;
+        if(sheet.Cells.Any(c=>c.Row==region.Header&&c.Column==1&&(!string.IsNullOrWhiteSpace(c.Value)||c.Invalid)))return detected;
+        if(!sheet.Cells.Any(c=>c.Row>=region.FirstRow&&c.Row<=region.LastRow&&c.Column==1&&!c.Invalid&&!string.IsNullOrWhiteSpace(c.Value)))return detected;
+        var roles=new Dictionary<string,int>(region.Roles){{"student-code",1}};
+        return new[]{region with{FirstColumn=1,Roles=roles}};
+    }
     public static RosterRowCandidate[] MarkCrossSheetDuplicates(IEnumerable<RosterRowCandidate> rows)
     {
         var values=rows.ToArray();var duplicate=values.Where(x=>x.ClassId!=""&&x.Number.HasValue&&x.Status is "candidate" or "review").GroupBy(x=>(x.ClassId,x.Number)).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();

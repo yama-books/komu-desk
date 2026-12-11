@@ -18,6 +18,12 @@ internal static class GenericRosterCases
         var idSheet=GenericRoster.ReadDelimited("ＩＤ\t学年番号\t組番号\t出席番号\t氏名\r\n00042\t1\t2\t3\t架空ID甲", '\t');
         var idResult=GenericRoster.Analyze(d,idSheet);
         Check(idResult.Regions.Single().Roles["student-code"]==1&&idResult.Rows.Single(x=>x.Status=="candidate").StudentCode=="00042"&&idResult.Rows.Single(x=>x.Status=="candidate").Number==3,"generic roster first ID column separate from seat number");
+        var unlabelledId=GenericRoster.ReadDelimited("\t出席番号\t氏名\n00042\t3\t架空ID甲",'\t');
+        var idProposal=GenericRoster.Propose(unlabelledId);
+        Check(idProposal.Single().Roles["student-code"]==1&&GenericRoster.Analyze(d,unlabelledId,idProposal,d.Grades[0].Id,d.Classes[0].Id).Rows.Single(x=>x.Status=="candidate").StudentCode=="00042","unlabelled first column ID proposal requires confirmation");
+        Check(!GenericRoster.Detect(unlabelledId).Single().Roles.ContainsKey("student-code"),"ID proposal does not change legacy automatic analysis");
+        var labelledOther=GenericRoster.ReadDelimited("備考\t出席番号\t氏名\n架空備考\t3\t架空ID甲",'\t');
+        Check(!GenericRoster.Propose(labelledOther).Single().Roles.ContainsKey("student-code"),"do not infer unrelated labelled column as ID");
         var csv=GenericRoster.ReadDelimited("氏名,出席番号,備考\r\n\"架空,甲\",1,\"行1\r\n行2\"",',');
         Check(csv.Cells.Any(c=>c.Value=="架空,甲")&&csv.Cells.Any(c=>c.Value=="行1\r\n行2"),"generic roster quoted csv multiline");
         Reject(()=>GenericRoster.ReadDelimited("\"unclosed",','),"generic roster malformed csv refused");

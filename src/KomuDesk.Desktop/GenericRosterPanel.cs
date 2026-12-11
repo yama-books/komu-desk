@@ -65,7 +65,7 @@ internal sealed partial class DeskWindow
         var workspace=new Grid();workspace.RowDefinitions.Add(new(){Height=new GridLength(3,GridUnitType.Star),MinHeight=180});workspace.RowDefinitions.Add(new(){Height=GridLength.Auto});workspace.RowDefinitions.Add(new(){Height=new GridLength(2,GridUnitType.Star),MinHeight=110});
         var sheetPane=new DockPanel();DockPanel.SetDock(sheet,Dock.Bottom);sheetPane.Children.Add(sheet);
         var rangeBar=new WrapPanel();Add(rangeBar,Text("範囲"),rangeBox,selectionInfo);DockPanel.SetDock(rangeBar,Dock.Top);sheetPane.Children.Add(rangeBar);sheetPane.Children.Add(raw);
-        workspace.Children.Add(sheetPane);var stepTwo=new StackPanel{Margin=new Thickness(0,6,0,8)};Grid.SetRow(stepTwo,1);workspace.Children.Add(stepTwo);
+        workspace.Children.Add(sheetPane);var stepTwo=new StackPanel{Margin=new Thickness(0,6,0,8),IsEnabled=false};Grid.SetRow(stepTwo,1);workspace.Children.Add(stepTwo);
         var resultPane=new DockPanel();var resultHeading=Text("③ 読み込みデータを確認",15,true);DockPanel.SetDock(resultHeading,Dock.Top);resultPane.Children.Add(resultHeading);resultPane.Children.Add(grid);Grid.SetRow(resultPane,2);workspace.Children.Add(resultPane);root.Children.Add(workspace);
         int Current()=>sheet.SelectedIndex>=0&&sheet.SelectedIndex<sheetIndices.Count?sheetIndices[sheet.SelectedIndex]:-1;
         bool setting=false;
@@ -114,7 +114,7 @@ internal sealed partial class DeskWindow
         {
             setting=true;sheets=value;choices.Clear();regions.Clear();grid.ItemsSource=null;detail.Text="";
             included.Clear();RebuildTabs();grade.SelectedIndex=0;ClassChoices("");setting=false;
-            RefreshRaw();
+            RefreshRaw();stepTwo.IsEnabled=Current()>=0&&sheets[Current()].ReadError==null;
             if(sheets.Length==0)status.Text="シートがありません。";else if(Current()<0)status.Text="表示対象のシートがありません。Excelで表示シートを確認してください。";else Analyze();
         }
         void File()
@@ -146,12 +146,12 @@ internal sealed partial class DeskWindow
         Add(advanced,fallbackBar,Text("CSV文字コード"),encoding,new Expander{Header="テキストから貼り付け",Content=pastePanel});
         Add(top,Text("① 元データを読み込む",15,true),Text("Excelの表を開くか、コピーした表を貼り付けてください。",12,false,Muted),bar,new Expander{Header="詳細設定（必要な場合のみ）",Content=advanced});
         bottom.Children.Add(status);
-        sheet.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;var fallback=choices.GetValueOrDefault(Current());grade.SelectedValue=fallback.Grade??"";ClassChoices(fallback.Grade??"",fallback.Class??"");setting=false;RefreshRaw();Analyze(false);};
+        sheet.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;var fallback=choices.GetValueOrDefault(Current());grade.SelectedValue=fallback.Grade??"";ClassChoices(fallback.Grade??"",fallback.Class??"");setting=false;RefreshRaw();stepTwo.IsEnabled=sheets[Current()].ReadError==null;Analyze(false);};
         grade.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;string g=grade.SelectedValue as string??"";ClassChoices(g);choices[Current()]=(g,"");setting=false;Analyze();};
         cls.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;choices[Current()]=(grade.SelectedValue as string??"",cls.SelectedValue as string??"");Analyze();};
         void EditRegions(bool fromSelection=false)
         {
-            int i=Current();if(i<0)return;var current=sheets[i];if(current.ReadError!=null)return;var list=(included.Contains(i)?regions.GetValueOrDefault(i)??GenericRoster.Detect(current):fromSelection?Array.Empty<RosterRegion>():GenericRoster.Detect(current)).ToList();
+            int i=Current();if(i<0)return;var current=sheets[i];if(current.ReadError!=null)return;var list=(included.Contains(i)?regions.GetValueOrDefault(i)??GenericRoster.Detect(current):fromSelection?Array.Empty<RosterRegion>():GenericRoster.Propose(current)).ToList();
             // An unrecognized table still receives a visible, editable range proposal; never register without confirmation.
             if(!fromSelection&&list.Count==0&&current.Cells.Length>0)
             {
@@ -203,19 +203,23 @@ internal sealed partial class DeskWindow
             {
                 var roles=map.Where(x=>x.Value.SelectedValue is string s&&int.TryParse(s,out _)).ToDictionary(x=>x.Key,x=>int.Parse((string)x.Value.SelectedValue));
                 foreach(var x in extras)roles.Add(x.Key,x.Value);
-                return new(int.Parse(h.Text),int.Parse(first.Text),int.Parse(last.Text),GenericRoster.ColumnNumber(left.Text.Trim().ToUpperInvariant()),GenericRoster.ColumnNumber(right.Text.Trim().ToUpperInvariant()),roles,rg.SelectedValue is string g&&g!=""?g:null,rc.SelectedValue is string c&&c!=""?c:null);
+                int l=GenericRoster.ColumnNumber(left.Text.Trim().ToUpperInvariant()),r=GenericRoster.ColumnNumber(right.Text.Trim().ToUpperInvariant());
+                // Explicit selection of a column in a single ordinary sheet expands the proposal.
+                // A manually selected region or multiple regions retain strict bounds.
+                if(!fromSelection&&list.Count==1&&roles.Count>0){l=Math.Min(l,roles.Values.Min());r=Math.Max(r,roles.Values.Max());}
+                return new(int.Parse(h.Text),int.Parse(first.Text),int.Parse(last.Text),l,r,roles,rg.SelectedValue is string g&&g!=""?g:null,rc.SelectedValue is string c&&c!=""?c:null);
             }
             void Validate(List<RosterRegion> candidate){var fallback=choices.GetValueOrDefault(i);GenericRoster.Analyze(source,current,candidate,fallback.Grade,fallback.Class);}
             void Change(bool add)
             {
                 try{var candidate=list.ToList();int n=regionSelect.SelectedIndex;if(add)candidate.Add(ReadRegion());else if(n>=0)candidate[n]=ReadRegion();else return;Validate(candidate);list=candidate;RefreshList(add?list.Count-1:n);note.Text="領域を設定しました。";}catch{note.Text="範囲・必須列・領域重複を確認してください。";}
             }
-            Add(p,Text("② 列の対応を確認",20,true),Text("自動判別した列を確認し、必要に応じて変更してください。IDは出席番号と別に保存します。",12,false,Muted));if(!fromSelection&&list.Count>1)p.Children.Add(regionSelect);
+            Add(p,Text("② 列の対応を確認",20,true),Text("自動判別した列を確認し、必要に応じて変更してください。IDは出席番号と別に保存します。見出しのない先頭列もID候補になることがあります。",12,false,Muted));if(!fromSelection&&list.Count>1)p.Children.Add(regionSelect);
             var range=new WrapPanel();foreach(var (label,control) in new[]{("見出し行（なし=0）",h),("開始行",first),("終了行",last),("開始列",left),("終了列",right)}){var field=new StackPanel{Margin=new Thickness(3)};control.MinWidth=80;Add(field,Text(label,12),control);range.Children.Add(field);}
-            var affiliation=new WrapPanel();Add(affiliation,Text("この領域の不足学年"),rg,Text("不足組"),rc);Add(p,mapPanel);var detailRoles=new StackPanel();Add(detailRoles,range,affiliation,Btn("見出しの列名を更新",()=>BuildRoles()),advancedRoles,Text("任意備考（必要な列のみ）",13,true));
+            var affiliation=new WrapPanel();Add(affiliation,Text("この領域の不足学年"),rg,Text("不足組"),rc);Add(p,mapPanel);var detailRoles=new StackPanel();Add(p,Text("表に学年・組がない場合だけ指定",12,false,Muted),affiliation);Add(detailRoles,range,Btn("見出しの列名を更新",()=>BuildRoles()),advancedRoles,Text("任意備考（必要な列のみ）",13,true));
             var extraBar=new WrapPanel();Add(extraBar,Text("項目名"),extraName,extraColumn,Btn("備考列を追加",()=>{string name=extraName.Text.Trim();if(name==""||name.Length>100||extraColumn.SelectedValue is not string v||!int.TryParse(v,out int col))return;extras["extra:"+name]=col;RefreshExtra();}),Btn("備考指定を全解除",()=>{extras.Clear();RefreshExtra();}));Add(detailRoles,extraBar,extraList);p.Children.Add(new Expander{Header="詳細な列対応・備考",Content=detailRoles});
             var actions=new WrapPanel();
-            if(!fromSelection)Add(actions,Btn("選択範囲を削除",()=>{int n=regionSelect.SelectedIndex;if(n>=0){list.RemoveAt(n);RefreshList(Math.Min(n,list.Count-1));}}));
+            if(!fromSelection&&list.Count>1)Add(detailRoles,Btn("選択範囲を削除",()=>{int n=regionSelect.SelectedIndex;if(n>=0){list.RemoveAt(n);RefreshList(Math.Min(n,list.Count-1));}}));
             bool regionApplied=false;
             void ApplyRegion()
             {
@@ -232,12 +236,12 @@ internal sealed partial class DeskWindow
             }
             else if(list.Count==0)BuildRoles(new());
             editor.Content=PageScroll(p);
-            if(smoke&&fromSelection)
+            if(smoke)
                 editor.Loaded+=(_,_)=>editor.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{ApplyRegion();if(!regionApplied)editor.Close();}));
             editor.ShowDialog();
-            if(smoke&&fromSelection&&!regionApplied)throw new InvalidOperationException("selected range editor: "+note.Text);
+            if(smoke&&!regionApplied)throw new InvalidOperationException("selected range editor: "+note.Text);
         }
-        var manualBar=new WrapPanel();Add(manualBar,Primary("check","列の対応を確認",()=>EditRegions()),MenuButton("menu","その他",("選択範囲だけを取り込む",()=>EditRegions(true)),("範囲・列設定",()=>EditRegions())));Add(stepTwo,Text("② 列を対応させる",15,true),manualBar);
+        var manualBar=new WrapPanel();Add(manualBar,Primary("check","列の対応を確認",()=>EditRegions()),MenuButton("menu","その他",("選択範囲だけを取り込む",()=>EditRegions(true))));Add(stepTwo,Text("② 列を対応させる",15,true),manualBar);
         var other=new StackPanel();Add(other,Btn("行列を転置／元に戻す",()=>{try{int i=Current();if(i<0||sheets[i].ReadError!=null)return;sheets[i]=GenericRoster.Transpose(sheets[i]);regions.Remove(i);included.Remove(i);RefreshRaw();Analyze();}catch{status.Text="転置できません。行列の上限を確認してください。";}}),Btn("このシートの取り込みを解除",()=>{if(Current()>=0){included.Remove(Current());regions.Remove(Current());Analyze();}}));advanced.Children.Add(other);
         var dateStart=new DatePicker{SelectedDate=existing.Any(s=>s.Year==source.YearFrom)?DateTime.Today.Date:SchoolData.ParseDate(source.YearFrom)};
         if(dateStart.SelectedDate<SchoolData.ParseDate(source.YearFrom))dateStart.SelectedDate=SchoolData.ParseDate(source.YearFrom);
@@ -307,6 +311,13 @@ internal sealed partial class DeskWindow
             w.Loaded+=(_,_)=>w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
                 try
                 {
+                    Load(new[]{GenericRoster.ReadDelimited("ID\t出席番号\t氏名\r\n00042\t1\t架空ID甲",'\t') with{Name="架空貼付表"}});
+                    if(!stepTwo.IsEnabled||analyzed.Length!=0)throw new InvalidOperationException("source preview before column confirmation");
+                    grade.SelectedValue=source.Grades[0].Id;cls.SelectedValue=source.Classes[0].Id;
+                    EditRegions();
+                    if(analyzed.Count(x=>x.Status=="candidate")!=1||analyzed.Single(x=>x.Status=="candidate").StudentCode!="00042")throw new InvalidOperationException("three step automatic ID mapping");
+                    var idPlan=RosterCommit.Prepare(source,existing,analyzed.Select(r=>new RosterSelection(r,Decision(r))).ToArray(),source.YearFrom);
+                    if(idPlan.Students.Single().SourceCode!="00042")throw new InvalidOperationException("source ID persisted in registration plan");
                     Load(new[]{new RosterSheet("架空名列",new[]{new RosterCell(1,1,"架空欄外"),new RosterCell(4,2,"出席番号"),new RosterCell(4,3,"氏名"),new RosterCell(4,4,"フリガナ"),new RosterCell(5,2,"1"),new RosterCell(5,3,"架空取込甲"),new RosterCell(5,4,"カクウトリコミコウ"),new RosterCell(9,7,"架空欄外")}),new RosterSheet("SelectOption",new[]{new RosterCell(1,1,"架空補助")}),new RosterSheet("架空別シート",new[]{new RosterCell(12,5,"架空欄外")})});
                     raw.CheckCoordinateSelection();
                     if(sheet.Items.Count!=2||!raw.SelectAddress("A1:C2")||raw.Address!="A1:C2")throw new InvalidOperationException("sheet tabs/range");
