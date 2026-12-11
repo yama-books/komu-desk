@@ -7,8 +7,8 @@
 #if Len(FullSetupSHA256) != 64
   #error Expected a 64-character SHA256
 #endif
-#define AppVersion "0.1.38"
-#define AppLabel "0.1.38-preview"
+#define AppVersion "0.1.39"
+#define AppLabel "0.1.39-preview"
 #define FullSetupURL "https://github.com/yama-books/komu-desk/releases/download/v" + AppLabel + "/KOMU-DESK-Setup.exe"
 
 [Setup]

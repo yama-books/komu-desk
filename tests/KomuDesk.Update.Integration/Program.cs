@@ -18,14 +18,14 @@ try
     data.Events.Add(fixture);
     store.Save(data);
     using var ct=new CancellationTokenSource(TimeSpan.FromMinutes(8));
-    if(UpdateInstall.Current!=new Version(0,1,37))throw new Exception("Unexpected source version");
+    if(UpdateInstall.Current!=new Version(0,1,38))throw new Exception("Unexpected source version");
     var zip=Path.GetFullPath(args[1]);var sha=UpdatePackage.ParseChecksum(File.ReadAllText(args[2]));
     if(Path.GetFileName(zip)!=UpdatePackage.AssetName)throw new Exception("Unexpected package name");
     UpdatePackage.Verify(zip,sha);
-    var staged=Path.Combine(UpdateInstall.Root,"v0.1.38-preview-"+Guid.NewGuid().ToString("N"));
+    var staged=Path.Combine(UpdateInstall.Root,"v0.1.39-preview-"+Guid.NewGuid().ToString("N"));
     UpdatePackage.Extract(zip,staged,ct.Token);
     var version=System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(staged,"KOMU-DESK.dll")).Version;
-    if(version!=new Version(0,1,38,0)||!UpdateInstall.IsManaged(staged,out var managedVersion)||managedVersion!=new Version(0,1,38))throw new Exception("Invalid staged candidate");
+    if(version!=new Version(0,1,39,0)||!UpdateInstall.IsManaged(staged,out var managedVersion)||managedVersion!=new Version(0,1,39))throw new Exception("Invalid staged candidate");
     using(var probe=Process.Start(new ProcessStartInfo(Path.Combine(staged,"KOMU-DESK.exe")){UseShellExecute=false,WorkingDirectory=staged,ArgumentList={"--smoke"}})??throw new Exception("Cannot preflight"))
     {
         using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -33,7 +33,7 @@ try
         if(probe.ExitCode!=0)throw new Exception("Candidate preflight failed");
     }
     UpdateRetention.RecordPackage(staged);
-    Console.WriteLine("PASS v0.1.37 package validation, extraction, v0.1.38 fictional WPF preflight");
+    Console.WriteLine("PASS v0.1.38 package validation, extraction, v0.1.39 fictional WPF preflight");
     var pointer=Path.Combine(UpdateInstall.Root,"active.txt");
     if(File.Exists(pointer))throw new Exception("Preflight unexpectedly activated");
     // Simulate a still-running old process and release it by writing a signal.
