@@ -14,7 +14,7 @@ internal sealed partial class DeskWindow
     {
         var date=task.Due==""?fallback:task.Due;
         var day=SchoolData.ParseDate(date);
-        return new((task.Done?"【完了タスク】":"【タスク】")+task.Title+(task.Due==""?"（期限なし）":""),date,SchoolData.Iso(day.AddDays(1)),true);
+        return new((task.Done?"✓ ":"□ ")+task.Title,date,SchoolData.Iso(day.AddDays(1)),true);
     }
     private GoogleEditDraft? DraftForSyncKey(string key,LocalGoogleLink link)
     {
@@ -61,7 +61,7 @@ internal sealed partial class DeskWindow
         var events=new CheckBox{Content="既存のローカル予定",IsChecked=true};var tasks=new CheckBox{Content="既存のタスク（完了済み含む）",IsChecked=true};
         var pendingOnly=new CheckBox{Content="同期待ちだけ（再送の確認）",IsChecked=retryOnly,IsEnabled=!retryOnly};
         var date=new DatePicker{SelectedDate=DateTime.Today};var remember=new CheckBox{Content="このカレンダーを今後の予定同期先にする",IsChecked=!retryOnly,IsEnabled=!retryOnly};
-        var note=Text("Googleカレンダー上にタスクを終日予定として登録します。期限なしは指定日に表示し、元の期限は変更しません。以前と異なる同期先には複製しません。",12,false,Muted);note.TextWrapping=TextWrapping.Wrap;
+        var note=Text("Googleカレンダーでは □ 未完了・✓ 完了の終日予定として表示します。期限なしは指定日に表示（元の期限は不変）。以前と異なる同期先には複製しません。",12,false,Muted);note.TextWrapping=TextWrapping.Wrap;
         Add(top,Text(retryOnly?"同期待ちの確認・再送":"一括同期",21,true),Text("送信先と内容を確認してください。名列・出欠・授業実績は含みません。",12,false,Muted),choose,events,tasks,pendingOnly,Text("期限なしタスクの表示日（初回登録時）",12,false,Muted),date,remember,note);
         var footer=new StackPanel();DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         var status=Text("",12,false,Muted);status.TextWrapping=TextWrapping.Wrap;
@@ -131,7 +131,7 @@ internal sealed partial class DeskWindow
         var rows=BuildBulkRows("fictional-owned","2030-04-05",true,true);
         if(rows.Count!=3||rows.Any(r=>!r.Eligible)||rows.Single(r=>r.Key==e.Id).Link!.EventId!=before)throw new InvalidOperationException("bulk plan or stable id");
         var dated=rows.Single(r=>r.Type=="タスク");var undated=rows.Single(r=>r.Type=="完了タスク");
-        if(dated.Draft!.Start!="2030-04-04"||undated.Draft!.Start!="2030-04-05"||!undated.Draft.Title.StartsWith("【完了タスク】")||data.Tasks.Last().Due!="")throw new InvalidOperationException("task mapping");
+        if(dated.Draft!.Start!="2030-04-04"||undated.Draft!.Start!="2030-04-05"||dated.Draft.Title!="□ 架空期限付き"||undated.Draft.Title!="✓ 架空期限なし"||dated.Draft.Description!=null||undated.Draft.Description!=null||data.Tasks.Last().Due!="")throw new InvalidOperationException("task mapping");
         localGoogleSync.Links[undated.Key]=undated.Link!;
         var repeated=BuildBulkRows("fictional-owned","2030-04-06",true,true).Single(r=>r.Key==undated.Key);
         if(repeated.Link!.EventId!=undated.Link!.EventId||repeated.Draft!.Start!="2030-04-05")throw new InvalidOperationException("undated retry stable");
