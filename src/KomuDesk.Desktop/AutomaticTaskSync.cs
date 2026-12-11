@@ -19,7 +19,7 @@ internal sealed partial class DeskWindow
         var enabled=new CheckBox{Content="今後のタスクを保存時に自動同期",IsChecked=state.AutoTasksEnabled};
         var choose=new ComboBox{ItemsSource=OwnedSyncChoices(),DisplayMemberPath="Name",SelectedValuePath="Id",SelectedValue=state.TaskCalendar!=""?state.TaskCalendar:state.DefaultCalendar};
         if(choose.SelectedIndex<0&&choose.Items.Count==1)choose.SelectedIndex=0;
-        var hint=Text("新規・編集・完了切替をGoogleの終日予定に反映します。期限なしは初回保存日を使用。タスクのメモは送信しません。既存の未同期項目は一括同期で確認してください。",12,false,Muted);hint.TextWrapping=TextWrapping.Wrap;
+        var hint=Text("新規・編集・完了切替をGoogleの終日予定（□ 未完了・✓ 完了）に反映します。期限なしは初回保存日を使用。タスクのメモは送信しません。既存項目の表記変更は一括同期で確認してください。",12,false,Muted);hint.TextWrapping=TextWrapping.Wrap;
         var p=new StackPanel{Margin=new Thickness(16)};Add(p,Text("自動同期",20,true),enabled,Text("同期先（所有カレンダー）",12,false,Muted),choose,hint);
         p.Children.Add(Primary("save","設定を保存",()=>{
             try
@@ -72,9 +72,11 @@ internal sealed partial class DeskWindow
         localGoogleSync!.AutoTasksEnabled=true;localGoogleSync.TaskCalendar="fictional-owned";
         var previous=data.Clone();var next=data.Clone();var task=new Todo{Title="架空自動タスク"};next.Tasks.Add(task);data=next;
         QueueChangedTasks(previous,next);var key="task:"+task.Id;
-        var link=localGoogleSync.Links[key];if(link.Status!="pending"||link.TaskDisplayDate!=SchoolData.Iso(DateTime.Today))throw new InvalidOperationException("automatic task intent");
+        var link=localGoogleSync.Links[key];if(link.Status!="pending"||link.TaskDisplayDate!=SchoolData.Iso(DateTime.Today)||DraftForSyncKey(key,link)!.Title!="□ 架空自動タスク")throw new InvalidOperationException("automatic task intent");
         previous=data.Clone();next=data.Clone();next.Tasks.Single(t=>t.Id==task.Id).Done=true;data=next;QueueChangedTasks(previous,next);
-        if(localGoogleSync.Links[key].EventId!=link.EventId||!DraftForSyncKey(key,link)!.Title.StartsWith("【完了タスク】"))throw new InvalidOperationException("automatic task completion stable link");
+        if(localGoogleSync.Links[key].EventId!=link.EventId||DraftForSyncKey(key,link)!.Title!="✓ 架空自動タスク")throw new InvalidOperationException("automatic task completion stable link");
+        previous=data.Clone();next=data.Clone();next.Tasks.Single(t=>t.Id==task.Id).Done=false;data=next;QueueChangedTasks(previous,next);
+        if(localGoogleSync.Links[key].EventId!=link.EventId||DraftForSyncKey(key,link)!.Title!="□ 架空自動タスク")throw new InvalidOperationException("automatic task reopen stable link");
         localGoogleSync.AutoTasksEnabled=false;previous=data.Clone();next=data.Clone();var other=new Todo{Title="架空同期OFF"};next.Tasks.Add(other);data=next;QueueChangedTasks(previous,next);
         if(localGoogleSync.Links.ContainsKey("task:"+other.Id))throw new InvalidOperationException("automatic task disabled");
     }
