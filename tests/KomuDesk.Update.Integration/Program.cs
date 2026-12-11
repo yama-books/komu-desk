@@ -2,7 +2,7 @@ using System.Diagnostics;
 using KomuDesk.Core;
 using KomuDesk.Desktop;
 
-if(!OperatingSystem.IsWindows()||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||args.Length!=3||args[0]!="--isolated-ci")throw new InvalidOperationException("Hosted Windows CI only.");
+if(!OperatingSystem.IsWindows()||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||args.Length!=1||args[0]!="--isolated-ci")throw new InvalidOperationException("Hosted Windows CI only.");
 var home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK");
 if(Directory.Exists(home))throw new InvalidOperationException("Refuse to use any existing application data.");
 Process? app=null;
@@ -18,22 +18,14 @@ try
     data.Events.Add(fixture);
     store.Save(data);
     using var ct=new CancellationTokenSource(TimeSpan.FromMinutes(8));
-    if(UpdateInstall.Current!=new Version(0,1,37))throw new Exception("Unexpected source version");
-    var zip=Path.GetFullPath(args[1]);var sha=UpdatePackage.ParseChecksum(File.ReadAllText(args[2]));
-    if(Path.GetFileName(zip)!=UpdatePackage.AssetName)throw new Exception("Unexpected package name");
-    UpdatePackage.Verify(zip,sha);
-    var staged=Path.Combine(UpdateInstall.Root,"v0.1.38-preview-"+Guid.NewGuid().ToString("N"));
-    UpdatePackage.Extract(zip,staged,ct.Token);
-    var version=System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(staged,"KOMU-DESK.dll")).Version;
-    if(version!=new Version(0,1,38,0)||!UpdateInstall.IsManaged(staged,out var managedVersion)||managedVersion!=new Version(0,1,38))throw new Exception("Invalid staged candidate");
-    using(var probe=Process.Start(new ProcessStartInfo(Path.Combine(staged,"KOMU-DESK.exe")){UseShellExecute=false,WorkingDirectory=staged,ArgumentList={"--smoke"}})??throw new Exception("Cannot preflight"))
-    {
-        using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        try{await probe.WaitForExitAsync(limit.Token);}catch{if(!probe.HasExited)probe.Kill();throw;}
-        if(probe.ExitCode!=0)throw new Exception("Candidate preflight failed");
-    }
-    UpdateRetention.RecordPackage(staged);
-    Console.WriteLine("PASS v0.1.37 package validation, extraction, v0.1.38 fictional WPF preflight");
+    using var client=new UpdateClient();
+    var offer=await client.Check(UpdateInstall.Current,ct.Token)??throw new Exception("No update found");
+    if(offer.Version!=new Version(0,1,39))throw new Exception("Unexpected release "+offer.Tag);
+    if(UpdateInstall.Current!=new Version(0,1,38)||offer.Tag!="v0.1.39-preview"||!offer.Digest.Equals(Environment.GetEnvironmentVariable("EXPECTED_M20_DIGEST"),StringComparison.OrdinalIgnoreCase))throw new Exception("Unexpected source or exact asset");
+    Console.WriteLine("PASS old updater real public release discovery and digest");
+    var staged=await client.Stage(offer,ct.Token,new Progress<UpdateStageProgress>());
+    if(!UpdateInstall.IsManaged(staged,out var version)||version!=offer.Version)throw new Exception("Staging invalid");
+    Console.WriteLine("PASS real download/hash/extraction/fictional WPF preflight");
     var pointer=Path.Combine(UpdateInstall.Root,"active.txt");
     if(File.Exists(pointer))throw new Exception("Preflight unexpectedly activated");
     // Simulate a still-running old process and release it by writing a signal.
@@ -64,7 +56,7 @@ try
             var row=parsed.RootElement.GetProperty("Events")[0];
             if(row.GetProperty("ScheduleChanges").GetArrayLength()!=0||row.GetProperty("ActualCompletedAtUtc").ValueKind!=System.Text.Json.JsonValueKind.Null)throw new Exception("Legacy timing defaults invalid");
         }
-        Console.WriteLine("PASS updated application normal shutdown and additive legacy timing defaults");
+        Console.WriteLine("PASS updated application normal shutdown and legacy timing preservation");
         UpdateInstall.ClearPointer();
         if(File.Exists(pointer))throw new Exception("Rollback pointer remains");
         Console.WriteLine("PASS clear active pointer; staged version remains");
