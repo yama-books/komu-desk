@@ -117,10 +117,12 @@ internal sealed partial class DeskWindow
         {
             if(current==null||current.Confirmed)return;
             var sources=saved.Where(x=>x.Id!=current.Id&&x.Confirmed&&x.Year==current.Year&&x.Grade==current.Grade&&x.ClassName==current.ClassName&&x.Seats.Any(z=>z.Status is ExamStatus.Exempt or ExamStatus.Vacant)).OrderByDescending(x=>x.Date).ToArray();
-            var w=Dialog("欠番・対象外の引継ぎ",540,350);w.Owner=owner;var p=new StackPanel{Margin=new Thickness(12)};
+            var w=Dialog("欠番・対象外の引継ぎ",580,520);w.Owner=owner;var flow=new GuidedFlow("欠番・対象外の引継ぎ","欠席は引き継ぎません。",("参照する考査を選ぶ","同じ年度・学年・クラスの確認済み考査を選択します。"),("変更内容を確認","今回も該当する欠番・対象外か確認してください。"),("確認して引き継ぐ","番号・生徒ID・入力済み状態の競合がある場合は変更しません。"));
             var source=new ComboBox{ItemsSource=sources.Select(x=>new ExamChoice(x.Id,Label(x))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=sources.Length>0?0:-1};var error=Text("",12,false,Muted);
-            Field(p,"参照する確認済み考査",source);Add(p,Text("欠席は引き継ぎません。欠番と対象外が今回も該当することを確認してください。番号・生徒ID・入力済み状態が競合した場合は変更しません。",12,false,Muted));
-            Add(p,Primary("spreadsheet","確認して引き継ぐ",()=>{try{if(current==null||source.SelectedValue is not string id)throw new InvalidDataException();var next=ExamAttendance.ReuseExceptions(current,sources.Single(x=>x.Id==id));if(MessageBox.Show(w,"選択した考査の欠番・対象外を引き継ぎますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes&&Persist(next))w.Close();}catch{error.Text="欠番・対象外が現在の名列と一致しません。変更していません。";}}),error);w.Content=PageScroll(p);w.ShowDialog();
+            flow.Put(flow.First,source);var preview=Text("",13,true);flow.Put(flow.Second,preview);
+            var apply=ImportAction("確認して引き継ぐ",()=>{try{if(current==null||source.SelectedValue is not string id)throw new InvalidDataException();var next=ExamAttendance.ReuseExceptions(current,sources.Single(x=>x.Id==id));if(MessageBox.Show(w,"選択した考査の欠番・対象外を引き継ぎますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes&&Persist(next))w.Close();}catch{error.Text="欠番・対象外が現在の名列と一致しません。変更していません。";}});
+            void Preview(){try{if(current==null||source.SelectedValue is not string id)throw new InvalidDataException();var next=ExamAttendance.ReuseExceptions(current,sources.Single(x=>x.Id==id));var changed=next.Seats.Where(s=>s.Status is ExamStatus.Vacant or ExamStatus.Exempt).Where(s=>!current.Seats.Any(t=>t.Number==s.Number&&t.Status==s.Status&&t.Reason==s.Reason)).ToArray();preview.Text=changed.Length==0?"新たに引き継ぐ項目はありません。":string.Join("\n",changed.Select(s=>s.Number+"番："+(s.Status==ExamStatus.Vacant?"欠番":"対象外")));apply.IsEnabled=changed.Length>0;flow.Stage(2);}catch{preview.Text="参照先または現在の名列を確認してください。競合時は変更しません。";apply.IsEnabled=false;flow.Stage(1);}error.Text="";}
+            var actions=new WrapPanel();Add(actions,apply,ImportAction("取消",w.Close,false));flow.Put(flow.Third,actions,error);source.SelectionChanged+=(_,_)=>Preview();Preview();w.Content=flow.View();w.ShowDialog();
         }
         void RenameOrDiscard()
         {

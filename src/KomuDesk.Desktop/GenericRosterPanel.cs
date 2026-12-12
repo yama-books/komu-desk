@@ -18,9 +18,11 @@ internal sealed partial class DeskWindow
     {
         internal readonly Border Card, Number;
         internal readonly TextBlock State, Digit;
+        private readonly string accessibleTitle;
         internal readonly DockPanel Body=new();
         internal ImportStep(int number,string title,string help)
         {
+            accessibleTitle=number+" "+title;
             Digit=Text(number.ToString(),20,true,White);Digit.TextAlignment=TextAlignment.Center;
             Number=new Border{Width=38,Height=38,CornerRadius=new CornerRadius(19),Background=Ink,Child=Digit,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,0,12,0)};
             State=Text("",12,true,Muted);State.Margin=new Thickness(12,0,0,0);State.VerticalAlignment=VerticalAlignment.Top;
@@ -33,6 +35,7 @@ internal sealed partial class DeskWindow
         internal void SetState(string state,bool active,bool done)
         {
             State.Text=state;State.Foreground=active||done?Ink:Muted;
+            AutomationProperties.SetName(Card,accessibleTitle+" "+state);
             Number.Background=active?Ink:Soft;Digit.Foreground=active?White:Ink;
             Card.BorderBrush=active?Ink:Line;Card.BorderThickness=new Thickness(active?1.5:1);
         }

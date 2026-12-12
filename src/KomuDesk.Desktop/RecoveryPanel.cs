@@ -27,12 +27,13 @@ internal sealed partial class DeskWindow
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try
         {
-            var w=Dialog("新年度を開始",530,450);var p=new StackPanel{Margin=new Thickness(12)};
+            var w=Dialog("新年度を開始",610,650);var flow=new GuidedFlow("新年度を開始","旧年度は保全し、自動進級は行いません。",("新年度の期間を指定","現在の年度と重ならない期間を選びます。"),("引き継ぐ内容を確認","新年度で維持するものと新規設定するものを確認します。"),("保全して開始","旧年度を保全した後、新年度に切り替えます。"));var p=new StackPanel();
             var start=SchoolData.ParseDate(data.YearTo).AddDays(1);var from=new DatePicker{SelectedDate=start};var to=new DatePicker{SelectedDate=start.AddYears(1).AddDays(-1)};
             var note=Text("",12,false,Muted);
-            Add(p,Text("現在の年度 "+data.YearFrom+" ～ "+data.YearTo,16,true),Text("旧年度の校務データを暗号化して保全します。学年・組・科目・担当授業・時程・一般予定とタスクを維持し、時間割・学期・授業実績は新規設定します。名列と出欠・考査記録は旧年度のまま保持し、自動進級しません。",13,false,Muted));
-            Field(p,"新年度開始",from);Field(p,"新年度終了",to);
-            Add(p,Primary("calendar","旧年度を保全して開始",()=>{
+            Add(p,Text("現在の年度 "+data.YearFrom+" ～ "+data.YearTo,14,true));
+            Field(p,"新年度開始",from);Field(p,"新年度終了",to);flow.Put(flow.First,p);
+            var summary=Text("",14,true);flow.Put(flow.Second,summary,Text("維持：学年・組・科目・担当授業・時程・一般予定・タスク",13),Text("新規設定：時間割・学期・授業実績",13),Text("旧年度に保持：名列・出欠・考査記録。自動進級はしません。",13,false,Muted));
+            var apply=ImportAction("旧年度を保全して開始",()=>{
                 try{
                     if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime b)throw new InvalidDataException();
                     var next=YearTransition.Next(data,a,b);
@@ -45,7 +46,9 @@ internal sealed partial class DeskWindow
                     // Explicit year migration only. Old year is archived before the single ordinary-store replacement.
                     store.Save(next);data=next;RefreshAutomaticAcademicContext();countFrom=countTo=null;lessonGroupFilter="";rosterClassFilter="";day=agendaDate=a.Date;agendaFrom=a.Date;agendaTo=a.Date.AddDays(30);Render();w.Close();
                 }catch{note.Text="年度切替を完了できませんでした。元年度の記録を確認してください。作成済みの保全ファイルは残します。";}
-            }),note);w.Content=PageScroll(p);w.ShowDialog();
+            });var actions=new WrapPanel();Add(actions,apply,ImportAction("取消",w.Close,false));flow.Put(flow.Third,actions,note);
+            void Preview(){try{if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime b)throw new InvalidDataException();var next=YearTransition.Next(data,a,b);summary.Text=next.YearFrom+" ～ "+next.YearTo;apply.IsEnabled=true;flow.Stage(2);}catch{summary.Text="現在の年度より後の期間を指定してください。";apply.IsEnabled=false;flow.Stage(1);}note.Text="";}
+            from.SelectedDateChanged+=(_,_)=>Preview();to.SelectedDateChanged+=(_,_)=>Preview();Preview();w.Content=flow.View();w.ShowDialog();
         }finally{privateRosterOpen=previous;}
     }
     private void YearHistory()

@@ -22,12 +22,13 @@ internal sealed partial class DeskWindow
         internal void Stage(int current)
         {
             int n=0;
-            foreach(var step in new[]{First,Second,Third}){n++;step.SetState(n<current?"確認済み":n==current?"現在の操作":"次の手順",n==current,n<current);}
+            foreach(var step in new[]{First,Second,Third}){n++;step.SetState(n<current?"入力済み":n==current?"現在の操作":"次の手順",n==current,n<current);}
         }
         internal void Put(ImportStep step,params UIElement[] controls)
         {
             var body=new StackPanel();Add(body,controls);step.Body.Children.Add(body);
         }
+        internal void Reveal(ImportStep step){if(step.Card.IsLoaded)step.Card.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(()=>{if(step.Card.IsVisible)step.State.BringIntoView();}));}
         internal ScrollViewer View()=>new(){Content=Page,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
     }
     private static void FlowActionEmphasis(Button button,bool primary)
