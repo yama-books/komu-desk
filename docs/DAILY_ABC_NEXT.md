@@ -37,3 +37,6 @@ B: 予定貼り付けで厳密なTSV引用符、明確な先頭見出し、全�
 [TECH_ASSETS](https://github.com/moyashimisosoup/app-factory/blob/main/docs/TECH_ASSETS.md) / [AI Bridge #64](https://github.com/moyashimisosoup/app-factory/issues/64) / [WIN #61](https://github.com/moyashimisosoup/app-factory/issues/61) を照合。DATAは抽出候補として合成Excelと確認契約を継続、QUALITYは既存の固定版CIを維持。WINは現行更新/Setupを置換せず既存採用済み監査を維持、署名・移行は別検収。AI Bridgeはローカルの入力案→プレビュー→本人確認の考え方のみ適合、外部AI adapter/送信はAGENTSの制約により保留。SYNCの汎用再送は現行Google同意境界と異なるため導入しない。コードコピー・新権限なし。
 
 追加仕上げ：週間時間割の置換案もプレビュー後のデータ変化で失効、確認後にも再照合。予定表ファイルは必須列の重複・時刻列の重複・不正開始行がある間プレビュー不可。貼付予定のWPFスモークで外部状態変化時の登録拒否と再確認を検査。
+
+## v0.1.44配布候補
+v0.1.43公開後の初回検証はオフライン用ハーネス取り違えで失敗、[独立公開更新検査](https://github.com/yama-books/komu-desk/actions/runs/49034691857) が成功。再発防止として `tests/KomuDesk.Update.Integration` はオフライン候補検査（3引数）、`tests/KomuDesk.Update.PublicIntegration` は公開版発見・取得・起動検査（1引数）に固定。候補CIで双方を旧版コードに対してビルドするが、公開用は実行しない。公開ワークフローは後者のみ、旧版ソースと固定digestを確認し、実公開版検査を実行する。既存の隔離環境ガード・既存データ拒否・合成データ限定は維持。
