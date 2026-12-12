@@ -52,8 +52,8 @@ internal sealed partial class DeskWindow
     {
         if(!ValidationProfile.PreviewSync||!LocalGoogleReady||localGoogleBusy||privateRosterOpen||updateBusy)return;
         var w=Dialog(retryOnly?"同期待ちの確認・再送":"既存の予定・タスクを一括同期",870,690);w.Owner=owner;
-        var root=new DockPanel{Margin=new Thickness(14)};
-        var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
+        var flow=new GuidedFlow(retryOnly?"同期待ちの確認・再送":"一括同期","名列・出欠・授業実績は送信しません。",("同期先と対象を選ぶ","所有するカレンダーと、送信する種類を選択します。"),("送信内容を確認する","一覧に表示された予定・タスクの内容を確認します。"),("確認して同期する","最終確認後に送信し、結果を表示します。"));
+        var top=new StackPanel();
         var calendars=OwnedSyncChoices();
         var preferred=retryOnly?calendars.FirstOrDefault(c=>localGoogleSync!.Links.Values.Any(l=>l.Enabled&&l.Status=="pending"&&l.CalendarId==c.Id))?.Id:localGoogleSync!.DefaultCalendar;
         var choose=new ComboBox{ItemsSource=calendars,DisplayMemberPath="Name",SelectedValuePath="Id",SelectedValue=preferred,MinHeight=34};
@@ -62,20 +62,20 @@ internal sealed partial class DeskWindow
         var pendingOnly=new CheckBox{Content="同期待ちだけ（再送の確認）",IsChecked=retryOnly,IsEnabled=!retryOnly};
         var date=new DatePicker{SelectedDate=DateTime.Today};var remember=new CheckBox{Content="このカレンダーを今後の予定同期先にする",IsChecked=!retryOnly,IsEnabled=!retryOnly};
         var note=Text("Googleカレンダーでは □ 未完了・✓ 完了の終日予定として表示します。期限なしは指定日に表示（元の期限は不変）。以前と異なる同期先には複製しません。",12,false,Muted);note.TextWrapping=TextWrapping.Wrap;
-        Add(top,Text(retryOnly?"同期待ちの確認・再送":"一括同期",21,true),Text("送信先と内容を確認してください。名列・出欠・授業実績は含みません。",12,false,Muted),choose,events,tasks,pendingOnly,Text("期限なしタスクの表示日（初回登録時）",12,false,Muted),date,remember,note);
-        var footer=new StackPanel();DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
+        Field(top,"同期先",choose);var kinds=new WrapPanel();Add(kinds,events,tasks,pendingOnly);top.Children.Add(kinds);var options=new StackPanel();Field(options,"期限なしタスクの表示日（初回登録時）",date);Add(options,note);var dateSummary=Text("",12,false,Muted);Add(top,dateSummary,new Expander{Header="期限なしタスクの表示日を変更（任意）",Content=options},remember);flow.Put(flow.First,top);
+        var footer=new StackPanel();
         var status=Text("",12,false,Muted);status.TextWrapping=TextWrapping.Wrap;
         var actions=new WrapPanel();Add(footer,status,actions);
-        var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Extended;grid.Columns.Add(Col("種類","Type"));grid.Columns.Add(Col("送信内容","Title"));grid.Columns.Add(Col("開始日・時刻","Date"));grid.Columns.Add(Col("判定","Status"));root.Children.Add(grid);
+        var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Extended;grid.Columns.Add(Col("種類","Type"));grid.Columns.Add(Col("送信内容","Title"));grid.Columns.Add(Col("開始日・時刻","Date"));grid.Columns.Add(Col("判定","Status"));grid.Height=260;flow.Put(flow.Second,grid);
         List<BulkSyncRow> rows=new();
         bool sending=false;
-        var send=Primary("sync","一覧の対象を同期",()=>{});
+        var send=ImportAction("確認して同期",()=>{});
         var stop=Btn("停止",()=>{localSyncCancel=true;status.Text="現在の通信終了後に停止します。";});stop.IsEnabled=false;
-        var close=Btn("閉じる",w.Close);Add(actions,send,stop,close);
+        var close=Btn("閉じる",w.Close);Add(actions,send,stop,close);flow.Put(flow.Third,footer);
         void Refresh()
         {
             rows=choose.SelectedValue is string cal&&date.SelectedDate is DateTime day?BuildBulkRows(cal,SchoolData.Iso(day),events.IsChecked==true,tasks.IsChecked==true,pendingOnly.IsChecked==true):new();
-            grid.ItemsSource=rows;send.IsEnabled=!sending&&rows.Any(r=>r.Eligible);
+            grid.ItemsSource=rows;dateSummary.Text="期限なしタスクの初回表示日："+(date.SelectedDate is DateTime selectedDay?SchoolData.Iso(selectedDay):"未指定");send.IsEnabled=!sending&&rows.Any(r=>r.Eligible);flow.Stage(sending?3:choose.SelectedValue is not string?1:2);FlowActionEmphasis(send,send.IsEnabled);
             status.Text=choose.SelectedValue is not string?"所有する同期先を選択してください。":rows.Count==0?"対象項目はありません。":$"対象 {rows.Count(r=>r.Eligible)}件 / 確認・対象外 {rows.Count(r=>!r.Eligible)}件";
         }
         choose.SelectionChanged+=(_,_)=>Refresh();date.SelectedDateChanged+=(_,_)=>Refresh();events.Click+=(_,_)=>Refresh();tasks.Click+=(_,_)=>Refresh();pendingOnly.Click+=(_,_)=>{remember.IsEnabled=pendingOnly.IsChecked!=true;if(pendingOnly.IsChecked==true)remember.IsChecked=false;Refresh();};
@@ -84,7 +84,7 @@ internal sealed partial class DeskWindow
             var selected=rows.Where(r=>r.Eligible).ToArray();
             if(selected.Length==0)return;
             if(MessageBox.Show(w,$"一覧に表示された {selected.Length}件の予定・タスク名、日付・時刻、共有メモを、選択した所有カレンダーへ送信します。機密情報がないことを確認してください。競合は上書きしません。","一括同期の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            sending=true;send.IsEnabled=false;stop.IsEnabled=true;close.IsEnabled=false;top.IsEnabled=false;localBulkRunning=true;
+            sending=true;flow.Stage(3);flow.Reveal(flow.Third);send.IsEnabled=false;stop.IsEnabled=true;close.IsEnabled=false;top.IsEnabled=false;localBulkRunning=true;
             try
             {
                 if(!EnsureLocalCalendarSelected(cal))throw new InvalidOperationException("同期先の設定に失敗しました。");
@@ -109,10 +109,10 @@ internal sealed partial class DeskWindow
                 await DrainLocalGoogleQueueAsync();googleStatus=Summary();status.Text=googleStatus;
             }
             catch{googleStatus="一括同期を完了できませんでした。保存済みデータを維持します。";status.Text=googleStatus;}
-            finally{localSyncProgress=null;localBulkRunning=false;localSyncCancel=false;sending=false;stop.IsEnabled=false;close.IsEnabled=true;top.IsEnabled=true;Refresh();status.Text=googleStatus;}
+            finally{localSyncProgress=null;localBulkRunning=false;localSyncCancel=false;sending=false;stop.IsEnabled=false;close.IsEnabled=true;top.IsEnabled=true;Refresh();flow.Stage(3);status.Text=googleStatus;}
         };
         w.Closing+=(_,e)=>{if(sending){e.Cancel=true;localSyncCancel=true;status.Text="現在の通信終了後に停止します。";}};
-        Refresh();w.Content=root;w.ShowDialog();
+        Refresh();w.Content=flow.View();w.ShowDialog();
     }
     private void CheckBulkLocalSyncUi()
     {

@@ -27,12 +27,13 @@ internal sealed partial class DeskWindow
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try
         {
-            var w=Dialog("新年度を開始",530,450);var p=new StackPanel{Margin=new Thickness(12)};
+            var w=Dialog("新年度を開始",610,650);var flow=new GuidedFlow("新年度を開始","旧年度は保全し、自動進級は行いません。",("新年度の期間を指定","現在の年度と重ならない期間を選びます。"),("引き継ぐ内容を確認","新年度で維持するものと新規設定するものを確認します。"),("保全して開始","旧年度を保全した後、新年度に切り替えます。"));var p=new StackPanel();
             var start=SchoolData.ParseDate(data.YearTo).AddDays(1);var from=new DatePicker{SelectedDate=start};var to=new DatePicker{SelectedDate=start.AddYears(1).AddDays(-1)};
             var note=Text("",12,false,Muted);
-            Add(p,Text("現在の年度 "+data.YearFrom+" ～ "+data.YearTo,16,true),Text("旧年度の校務データを暗号化して保全します。学年・組・科目・担当授業・時程・一般予定とタスクを維持し、時間割・学期・授業実績は新規設定します。名列と出欠・考査記録は旧年度のまま保持し、自動進級しません。",13,false,Muted));
-            Field(p,"新年度開始",from);Field(p,"新年度終了",to);
-            Add(p,Primary("calendar","旧年度を保全して開始",()=>{
+            Add(p,Text("現在の年度 "+data.YearFrom+" ～ "+data.YearTo,14,true));
+            Field(p,"新年度開始",from);Field(p,"新年度終了",to);flow.Put(flow.First,p);
+            var summary=Text("",14,true);flow.Put(flow.Second,summary,Text("維持：学年・組・科目・担当授業・時程・一般予定・タスク",13),Text("新規設定：時間割・学期・授業実績",13),Text("旧年度に保持：名列・出欠・考査記録。自動進級はしません。",13,false,Muted));
+            var apply=ImportAction("旧年度を保全して開始",()=>{
                 try{
                     if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime b)throw new InvalidDataException();
                     var next=YearTransition.Next(data,a,b);
@@ -45,7 +46,9 @@ internal sealed partial class DeskWindow
                     // Explicit year migration only. Old year is archived before the single ordinary-store replacement.
                     store.Save(next);data=next;RefreshAutomaticAcademicContext();countFrom=countTo=null;lessonGroupFilter="";rosterClassFilter="";day=agendaDate=a.Date;agendaFrom=a.Date;agendaTo=a.Date.AddDays(30);Render();w.Close();
                 }catch{note.Text="年度切替を完了できませんでした。元年度の記録を確認してください。作成済みの保全ファイルは残します。";}
-            }),note);w.Content=PageScroll(p);w.ShowDialog();
+            });var actions=new WrapPanel();Add(actions,apply,ImportAction("取消",w.Close,false));flow.Put(flow.Third,actions,note);
+            void Preview(){try{if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime b)throw new InvalidDataException();var next=YearTransition.Next(data,a,b);summary.Text=next.YearFrom+" ～ "+next.YearTo;apply.IsEnabled=true;flow.Stage(2);}catch{summary.Text="現在の年度より後の期間を指定してください。";apply.IsEnabled=false;flow.Stage(1);}note.Text="";}
+            from.SelectedDateChanged+=(_,_)=>Preview();to.SelectedDateChanged+=(_,_)=>Preview();Preview();w.Content=flow.View();w.ShowDialog();
         }finally{privateRosterOpen=previous;}
     }
     private void YearHistory()
@@ -91,7 +94,7 @@ internal sealed partial class DeskWindow
         {
             var w=Dialog("暗号化データの保全・復元",560,510);var p=new StackPanel{Margin=new Thickness(12)};
             var type=new ComboBox{ItemsSource=new[]{"生徒名列","授業出欠","考査出欠"},SelectedIndex=0};
-            var note=Text("",12,false,Muted);
+            var note=Text("",12,false,Muted);Action? showResult=null;
             string Target()=>type.SelectedIndex switch{0=>RosterVault.PathName,1=>AttendanceVault.PathName,_=>ExamVault.PathName};
             void Validate(string path,bool cross)
             {
@@ -113,8 +116,8 @@ internal sealed partial class DeskWindow
                 try{var target=Target();if(!File.Exists(target)){note.Text="保存済みデータがありません。";return;}
                     var dlg=new SaveFileDialog{Filter="暗号化保全ファイル (*.bin)|*.bin",FileName=Path.GetFileNameWithoutExtension(target)+"-backup-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".bin",OverwritePrompt=false};
                     if(dlg.ShowDialog(w)!=true)return;PrivateRecovery.CheckExternal(dlg.FileName,PrivateVaultLocation.AppRoot);
-                    PrivateRecovery.Backup(target,dlg.FileName,path=>Validate(path,false));note.Text="暗号化したまま保全し、読み戻しを確認しました。";
-                }catch{note.Text="保全に失敗しました。元ファイルは変更していません。";}
+                    PrivateRecovery.Backup(target,dlg.FileName,path=>Validate(path,false));note.Text="暗号化したまま保全し、読み戻しを確認しました。";showResult?.Invoke();
+                }catch{note.Text="保全に失敗しました。元ファイルは変更していません。";showResult?.Invoke();}
             }
             void RestorePrivate(bool previousFile)
             {
@@ -124,11 +127,11 @@ internal sealed partial class DeskWindow
                     else{var dlg=new OpenFileDialog{Filter="暗号化保全ファイル (*.bin)|*.bin",CheckFileExists=true,Multiselect=false};if(dlg.ShowDialog(w)!=true)return;source=dlg.FileName;PrivateRecovery.CheckExternal(source,PrivateVaultLocation.AppRoot);}
                     Validate(PrivateRecovery.LocalFile(source),true);
                     if(MessageBox.Show(w,"選択した種類の全年度記録を置き換えます。現在の暗号化ファイルは別名で保全します。他の種類のデータは変更しません。よろしいですか？","復元確認",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-                    PrivateRecovery.Restore(source,target,path=>Validate(path,true));RefreshAutomaticAcademicContext();note.Text="復元しました。元のファイルは別名で保持しています。";
-                }catch{note.Text="復元できません。同じWindowsユーザーで作成した正常なファイルと、名列・出欠の対応を確認してください。";}
+                    PrivateRecovery.Restore(source,target,path=>Validate(path,true));RefreshAutomaticAcademicContext();note.Text="復元しました。元のファイルは別名で保持しています。";showResult?.Invoke();
+                }catch{note.Text="復元できません。同じWindowsユーザーで作成した正常なファイルと、名列・出欠の対応を確認してください。";showResult?.Invoke();}
             }
-            Add(p,Text("個人データ専用",22,true),Text("通常のJSONバックアップには含まれません。暗号化されたまま1種類ずつ保存・復元します。同じWindowsユーザーでの復旧専用で、PC間移行には対応しません。同期フォルダへの保存は避けてください。",13,false,Muted));Field(p,"対象",type);
-            Add(p,Primary("backup","暗号化バックアップ",BackupPrivate),Tool("restore","バックアップから復元",()=>RestorePrivate(false)),Tool("restore","直前の保存版から復元",()=>RestorePrivate(true)),note);w.Content=PageScroll(p);w.ShowDialog();
+            var flow=new GuidedFlow("暗号化データの保全・復元","同じWindowsユーザーでの復旧専用です。通常のJSONには含まれず、PC間移行には対応しません。",("対象を選ぶ","生徒名列・授業出欠・考査出欠を1種類ずつ操作します。"),("保全または復元を選ぶ","保全は元を変更しません。復元は選択した種類の全年度記録を置き換えます。"),("結果を確認する","復元は整合性検査と最終確認の後に実行します。"));
+            flow.Put(flow.First,type);var alternatives=new StackPanel();Add(alternatives,Text("保全する",14,true),ImportAction("暗号化バックアップ",BackupPrivate),Text("同期フォルダへの保存は避けてください。",12,false,Muted),Rule(),Text("復元する",14,true),ImportAction("バックアップから復元",()=>RestorePrivate(false),false),ImportAction("直前の保存版から復元",()=>RestorePrivate(true),false));flow.Put(flow.Second,alternatives);flow.Put(flow.Third,note);note.Text="操作結果はここに表示されます。";flow.Stage(2);showResult=()=>flow.Stage(3);type.SelectionChanged+=(_,_)=>{flow.Stage(2);note.Text="操作結果はここに表示されます。";};w.Content=flow.View();w.ShowDialog();
         }finally{privateRosterOpen=previous;}
     }
     internal void CheckRecovery()
