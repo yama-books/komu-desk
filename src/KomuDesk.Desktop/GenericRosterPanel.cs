@@ -96,6 +96,7 @@ internal sealed partial class DeskWindow
         var grade=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=140,ItemsSource=new[]{new Choice("","学年の補完なし")}.Concat(source.Grades.Select(g=>new Choice(g.Id,g.Name))).ToArray(),SelectedIndex=0};
         var cls=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Id",MinWidth=140};
         var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Extended;
+        var sourceSheetColumn=Col("シート","Candidate.Sheet");grid.Columns.Add(sourceSheetColumn);
         foreach(var item in new[]{("ID","Code"),("学年","Grade"),("組","Class"),("番号","Number"),("氏名","Name"),("判定","Status"),("理由","Reason"),("採否","Decision"),("元位置","Position")})grid.Columns.Add(Col(item.Item1,item.Item2));
         var detail=Text("",12,false,Muted);detail.TextWrapping=TextWrapping.Wrap;
         grid.SelectionChanged+=(_,_)=>{detail.Text=grid.SelectedItem is GenericDisplay row?string.Join(" / ",row.Candidate.Raw.Select(c=>LessonReports.ExcelColumn(c.Column)+": "+c.Value+(c.OriginalRow.HasValue?" [元 "+LessonReports.ExcelColumn(c.OriginalColumn!.Value)+c.OriginalRow+"]":""))):"";};
@@ -124,23 +125,25 @@ internal sealed partial class DeskWindow
         void RefreshStages()
         {
             bool loaded=Current()>=0&&sheets[Current()].ReadError==null;
-            bool mapped=loaded&&included.Contains(Current())&&analyzed.Any(r=>r.Sheet==sheets[Current()].Name&&(r.Status is "candidate" or "review"));
+            bool mapped=loaded&&included.Contains(Current())&&regions.ContainsKey(Current());
+            bool review=analyzed.Any(r=>r.Status is not ("header" or "blank"));
             int pending=analyzed.Count(r=>Decision(r)=="unresolved"),adopt=analyzed.Count(r=>Decision(r)=="adopt");
             step1.SetState(loaded?"読み込み済み":"最初にここから",!loaded,loaded);
             step2.SetState(mapped?"対応済み":loaded?"次の操作":"読み込み後",loaded&&!mapped,mapped);
-            step3.SetState(mapped?"確認・登録":"列の確定後",mapped,false);
+            step3.SetState(review?(mapped?"確認・登録":"対応済みシートの確認"):"列の確定後",review&&mapped,false);
             stepTwo.IsEnabled=loaded;
             sheetPane.Visibility=Visibility.Visible;
             sheet.Visibility=Current()>=0?Visibility.Visible:Visibility.Collapsed;
             rangeDetails.Visibility=loaded?Visibility.Visible:Visibility.Collapsed;
-            grid.Visibility=mapped?Visibility.Visible:Visibility.Collapsed;
-            resultFooter.Visibility=mapped?Visibility.Visible:Visibility.Collapsed;
-            workspace.RowDefinitions[0].Height=new GridLength(mapped?2:1,GridUnitType.Star);
-            workspace.RowDefinitions[2].Height=mapped?new GridLength(3,GridUnitType.Star):GridLength.Auto;
-            minFlowHeight=mapped?760:560;FitFlow();
-            resultHint.Text=mapped?$"採用 {adopt} 人　　要確認 {pending} 行　　保留 {analyzed.Count(r=>Decision(r)=="hold")} 行（全シート）": "列の対応を確定すると、ここに登録候補が表示されます。";
-            Emphasize(openAction,!loaded);Emphasize(pasteAction,!loaded);Emphasize(mapAction,loaded&&!mapped);Emphasize(registerAction,mapped);
-            if(registerAction!=null)registerAction.IsEnabled=mapped&&pending==0&&adopt>0;
+            sourceSheetColumn.Visibility=sheetIndices.Count>1?Visibility.Visible:Visibility.Collapsed;
+            grid.Visibility=review?Visibility.Visible:Visibility.Collapsed;
+            resultFooter.Visibility=review?Visibility.Visible:Visibility.Collapsed;
+            workspace.RowDefinitions[0].Height=new GridLength(review?2:1,GridUnitType.Star);
+            workspace.RowDefinitions[2].Height=review?new GridLength(3,GridUnitType.Star):GridLength.Auto;
+            minFlowHeight=review?760:560;FitFlow();
+            resultHint.Text=review?$"対応済み {included.Count}シート / 採用 {adopt} 人 / 要確認 {pending} 行 / 保留 {analyzed.Count(r=>Decision(r)=="hold")} 行（全シートの結果）": "列の対応を確定すると、ここに登録候補が表示されます。";
+            Emphasize(openAction,!loaded);Emphasize(pasteAction,!loaded);Emphasize(mapAction,loaded&&!mapped);Emphasize(registerAction,review&&pending==0&&adopt>0);
+            if(registerAction!=null)registerAction.IsEnabled=review&&pending==0&&adopt>0;
         }
         int Current()=>sheet.SelectedIndex>=0&&sheet.SelectedIndex<sheetIndices.Count?sheetIndices[sheet.SelectedIndex]:-1;
         bool setting=false;
@@ -167,7 +170,7 @@ internal sealed partial class DeskWindow
                     rows.AddRange(result.Rows.Where(r=>r.Status!="outside"||overrides.ContainsKey(Key(r))).Select(r=>overrides.GetValueOrDefault(Key(r),r)));count+=result.Regions.Length;
                 }
                 var all=RosterCommit.Classify(source,existing,GenericRoster.MarkCrossSheetDuplicates(rows));analyzed=all;var selected=sheets[Current()];
-                grid.ItemsSource=all.Where(r=>r.Sheet==selected.Name&&r.Status is not ("header" or "blank")).Select(r=>new GenericDisplay(r,$"{r.Row}行 {LessonReports.ExcelColumn(r.FirstColumn)}:{LessonReports.ExcelColumn(r.LastColumn)}",source.Grades.Find(g=>g.Id==r.GradeId)?.Name??"",source.Classes.Find(c=>c.Id==r.ClassId)?.Name??"",r.Number?.ToString()??"",r.Name,r.StudentCode,Japanese(r.Status),r.Reason,DecisionLabel(Decision(r)))).ToArray();
+                grid.ItemsSource=all.Where(r=>r.Status is not ("header" or "blank")).Select(r=>new GenericDisplay(r,$"{r.Row}行 {LessonReports.ExcelColumn(r.FirstColumn)}:{LessonReports.ExcelColumn(r.LastColumn)}",source.Grades.Find(g=>g.Id==r.GradeId)?.Name??"",source.Classes.Find(c=>c.Id==r.ClassId)?.Name??"",r.Number?.ToString()??"",r.Name,r.StudentCode,Japanese(r.Status),r.Reason,DecisionLabel(Decision(r)))).ToArray();
                 status.Text=all.Any(r=>Decision(r)=="unresolved")?"要確認の行は、列対応または個別修正・保留から確認してください。":"";
                 raw.SetRegions(included.Contains(Current())?regions.GetValueOrDefault(Current())??GenericRoster.Detect(selected):Array.Empty<RosterRegion>());
                 if(selected.ReadError!=null)status.Text=selected.ReadError;
@@ -392,11 +395,12 @@ internal sealed partial class DeskWindow
                 try
                 {
                     if(stepTwo.IsEnabled||registerAction.IsEnabled||sheetPane.Visibility!=Visibility.Visible||raw.SheetName!=""||raw.SelectedValue!=""||rangeDetails.Visibility!=Visibility.Collapsed||sheet.Visibility!=Visibility.Collapsed||step1.State.Text!="最初にここから")throw new InvalidOperationException("initial import step hierarchy");
-                    Load(new[]{GenericRoster.ReadDelimited("ID\t出席番号\t氏名\r\n00042\t1\t架空ID甲",'\t') with{Name="架空貼付表"}});
+                    Load(new[]{GenericRoster.ReadDelimited("ID\t出席番号\t氏名\r\n00042\t1\t架空ID甲",'\t') with{Name="架空貼付表"},new RosterSheet("未対応シート",new[]{new RosterCell(1,1,"架空欄外")})});
                     if(!stepTwo.IsEnabled||analyzed.Length!=0||registerAction.IsEnabled||step2.State.Text!="次の操作")throw new InvalidOperationException("source preview before column confirmation");
                     grade.SelectedValue=source.Grades[0].Id;cls.SelectedValue=source.Classes[0].Id;
                     EditRegions();
                     if(!registerAction.IsEnabled||step3.State.Text!="確認・登録"||grid.Visibility!=Visibility.Visible||analyzed.Count(x=>x.Status=="candidate")!=1||analyzed.Single(x=>x.Status=="candidate").StudentCode!="00042")throw new InvalidOperationException("three step automatic ID mapping");
+                    sheet.SelectedIndex=1;if(!registerAction.IsEnabled||grid.Visibility!=Visibility.Visible||grid.Items.Count!=1||step2.State.Text!="次の操作")throw new InvalidOperationException("multi-sheet review remains visible");sheet.SelectedIndex=0;
                     var idPlan=RosterCommit.Prepare(source,existing,analyzed.Select(r=>new RosterSelection(r,Decision(r))).ToArray(),source.YearFrom);
                     if(idPlan.Students.Single().SourceCode!="00042")throw new InvalidOperationException("source ID persisted in registration plan");
                     Load(new[]{new RosterSheet("架空名列",new[]{new RosterCell(1,1,"架空欄外"),new RosterCell(4,2,"出席番号"),new RosterCell(4,3,"氏名"),new RosterCell(4,4,"フリガナ"),new RosterCell(5,2,"1"),new RosterCell(5,3,"架空取込甲"),new RosterCell(5,4,"カクウトリコミコウ"),new RosterCell(9,7,"架空欄外")}),new RosterSheet("SelectOption",new[]{new RosterCell(1,1,"架空補助")}),new RosterSheet("架空別シート",new[]{new RosterCell(12,5,"架空欄外")})});

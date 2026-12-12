@@ -98,7 +98,7 @@ internal sealed partial class DeskWindow
                     next.Links[row.Key]=link;
                 }
                 LocalGoogleSyncVault.Save(next);localGoogleSync=next;
-                foreach(var row in selected)localSyncQueue.Enqueue((row.Key,next.Links[row.Key],row.Draft!));
+                foreach(var row in selected)localSyncQueue.Enqueue(new(row.Key,next.Links[row.Key],row.Draft!));
                 string Summary()
                 {
                     int ok=selected.Count(r=>localGoogleSync!.Links.GetValueOrDefault(r.Key)?.Status=="synced");
