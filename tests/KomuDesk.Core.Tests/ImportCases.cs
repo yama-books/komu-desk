@@ -47,6 +47,7 @@ internal static class ImportCases
             var displayLegacy=LegacyImport.Prepare(path,"架空学年",true);
             Check(displayLegacy.Data.Events.Any(x=>x.Title=="007"),"legacy annual event uses displayed numeric label");
             Check(displayLegacy.Data.Classes.Any(x=>x.Name=="007")&&displayLegacy.TotalCached==displayLegacy.TotalRecalculated,"legacy displayed labels preserve reconciliation");
+            var sample=EventImport.Sample(path,LegacyImport.EventsSheet);Check(sample.Columns.SequenceEqual(new[]{"B","C"})&&sample.Rows.Length==2&&sample.Rows[1].Values[1]=="007","event source sample preserves visible labels");
             var genericVisible=EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1);
             Check(genericVisible.Any(r=>r.Title=="007"&&r.Status=="追加"),"generic event imports displayed numeric title");
             Build(path,false,hiddenWeek:true);
@@ -54,10 +55,10 @@ internal static class ImportCases
             try{LegacyImport.Prepare(path,"架空学年",true);throw new Exception("hidden structure accepted");}catch(InvalidDataException){Check(true,"legacy hidden required row rejected");}
             Build(path,false,hiddenEvent:true);
             Check(LegacyImport.Prepare(path,"架空学年",true).EventRows==1,"legacy annual hidden row excluded");
-            Check(EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1).Count==1,"generic event hidden row excluded");
-            Build(path,false,hiddenEventColumn:true);
+            Check(EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1).Count==1,"generic event hidden row excluded");Check(EventImport.Sample(path,LegacyImport.EventsSheet).Rows.Length==1,"event source sample hidden row excluded");
+            Build(path,false,hiddenEventColumn:true);Check(EventImport.Sample(path,LegacyImport.EventsSheet).AvailableColumns.SequenceEqual(new[]{"B"}),"event source sample hidden column excluded");
             try{EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1);throw new Exception("hidden column accepted");}catch(InvalidDataException){Check(true,"generic event hidden selected column rejected");}
-            Build(path,false,hiddenEventSheet:true);
+            Build(path,false,hiddenEventSheet:true);try{EventImport.Sample(path,LegacyImport.EventsSheet);throw new Exception("hidden sample accepted");}catch(InvalidDataException){Check(true,"event source sample hidden sheet rejected");}
             try{EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1);throw new Exception("hidden sheet accepted");}catch(InvalidDataException){Check(true,"generic event hidden sheet rejected");}
             Build(path,true);
             try{LegacyImport.Prepare(path,"架空学年",true);throw new Exception("missing cache accepted");}catch(InvalidDataException){Check(true,"missing cache rejected");}

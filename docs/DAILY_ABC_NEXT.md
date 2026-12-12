@@ -32,3 +32,6 @@ B: 予定貼り付けで厳密なTSV引用符、明確な先頭見出し、全�
 
 ## 次期まとまり：Excel取り込みの確認品質
 予定ファイルの可視シート見本（最大12行×12列、文字列120字、表示不能を明示）と列選択。全列・行の自動推測はしない。予定貼付/ファイルで追加・既存・要確認・見出しの件数を明示し、プレビュー後に元データまたは保存済みGoogle候補が変化したら再確認を要求。名列の複数領域切替は前の入力をダイアログ内の下書きに保持し、全領域の検証後のみ確定。選択範囲で見出しを認識できなければ先頭行をデータとして提示（列の本人確認は維持）。通信・保存形式・権限変更なし。
+
+### 共通資産との適合性（2026-12-13）
+[TECH_ASSETS](https://github.com/moyashimisosoup/app-factory/blob/main/docs/TECH_ASSETS.md) / [AI Bridge #64](https://github.com/moyashimisosoup/app-factory/issues/64) / [WIN #61](https://github.com/moyashimisosoup/app-factory/issues/61) を照合。DATAは抽出候補として合成Excelと確認契約を継続、QUALITYは既存の固定版CIを維持。WINは現行更新/Setupを置換せず既存採用済み監査を維持、署名・移行は別検収。AI Bridgeはローカルの入力案→プレビュー→本人確認の考え方のみ適合、外部AI adapter/送信はAGENTSの制約により保留。SYNCの汎用再送は現行Google同意境界と異なるため導入しない。コードコピー・新権限なし。

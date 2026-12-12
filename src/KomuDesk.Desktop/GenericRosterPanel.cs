@@ -235,7 +235,7 @@ internal sealed partial class DeskWindow
         sheet.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;var fallback=choices.GetValueOrDefault(Current());grade.SelectedValue=fallback.Grade??"";ClassChoices(fallback.Grade??"",fallback.Class??"");setting=false;RefreshRaw();stepTwo.IsEnabled=sheets[Current()].ReadError==null;Analyze(false);};
         grade.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;string g=grade.SelectedValue as string??"";ClassChoices(g);choices[Current()]=(g,"");setting=false;Analyze(changedSheet:sheets[Current()].Name);};
         cls.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;choices[Current()]=(grade.SelectedValue as string??"",cls.SelectedValue as string??"");Analyze(changedSheet:sheets[Current()].Name);};
-        void EditRegions(bool fromSelection=false)
+        void EditRegions(bool fromSelection=false,bool testMulti=false)
         {
             int i=Current();if(i<0)return;var current=sheets[i];if(current.ReadError!=null)return;var list=(included.Contains(i)?regions.GetValueOrDefault(i)??GenericRoster.Detect(current):fromSelection?Array.Empty<RosterRegion>():GenericRoster.Propose(current)).ToList();
             // An unrecognized table still receives a visible, editable range proposal; never register without confirmation.
@@ -325,7 +325,7 @@ internal sealed partial class DeskWindow
             else if(list.Count==0)BuildRoles(new());
             editor.Content=PageScroll(p);
             if(smoke)
-                editor.Loaded+=(_,_)=>editor.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{ApplyRegion();if(!regionApplied)editor.Close();}));
+                editor.Loaded+=(_,_)=>editor.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{if(testMulti){try{if(list.Count!=2)throw new InvalidOperationException("expected two regions");rg.SelectedValue=source.Grades[0].Id;RegionClasses(source.Classes[0].Id);regionSelect.SelectedIndex=1;if(editingRegion!=1||list[0].GradeId!=source.Grades[0].Id||list[0].ClassId!=source.Classes[0].Id)throw new InvalidOperationException("first region draft lost");h.Text="invalid";regionSelect.SelectedIndex=0;if(editingRegion!=1||regionSelect.SelectedIndex!=1)throw new InvalidOperationException("invalid region switch");h.Text=list[1].Header.ToString();rg.SelectedValue=source.Grades[0].Id;RegionClasses(source.Classes[0].Id);regionSelect.SelectedIndex=0;if(editingRegion!=0||(string?)rc.SelectedValue!=source.Classes[0].Id)throw new InvalidOperationException("region draft roundtrip");}catch(Exception ex){note.Text=ex.Message;editor.Close();return;}}ApplyRegion();if(!regionApplied)editor.Close();}));
             editor.ShowDialog();
             if(smoke&&!regionApplied)throw new InvalidOperationException("selected range editor: "+note.Text);
         }
@@ -416,6 +416,8 @@ internal sealed partial class DeskWindow
                     EditRegions();if(!decisions.TryGetValue(heldKey,out held)||held!="hold"||!registerAction.IsEnabled||grid.Items.Count!=2||included.Count!=2)throw new InvalidOperationException("second confirmed sheet preserves first hold");
                     if(Load(new[]{new RosterSheet("空欄",Array.Empty<RosterCell>())})||grid.Items.Count!=2||included.Count!=2)throw new InvalidOperationException("empty replacement preserves preview");
                     sheet.SelectedIndex=0;decisions.Remove(heldKey);Analyze(false);if(!registerAction.IsEnabled)throw new InvalidOperationException("review can resume");
+                    Load(new[]{GenericRoster.ReadDelimited("出席番号\t氏名\t出席番号\t氏名\r\n1\t架空領域甲\t2\t架空領域乙",'\t') with{Name="二領域"}});
+                    EditRegions(testMulti:true);if(regions[0].Length!=2||regions[0].Any(r=>r.ClassId!=source.Classes[0].Id)||analyzed.Count(x=>x.Status=="candidate")!=2)throw new InvalidOperationException("multiple region draft save");
                     Load(new[]{new RosterSheet("架空名列",new[]{new RosterCell(1,1,"架空欄外"),new RosterCell(4,2,"出席番号"),new RosterCell(4,3,"氏名"),new RosterCell(4,4,"フリガナ"),new RosterCell(5,2,"1"),new RosterCell(5,3,"架空取込甲"),new RosterCell(5,4,"カクウトリコミコウ"),new RosterCell(9,7,"架空欄外")}),new RosterSheet("SelectOption",new[]{new RosterCell(1,1,"架空補助")}),new RosterSheet("架空別シート",new[]{new RosterCell(12,5,"架空欄外")})});
                     raw.CheckCoordinateSelection();
                     if(sheet.Items.Count!=2||!raw.SelectAddress("A1:C2")||raw.Address!="A1:C2")throw new InvalidOperationException("sheet tabs/range");
