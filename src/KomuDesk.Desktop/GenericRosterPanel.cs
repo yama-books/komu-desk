@@ -98,16 +98,16 @@ internal sealed partial class DeskWindow
         grid.SelectionChanged+=(_,_)=>{detail.Text=grid.SelectedItem is GenericDisplay row?string.Join(" / ",row.Candidate.Raw.Select(c=>LessonReports.ExcelColumn(c.Column)+": "+c.Value+(c.OriginalRow.HasValue?" [元 "+LessonReports.ExcelColumn(c.OriginalColumn!.Value)+c.OriginalRow+"]":""))):"";};
         var bottom=new DockPanel{Margin=new Thickness(0,4,0,0)};DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);
         var workspace=new Grid();workspace.RowDefinitions.Add(new(){Height=GridLength.Auto});workspace.RowDefinitions.Add(new(){Height=GridLength.Auto});workspace.RowDefinitions.Add(new(){Height=GridLength.Auto});
-        var step1=new ImportStep(1,"元データを読み込む","Excelを開くか、コピーした表を貼り付けます。");
+        var step1=new ImportStep(1,"元データを読み込む","Excelで表をコピー（Ctrl+C）し、「Excelから貼り付け」を押すか、下の表をクリックして Ctrl+V。見出しはなくても構いません。");
         var step2=new ImportStep(2,"列を対応させる","自動判別したID・氏名などの列を確認します。");
         var step3=new ImportStep(3,"読み込み結果を確認する","内容を確認して登録します。");
         workspace.Children.Add(step1.Card);Grid.SetRow(step2.Card,1);workspace.Children.Add(step2.Card);Grid.SetRow(step3.Card,2);workspace.Children.Add(step3.Card);
         var flowScroll=new ScrollViewer{Content=workspace,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,CanContentScroll=false};
         root.Children.Add(flowScroll);
-        double minFlowHeight=340;
+        double minFlowHeight=560;
         void FitFlow(){double height=Math.Max(minFlowHeight,flowScroll.ActualHeight);if(double.IsNaN(workspace.Height)||Math.Abs(workspace.Height-height)>0.5)workspace.Height=height;}
         flowScroll.SizeChanged+=(_,_)=>FitFlow();
-        var sheetPane=new DockPanel();DockPanel.SetDock(sheet,Dock.Bottom);sheetPane.Children.Add(sheet);
+        var sheetPane=new DockPanel{MinHeight=160};DockPanel.SetDock(sheet,Dock.Bottom);sheetPane.Children.Add(sheet);
         var rangeBar=new WrapPanel();Add(rangeBar,Text("範囲",12,false,Muted),rangeBox,selectionInfo);
         var rangeDetails=new Expander{Header="範囲を指定（任意）",Content=rangeBar,FontSize=12};DockPanel.SetDock(rangeDetails,Dock.Top);sheetPane.Children.Add(rangeDetails);sheetPane.Children.Add(raw);
         var stepTwo=new StackPanel{IsEnabled=false};step2.Body.Children.Add(stepTwo);
@@ -127,12 +127,14 @@ internal sealed partial class DeskWindow
             step2.SetState(mapped?"対応済み":loaded?"次の操作":"読み込み後",loaded&&!mapped,mapped);
             step3.SetState(mapped?"確認・登録":"列の確定後",mapped,false);
             stepTwo.IsEnabled=loaded;
-            sheetPane.Visibility=loaded?Visibility.Visible:Visibility.Collapsed;
+            sheetPane.Visibility=Visibility.Visible;
+            sheet.Visibility=Current()>=0?Visibility.Visible:Visibility.Collapsed;
+            rangeDetails.Visibility=loaded?Visibility.Visible:Visibility.Collapsed;
             grid.Visibility=mapped?Visibility.Visible:Visibility.Collapsed;
             resultFooter.Visibility=mapped?Visibility.Visible:Visibility.Collapsed;
-            workspace.RowDefinitions[0].Height=loaded?new GridLength(mapped?2:1,GridUnitType.Star):GridLength.Auto;
+            workspace.RowDefinitions[0].Height=new GridLength(mapped?2:1,GridUnitType.Star);
             workspace.RowDefinitions[2].Height=mapped?new GridLength(3,GridUnitType.Star):GridLength.Auto;
-            minFlowHeight=mapped?690:loaded?450:340;FitFlow();
+            minFlowHeight=mapped?760:560;FitFlow();
             resultHint.Text=mapped?$"採用 {adopt} 人　　要確認 {pending} 行　　保留 {analyzed.Count(r=>Decision(r)=="hold")} 行（全シート）": "列の対応を確定すると、ここに登録候補が表示されます。";
             Emphasize(openAction,!loaded);Emphasize(pasteAction,!loaded);Emphasize(mapAction,loaded&&!mapped);Emphasize(registerAction,mapped);
             if(registerAction!=null)registerAction.IsEnabled=mapped&&pending==0&&adopt>0;
@@ -206,7 +208,7 @@ internal sealed partial class DeskWindow
         {
             try
             {
-                if(!Clipboard.ContainsText(TextDataFormat.UnicodeText)){status.Text="Excelで表をコピーしてから貼り付けてください。";return;}
+                if(!Clipboard.ContainsText(TextDataFormat.UnicodeText)){status.Text="Excelで表を選び、Ctrl+C でコピーしてから「Excelから貼り付け」を押してください。";return;}
                 var value=Clipboard.GetText(TextDataFormat.UnicodeText);
                 if(string.IsNullOrWhiteSpace(value)){status.Text="貼り付ける表がありません。";return;}
                 Load(new[]{GenericRoster.ReadDelimited(value,'\t') with{Name="貼り付けた表"}});
@@ -250,7 +252,8 @@ internal sealed partial class DeskWindow
             {
                 int header=int.TryParse(h.Text,out int n)?n:0;
                 var headers=current.Cells.Where(x=>x.Row==header).ToDictionary(x=>x.Column,x=>x.Value);
-                return new[]{new Choice("","指定なし")}.Concat(current.Cells.Select(c=>c.Column).Distinct().Order().Select(c=>new Choice(c.ToString(),LessonReports.ExcelColumn(c)+" "+headers.GetValueOrDefault(c,"")))).ToArray();
+                if(header==0){int sample=current.Cells.Where(x=>!string.IsNullOrWhiteSpace(x.Value)).Select(x=>x.Row).DefaultIfEmpty(1).Min();headers=current.Cells.Where(x=>x.Row==sample).ToDictionary(x=>x.Column,x=>x.Value); }
+                return new[]{new Choice("","指定なし")}.Concat(current.Cells.Select(c=>c.Column).Distinct().Order().Select(c=>new Choice(c.ToString(),LessonReports.ExcelColumn(c)+(header==0?" 例: ":" ")+headers.GetValueOrDefault(c,"")))).ToArray();
             }
             void BuildRoles(Dictionary<string,int>? values=null)
             {
@@ -287,7 +290,7 @@ internal sealed partial class DeskWindow
             {
                 try{var candidate=list.ToList();int n=regionSelect.SelectedIndex;if(add)candidate.Add(ReadRegion());else if(n>=0)candidate[n]=ReadRegion();else return;Validate(candidate);list=candidate;RefreshList(add?list.Count-1:n);note.Text="領域を設定しました。";}catch{note.Text="範囲・必須列・領域重複を確認してください。";}
             }
-            Add(p,Text("2  列の対応を確認",24,true),Text("左の項目に対し、右で元データの列を選びます。IDは出席番号とは別です。",13,false,Muted));if(!fromSelection&&list.Count>1)p.Children.Add(regionSelect);
+            Add(p,Text("2  列の対応を確認",24,true),Text("左の項目に対し、右で元データの列を選びます。見出しがない表は詳細設定の見出し行を0にします。IDは出席番号とは別です。",13,false,Muted));if(!fromSelection&&list.Count>1)p.Children.Add(regionSelect);
             var range=new WrapPanel();foreach(var (label,control) in new[]{("見出し行（なし=0）",h),("開始行",first),("終了行",last),("開始列",left),("終了列",right)}){var field=new StackPanel{Margin=new Thickness(3)};control.MinWidth=80;Add(field,Text(label,12),control);range.Children.Add(field);}
             var affiliation=new WrapPanel();Add(affiliation,Text("学年"),rg,Text("組"),rc);Add(p,mapPanel);var detailRoles=new StackPanel();Add(p,Text("表に学年・組の列がない場合は、ここで指定してください。",12,false,Muted),affiliation);Add(detailRoles,range,Btn("見出しの列名を更新",()=>BuildRoles()),advancedRoles,Text("任意備考（必要な列のみ）",13,true));
             var extraBar=new WrapPanel();Add(extraBar,Text("項目名"),extraName,extraColumn,Btn("備考列を追加",()=>{string name=extraName.Text.Trim();if(name==""||name.Length>100||extraColumn.SelectedValue is not string v||!int.TryParse(v,out int col))return;extras["extra:"+name]=col;RefreshExtra();}),Btn("備考指定を全解除",()=>{extras.Clear();RefreshExtra();}));Add(detailRoles,extraBar,extraList);p.Children.Add(new Expander{Header="詳細な列対応・備考",Content=detailRoles});
@@ -377,7 +380,7 @@ internal sealed partial class DeskWindow
             catch{status.Text="登録に失敗しました。名列ファイルと設定を確認してください。";}
         }
         var saveBar=new WrapPanel{Margin=new Thickness(0,6,0,0)};registerAction=ImportAction("確認して登録",Apply);Add(saveBar,registerAction,Text("在籍開始日",12,false,Muted),dateStart);Add(resultFooter,reviewTools,rowDetails,saveBar);
-        w.Content=root;RefreshStages();
+        w.Content=root;RefreshRaw();RefreshStages();
         w.Closing+=(_,args)=>{if(!smoke&&sheets.Length>0&&!savedImport&&MessageBox.Show(w,"この解析内容・保留行は保存されません。閉じますか？","未登録の名列",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)args.Cancel=true;};
         if(smoke)
         {
@@ -385,7 +388,7 @@ internal sealed partial class DeskWindow
             w.Loaded+=(_,_)=>w.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
                 try
                 {
-                    if(stepTwo.IsEnabled||registerAction.IsEnabled||sheetPane.Visibility!=Visibility.Collapsed||step1.State.Text!="最初にここから")throw new InvalidOperationException("initial import step hierarchy");
+                    if(stepTwo.IsEnabled||registerAction.IsEnabled||sheetPane.Visibility!=Visibility.Visible||raw.SheetName!=""||raw.SelectedValue!=""||rangeDetails.Visibility!=Visibility.Collapsed||sheet.Visibility!=Visibility.Collapsed||step1.State.Text!="最初にここから")throw new InvalidOperationException("initial import step hierarchy");
                     Load(new[]{GenericRoster.ReadDelimited("ID\t出席番号\t氏名\r\n00042\t1\t架空ID甲",'\t') with{Name="架空貼付表"}});
                     if(!stepTwo.IsEnabled||analyzed.Length!=0||registerAction.IsEnabled||step2.State.Text!="次の操作")throw new InvalidOperationException("source preview before column confirmation");
                     grade.SelectedValue=source.Grades[0].Id;cls.SelectedValue=source.Classes[0].Id;
