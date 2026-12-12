@@ -127,8 +127,8 @@ internal sealed partial class DeskWindow
                     PrivateRecovery.Restore(source,target,path=>Validate(path,true));RefreshAutomaticAcademicContext();note.Text="復元しました。元のファイルは別名で保持しています。";
                 }catch{note.Text="復元できません。同じWindowsユーザーで作成した正常なファイルと、名列・出欠の対応を確認してください。";}
             }
-            Add(p,Text("個人データ専用",22,true),Text("通常のJSONバックアップには含まれません。暗号化されたまま1種類ずつ保存・復元します。同じWindowsユーザーでの復旧専用で、PC間移行には対応しません。同期フォルダへの保存は避けてください。",13,false,Muted));Field(p,"対象",type);
-            Add(p,Primary("backup","暗号化バックアップ",BackupPrivate),Tool("restore","バックアップから復元",()=>RestorePrivate(false)),Tool("restore","直前の保存版から復元",()=>RestorePrivate(true)),note);w.Content=PageScroll(p);w.ShowDialog();
+            var flow=new GuidedFlow("暗号化データの保全・復元","同じWindowsユーザーでの復旧専用です。通常のJSONには含まれず、PC間移行には対応しません。",("対象を選ぶ","生徒名列・授業出欠・考査出欠を1種類ずつ操作します。"),("保全または復元を選ぶ","保全は元を変更しません。復元は選択した種類の全年度記録を置き換えます。"),("結果を確認する","復元は整合性検査と最終確認の後に実行します。"));
+            flow.Put(flow.First,type);var alternatives=new StackPanel();Add(alternatives,Text("保全する",14,true),ImportAction("暗号化バックアップ",BackupPrivate),Text("同期フォルダへの保存は避けてください。",12,false,Muted),Rule(),Text("復元する",14,true),ImportAction("バックアップから復元",()=>RestorePrivate(false),false),ImportAction("直前の保存版から復元",()=>RestorePrivate(true),false));flow.Put(flow.Second,alternatives);flow.Put(flow.Third,note);note.Text="操作結果はここに表示されます。";flow.Stage(2);w.Content=flow.View();w.ShowDialog();
         }finally{privateRosterOpen=previous;}
     }
     internal void CheckRecovery()

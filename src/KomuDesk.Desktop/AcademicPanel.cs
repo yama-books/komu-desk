@@ -169,7 +169,8 @@ internal sealed partial class DeskWindow
         RefreshWindows();
         wg.CellEditEnding+=(_,_)=>wg.Dispatcher.BeginInvoke(new Action(RefreshWindows));
         string Fingerprint()=>JsonSerializer.Serialize(new{terms,windows,exams,resume=resume.IsChecked,rules=titleRows});
-        string initial=Fingerprint(),reviewed="";
+        string initial=Fingerprint(),reviewed="";Action? refreshReview=null;
+        void InvalidateReview(){reviewed="";refreshReview?.Invoke();}
         var finish=ProtectDraft(w,()=>{End();return initial!=Fingerprint();});
         var cached=googleState?.Snapshot;var selectedGoogle=googleState?.Session.SelectedIds.ToHashSet()??new HashSet<string>();
         var useGoogle=new CheckBox{Content="選択済みGoogleカレンダーの保存済み予定も候補に含める",IsEnabled=cached!=null&&selectedGoogle.Count>0,IsChecked=cached!=null&&selectedGoogle.Count>0};
@@ -221,10 +222,10 @@ internal sealed partial class DeskWindow
             if(prior!=null){var boundaries=prior.Terms.SelectMany(t=>new[]{t.Start,t.Final?.Start,t.Final?.End}.Concat(t.Midterms.SelectMany(m=>new AcademicBoundary?[]{m.Start,m.End}))).OfType<AcademicBoundary>();
                 var diff=AcademicRules.CompareSources(boundaries,candidates,s=>s.Source=="local"||useGoogle.IsChecked==true&&cached!=null&&selectedGoogle.Contains(s.SourceId)&&string.CompareOrdinal(s.Date,cached.From)>=0&&string.CompareOrdinal(s.Date,cached.To)<=0);
                 if(diff.Length>0)candidateText.Text+="\n\n確定済み境界との差分（自動適用なし）\n"+string.Join("\n",diff.Select(x=>AcademicKindLabel(x.Kind)+" "+x.ApprovedDate+" → "+(x.CurrentDate==""?"—":x.CurrentDate)+" "+x.Status));}
-            reviewed="";
+            InvalidateReview();
         }
-        useGoogle.Click+=(_,_)=>{try{RefreshCandidates();}catch(Exception){candidateText.Text="保存済み予定を判定できません。Googleを含めずに再確認してください。";candidates=Array.Empty<AcademicCandidate>();reviewed="";}};
-        void InvalidateRules(){candidatesValid=false;reviewed="";}
+        useGoogle.Click+=(_,_)=>{try{RefreshCandidates();}catch(Exception){candidateText.Text="保存済み予定を判定できません。Googleを含めずに再確認してください。";candidates=Array.Empty<AcademicCandidate>();InvalidateReview();}};
+        void InvalidateRules(){candidatesValid=false;InvalidateReview();}
         titleGrid.CellEditEnding+=(_,_)=>InvalidateRules();titleRows.CollectionChanged+=(_,_)=>InvalidateRules();
         var ruleActions=new WrapPanel();var removeRule=Btn("選択行を削除",()=>{if(End()&&titleGrid.SelectedItem is AcademicTitleRow row&&titleRows.Count>1)titleRows.Remove(row);});
         void RuleButtons()=>removeRule.IsEnabled=titleGrid.SelectedItem is AcademicTitleRow&&titleRows.Count>1;
@@ -316,7 +317,7 @@ internal sealed partial class DeskWindow
         {
             try
             {
-                reviewed="";var next=Prepare();var days=AcademicSchedule.Derive(next)!;
+                InvalidateReview();var next=Prepare();var days=AcademicSchedule.Derive(next)!;
                 var start=SchoolData.ParseDate(next.YearFrom);var end=SchoolData.ParseDate(next.YearTo);var now=DateTime.Now;
                 var before=LessonEngine.Count(source,start,end,now).ToDictionary(x=>x.GroupId);
                 var after=LessonEngine.Count(next,start,end,now);
@@ -324,7 +325,7 @@ internal sealed partial class DeskWindow
                     +"\n考査の有無未設定 "+AcademicSchedule.MissingDecisions(next).Length+"件\n"
                     +string.Join("\n",days.Issues.Concat(after.Select(x=>source.GroupName(x.GroupId)+"："+before[x.GroupId].Forecast+" → "+x.Forecast+"コマ")));
                 reviewed=Fingerprint();
-            }catch(Exception e){output.Text=e is InvalidDataException or FormatException or ArgumentException?e.Message:"プレビューできません。保存していません。";}
+            }catch(Exception e){output.Text=e is InvalidDataException or FormatException or ArgumentException?e.Message:"プレビューできません。保存していません。";}finally{refreshReview?.Invoke();}
         }
         void Save()
         {
@@ -337,7 +338,10 @@ internal sealed partial class DeskWindow
         }
         var reviewStep=new ImportStep(2,"変更結果をプレビュー","授業時数の差分と未判定の期間を確認します。");var saveStep=new ImportStep(3,"確認して保存","最新のプレビューが必要です。");
         var previewDetails=new Expander{Header="プレビュー結果・授業時数の差分",Content=output,IsExpanded=false};var previewButton=ImportAction("プレビュー",()=>{Preview();previewDetails.IsExpanded=true;});var reviewBody=new StackPanel();Add(reviewBody,previewButton,previewDetails);reviewStep.Body.Children.Add(reviewBody);
-        var actions=new WrapPanel();Add(actions,ImportAction("確認して保存",Save),ImportAction("閉じる",w.Close,false));saveStep.Body.Children.Add(actions);Add(root,reviewStep.Card,saveStep.Card);
+        var actions=new WrapPanel();var saveButton=ImportAction("確認して保存",Save);Add(actions,saveButton,ImportAction("閉じる",w.Close,false));saveStep.Body.Children.Add(actions);Add(root,reviewStep.Card,saveStep.Card);
+        refreshReview=()=>{bool ready=reviewed!=""&&reviewed==Fingerprint();reviewStep.SetState(ready?"確認済み":"プレビューが必要",!ready,ready);saveStep.SetState(ready?"確認して保存":"プレビュー後",ready,false);saveButton.IsEnabled=ready;FlowActionEmphasis(saveButton,ready);FlowActionEmphasis(previewButton,!ready);};
+        foreach(var g in new[]{tg,wg,eg,titleGrid})g.BeginningEdit+=(_,_)=>InvalidateReview();
+        terms.CollectionChanged+=(_,_)=>InvalidateReview();windows.CollectionChanged+=(_,_)=>InvalidateReview();exams.CollectionChanged+=(_,_)=>InvalidateReview();titleRows.CollectionChanged+=(_,_)=>InvalidateReview();resume.Click+=(_,_)=>InvalidateReview();useGoogle.Click+=(_,_)=>InvalidateReview();refreshReview();
         // Show validation messages even when the detailed result is folded.
         var validation=Text("",12,false,Muted);validation.TextWrapping=TextWrapping.Wrap;
         validation.MaxHeight=38;validation.TextTrimming=TextTrimming.CharacterEllipsis;

@@ -92,7 +92,7 @@ internal sealed partial class DeskWindow
         Add(actions,ImportAction("保存",()=>{if(version==null)return;var draft=data.Clone();draft.Timetables.Single(t=>t.Id==version).Slots=slots.Select(k=>new Slot{Day=k.Key.Day,Period=k.Key.Period,GroupId=k.Value}).ToList();if(Commit(draft))done();}),
             Tool("spreadsheet","Excelのマスを貼り付け",()=>{try{var parsed=SchoolSetup.PasteSlots(data,System.Windows.Clipboard.GetText(),periods);if(MessageBox.Show(w,"貼り付け内容で選択中の週間配置を置換します。保存前に確認できます。","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;slots=parsed.ToDictionary(x=>(x.Day,x.Period),x=>x.GroupId);Draw();}catch(Exception ex){Error(ex);}}),
             Tool("close","取消",w.Close));
-        Add(top,Text("週間時間割",20,true),StepProgress(0,"対象の版","授業を選んで配置","確認して保存"),Text("1　対象の版を選ぶ",14,true),select,Text("2　授業を選んでマスをクリック",14,true),palette,hint);
+        Add(top,Text("週間時間割",20,true),Text("1　対象の版を選ぶ",14,true),select,Text("2　授業を選んでマスをクリック",14,true),palette,hint);
         var pastePanel=new StackPanel();var raw=new TextBox{AcceptsReturn=true,AcceptsTab=true,Height=90,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};var message=Text("",12,false,Muted);
         Add(pastePanel,Text("AIで文字起こしした3列のテキストを貼り付けます。既存の担当授業名と一致させます。アプリからAIへの送信は行いません。",12,false,Muted),Tool("spreadsheet","AIへの指示をコピー",()=>{if(!demo)System.Windows.Clipboard.SetText("画像の時間割を曜日・時限・授業の3列のTSV（タブ区切り）に転記してください。見出しは曜日、時限、授業。曜日は月〜日、時限は数字、授業名は原文のまま。空きは省略。曖昧な箇所を推測しない。Markdown表や説明を混ぜない。");}),raw,Tool("spreadsheet","配置をプレビュー",()=>{try{var parsed=SchoolSetup.PasteSlotRows(data,raw.Text,periods);slots=parsed.ToDictionary(x=>(x.Day,x.Period),x=>x.GroupId);Draw();message.Text=parsed.Count+"コマの置換プレビュー。下の時間割を確認して保存してください。";}catch(Exception ex){message.Text=ex.Message;}}),message);
         top.Children.Add(new Expander{Header="写真・AI転記テキストの取り込み",Content=pastePanel,IsExpanded=textImport});DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);var saveArea=new StackPanel();Add(saveArea,Text("3　配置を確認して保存",14,true),actions);DockPanel.SetDock(saveArea,Dock.Bottom);root.Children.Add(saveArea);
@@ -105,11 +105,12 @@ internal sealed partial class DeskWindow
         var dialog=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx",CheckFileExists=true};
         if(dialog.ShowDialog(management??this)!=true)return;ImportEventsFile(dialog.FileName);
     }
-    private void PasteEvents()
+    private void PasteEvents()=>PasteEventsCore(false);
+    private void PasteEventsCore(bool smoke)
     {
-        if(demo)return;
+        if(demo&&!smoke)return;
         var w=Dialog("予定表の貼り付け",760,610);var flow=new GuidedFlow("Excelから予定を貼り付け","既存予定は変更せず、新しい予定だけを追加します。",("表を貼り付ける","Excelで日付・予定名・任意の時刻の順にコピーします。見出しは除きます。"),("内容を確認する","貼り付けた表を解析して、追加・既存・要確認を判定します。"),("新しい予定を追加する","結果を見て追加する予定を確認してください。"));
-        var input=new TextBox{AcceptsReturn=true,AcceptsTab=true,Height=110,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var input=new TextBox{AcceptsReturn=true,AcceptsTab=true,Height=110,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};System.Windows.Automation.AutomationProperties.SetName(input,"予定貼り付け欄");
         var clipboardNote=Text("Ctrl+V またはボタンで貼り付けます。",12,false,Muted);
         void ReadClipboard(){try{if(System.Windows.Clipboard.ContainsText(TextDataFormat.UnicodeText)){input.Text=System.Windows.Clipboard.GetText(TextDataFormat.UnicodeText);clipboardNote.Text="貼り付け内容を確認してください。";}else clipboardNote.Text="先にExcelで表をコピーしてください。";}catch{clipboardNote.Text="クリップボードを読み取れません。Ctrl+Vで貼り付けてください。";}}
         flow.Put(flow.First,ImportAction("Excelから貼り付け",ReadClipboard),clipboardNote,input);
@@ -233,6 +234,13 @@ internal sealed partial class DeskWindow
         });
         ModalCheck("週間時間割・かんたん入力",PaintWeekly,w=>{Click(w,"時限 1 0");Click(w,"保存");});
         if(data.Timetables[0].Slots.Count!=1)throw new Exception("weekly painting");
+        ModalCheck("予定表の貼り付け",()=>PasteEventsCore(true),w=>{
+            var input=Find<TextBox>(w,"予定貼り付け欄");var preview=Find<Button>(w,"プレビュー");var apply=Find<Button>(w,"追加のみ取り込む");
+            if(input.Text!=""||preview.IsEnabled||apply.IsEnabled)throw new Exception("guided paste empty state");
+            input.Text=SchoolData.Iso(DateTime.Today)+"\t架空導線予定";w.UpdateLayout();if(!preview.IsEnabled||apply.IsEnabled)throw new Exception("guided paste input state");
+            Click(w,"プレビュー");if(!apply.IsEnabled||!Walk(w).OfType<DataGrid>().Any(g=>g.IsVisible&&g.Items.Count==1))throw new Exception("guided paste preview state");
+            input.Text="";w.UpdateLayout();if(preview.IsEnabled||apply.IsEnabled)throw new Exception("guided paste invalidation");w.Close();
+        });
         var date=DateTime.Today.AddDays(1);
         if(date<=SchoolData.ParseDate(data.YearTo))
         {
