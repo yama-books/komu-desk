@@ -98,7 +98,7 @@ internal sealed partial class DeskWindow
         grid.SelectionChanged+=(_,_)=>{detail.Text=grid.SelectedItem is GenericDisplay row?string.Join(" / ",row.Candidate.Raw.Select(c=>LessonReports.ExcelColumn(c.Column)+": "+c.Value+(c.OriginalRow.HasValue?" [元 "+LessonReports.ExcelColumn(c.OriginalColumn!.Value)+c.OriginalRow+"]":""))):"";};
         var bottom=new DockPanel{Margin=new Thickness(0,4,0,0)};DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);
         var workspace=new Grid();workspace.RowDefinitions.Add(new(){Height=GridLength.Auto});workspace.RowDefinitions.Add(new(){Height=GridLength.Auto});workspace.RowDefinitions.Add(new(){Height=GridLength.Auto});
-        var step1=new ImportStep(1,"元データを読み込む","Excelを開くか、コピーした表を貼り付けます。");
+        var step1=new ImportStep(1,"元データを読み込む","貼り付ける場合は、Excelで見出しを含む表を選び、Ctrl+C でコピーしてから「Excelから貼り付け」を押します。");
         var step2=new ImportStep(2,"列を対応させる","自動判別したID・氏名などの列を確認します。");
         var step3=new ImportStep(3,"読み込み結果を確認する","内容を確認して登録します。");
         workspace.Children.Add(step1.Card);Grid.SetRow(step2.Card,1);workspace.Children.Add(step2.Card);Grid.SetRow(step3.Card,2);workspace.Children.Add(step3.Card);
@@ -206,7 +206,7 @@ internal sealed partial class DeskWindow
         {
             try
             {
-                if(!Clipboard.ContainsText(TextDataFormat.UnicodeText)){status.Text="Excelで表をコピーしてから貼り付けてください。";return;}
+                if(!Clipboard.ContainsText(TextDataFormat.UnicodeText)){status.Text="Excelで表を選び、Ctrl+C でコピーしてから「Excelから貼り付け」を押してください。";return;}
                 var value=Clipboard.GetText(TextDataFormat.UnicodeText);
                 if(string.IsNullOrWhiteSpace(value)){status.Text="貼り付ける表がありません。";return;}
                 Load(new[]{GenericRoster.ReadDelimited(value,'\t') with{Name="貼り付けた表"}});
