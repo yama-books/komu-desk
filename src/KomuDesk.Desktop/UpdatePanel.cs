@@ -99,7 +99,7 @@ internal sealed partial class DeskWindow
         var panel=new StackPanel();
         if(heading)Add(panel,Text("アップデート",24,true),Text("現在の版と更新状況を管理します。",12,false,Muted));
         var card=new StackPanel();
-        var versionLabel=Text("v"+UpdateInstall.Current.ToString(3),23,true);
+        var versionLabel=Text("v"+UpdateInstall.Current.ToString(3),23,true);var progressSteps=new ContentControl();int lastStep=-1;
         var status=Text("",14,true);status.TextWrapping=TextWrapping.Wrap;
         var detail=Text("",12,false,Muted);detail.TextWrapping=TextWrapping.Wrap;
         var phase=Text("",12,false,Muted);phase.TextWrapping=TextWrapping.Wrap;
@@ -122,7 +122,8 @@ internal sealed partial class DeskWindow
         System.Windows.Automation.AutomationProperties.SetName(phase,"更新工程");
         void Display()
         {
-            bool staged=stagedUpdate!=null;
+            bool staged=stagedUpdate!=null;int currentStep=staged?2:availableUpdate!=null?1:0;
+            if(lastStep!=currentStep){progressSteps.Content=StepProgress(currentStep,"新版を確認","取得・検証","再起動して適用");lastStep=currentStep;}
             status.Text=updateStatus!=""?updateStatus:staged?"更新の準備ができました":availableUpdate!=null?"新しい版があります":HasUpdateNotice?"新版あり・再確認してください":"更新を確認できます";
             detail.Text=availableUpdate!=null?$"v{availableUpdate.Version.ToString(3)}  ·  約 {availableUpdate.Size/1_000_000.0:0.0} MB":"更新はGitHubから取得します";
             phase.Text=updatePhase;history.Text=HistoryLabel();
@@ -154,7 +155,7 @@ internal sealed partial class DeskWindow
             });
         };
         Add(actions,check,download,restart,cancel);
-        Add(card,Text("現在のバージョン",12,false,Muted),versionLabel,Hairline(),status,detail,progress,phase,actions,history);
+        Add(card,Text("現在のバージョン",12,false,Muted),versionLabel,progressSteps,Hairline(),status,detail,progress,phase,actions,history);
         panel.Children.Add(CardBox(card));
         var prefs=new StackPanel();Add(prefs,Text("更新設定",16,true),opt,Text("自動確認は起動時のみ。成功後12時間、失敗後1時間は再確認しません。",12,false,Muted),Hairline(),Text("旧版の保持",13,true),retention,Text("正常終了後に更新管理下の旧版だけを整理します。授業・名列・出欠データは対象外です。",12,false,Muted));panel.Children.Add(CardBox(prefs));
         var safety=new StackPanel();Add(safety,Text("適用前にご確認ください",13,true),Text("未署名の評価版です。学校の許可がある環境で使用してください。ダウンロードだけでは切り替わりません。検証後に「再起動して適用」を押すと、現在のデータを保存して終了します。校務データやGoogle認証情報は送信しません。",12,false,Muted));panel.Children.Add(CardBox(safety));
