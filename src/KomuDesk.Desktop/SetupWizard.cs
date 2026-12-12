@@ -10,11 +10,11 @@ internal sealed partial class DeskWindow
     {
         var w=Dialog("クラス登録ウィザード",550,520);
         var root=new DockPanel{Margin=new Thickness(16)};
-        var steps=new TextBlock{FontSize=12,Foreground=Muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,10)};
+        var steps=new ContentControl();
         DockPanel.SetDock(steps,Dock.Top);root.Children.Add(steps);
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
         var back=Tool("chevron-left","戻る",()=>{});
-        var next=Primary("chevron-right","次へ",()=>{});
+        var next=ImportAction("次へ",()=>{});
         Add(actions,Tool("close","取消",w.Close),back,next);DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);
         var host=new ContentControl();root.Children.Add(host);
         var grade=new ComboBox{IsEditable=true,ItemsSource=data.Grades.Select(g=>g.Name).Distinct().ToArray()};
@@ -28,8 +28,8 @@ internal sealed partial class DeskWindow
         {
             // Detach reused controls before moving to a new step.
             if(host.Content is ScrollViewer sv&&sv.Content is StackPanel old)old.Children.Clear();
-            var p=new StackPanel();steps.Text=(step+1)+"/4   学年  ›  クラス  ›  科目  ›  確認";
-            error.Text="";back.IsEnabled=step>0;next.Content=GlyphText(step==3?"save":"chevron-right",step==3?"登録":"次へ",14);
+            var p=new StackPanel();steps.Content=StepProgress(step,"学年","クラス","科目","確認");
+            error.Text="";back.IsEnabled=step>0;next.Content=step==3?"登録":"次へ";
             AutomationProperties.SetName(next,step==3?"登録":"次へ");
             if(step==0){Add(p,Text("対象の学年",20,true),Text("既存の学年を選ぶか、新しい学年名を入力してください。",12,false,Muted));Field(p,"学年",grade);var choices=new WrapPanel();foreach(var g in new[]{"中1","中2","中3","高1","高2","高3"})choices.Children.Add(WidgetButton(g,g,()=>grade.Text=g));p.Children.Add(choices);}
             else if(step==1){Add(p,Text("クラスを登録",20,true),Text(grade.Text,13,true));Field(p,"クラス名",classes,"読点・カンマ・改行で区切ります。");var choices=new WrapPanel();foreach(var names in new[]{"A、B、C、D、E","E、W、C、S、N","1、2、3、4、5"})choices.Children.Add(WidgetButton(names,names,()=>classes.Text=names));p.Children.Add(choices);}

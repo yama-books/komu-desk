@@ -142,7 +142,7 @@ internal sealed partial class DeskWindow
             terms.Add(new(){Number=i});windows.Add(new(){Term=i,ProfileId=DefaultProfile()});
         }
         var root=new StackPanel{Margin=new Thickness(12)};
-        Add(root,Text("学期・考査",23,true),Text("予定から自動判定。例外の設定や考査割当だけを編集します。",12,false,Muted));
+        Add(root,Text("学期・考査",23,true),Text("予定から自動判定。例外の設定や考査割当だけを編集します。",12,false,Muted),Text("1　自動判定と必要な設定を確認",16,true));
         var todayText=Text("",15,true);todayText.TextWrapping=TextWrapping.Wrap;
         var reasonText=Text("",12,false,Muted);reasonText.TextWrapping=TextWrapping.Wrap;
         var syncText=Text("",11,false,Muted);syncText.TextWrapping=TextWrapping.Wrap;
@@ -335,8 +335,9 @@ internal sealed partial class DeskWindow
                 if(Commit(next))finish();
             }catch(Exception e){output.Text=e is InvalidDataException or FormatException or ArgumentException?e.Message:"保存できません。";}
         }
-        var actions=new WrapPanel();Add(actions,Btn("プレビュー",Preview),Primary("check","確認して保存",Save),Btn("閉じる",w.Close));
-        Add(root,actions,new Expander{Header="プレビュー結果・授業時数の差分",Content=output,IsExpanded=false});
+        var reviewStep=new ImportStep(2,"変更結果をプレビュー","授業時数の差分と未判定の期間を確認します。");var saveStep=new ImportStep(3,"確認して保存","最新のプレビューが必要です。");
+        var previewDetails=new Expander{Header="プレビュー結果・授業時数の差分",Content=output,IsExpanded=false};var previewButton=ImportAction("プレビュー",()=>{Preview();previewDetails.IsExpanded=true;});var reviewBody=new StackPanel();Add(reviewBody,previewButton,previewDetails);reviewStep.Body.Children.Add(reviewBody);
+        var actions=new WrapPanel();Add(actions,ImportAction("確認して保存",Save),ImportAction("閉じる",w.Close,false));saveStep.Body.Children.Add(actions);Add(root,reviewStep.Card,saveStep.Card);
         // Show validation messages even when the detailed result is folded.
         var validation=Text("",12,false,Muted);validation.TextWrapping=TextWrapping.Wrap;
         validation.MaxHeight=38;validation.TextTrimming=TextTrimming.CharacterEllipsis;

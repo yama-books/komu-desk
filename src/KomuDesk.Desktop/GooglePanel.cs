@@ -66,7 +66,8 @@ internal sealed partial class DeskWindow
         var buttons=new List<Button>();
         CancellationTokenSource? operation=null;
         Button? reloadControl=null,syncControl=null,disconnectControl=null,stopControl=null;
-        void ButtonStates(){bool idle=operation==null;foreach(var b in buttons)b.IsEnabled=idle;if(retryControl!=null)retryControl.IsEnabled=idle&&LocalGoogleReady&&!localGoogleBusy&&!privateRosterOpen&&!updateBusy&&PendingOwnedSyncCount()>0;writeSummary.Text=LocalWriteSummary();if(reloadControl!=null)reloadControl.IsEnabled=idle&&googleState!=null;if(syncControl!=null)syncControl.IsEnabled=idle&&googleState!=null&&selection.Any(x=>x.Box.IsChecked==true);if(disconnectControl!=null)disconnectControl.IsEnabled=idle&&googleState!=null;if(stopControl!=null){stopControl.IsEnabled=!idle;stopControl.Visibility=idle?Visibility.Collapsed:Visibility.Visible;}}
+        Action? refreshFlow=null;
+        void ButtonStates(){refreshFlow?.Invoke();bool idle=operation==null;foreach(var b in buttons)b.IsEnabled=idle;if(retryControl!=null)retryControl.IsEnabled=idle&&LocalGoogleReady&&!localGoogleBusy&&!privateRosterOpen&&!updateBusy&&PendingOwnedSyncCount()>0;writeSummary.Text=LocalWriteSummary();if(reloadControl!=null)reloadControl.IsEnabled=idle&&googleState!=null;if(syncControl!=null)syncControl.IsEnabled=idle&&googleState!=null&&selection.Any(x=>x.Box.IsChecked==true);if(disconnectControl!=null)disconnectControl.IsEnabled=idle&&googleState!=null;if(stopControl!=null){stopControl.IsEnabled=!idle;stopControl.Visibility=idle?Visibility.Collapsed:Visibility.Visible;}}
         void Build()
         {
             choices.Children.Clear();selection.Clear();
@@ -177,17 +178,18 @@ internal sealed partial class DeskWindow
             await Run(ct=>{googleVault.Clear();googleState=null;googleStatus="連携OFF";return Task.CompletedTask;});
         });
         var stop=Tool("close","処理を中止",()=>operation?.Cancel());reloadControl=reload;syncControl=sync;disconnectControl=disconnect;stopControl=stop;
-        var connectCard=new StackPanel();Add(connectCard,Text("1. アカウント認証",16,true),configStatus,editAuth,login,details);
-        var selectCard=new StackPanel();Add(selectCard,Text("2. 表示するカレンダー",16,true),choices,sync);
+        var connectCard=new StackPanel();Add(connectCard,configStatus,editAuth,login,details);var connectStep=new ImportStep(1,"アカウント認証","初回または再認証時に連携します。");connectStep.Body.Children.Add(connectCard);
+        var selectCard=new StackPanel();Add(selectCard,choices,sync);var selectStep=new ImportStep(2,"表示するカレンダー","必要なカレンダーを選び、同期します。");selectStep.Body.Children.Add(selectCard);
         var readingOptions=new StackPanel();Add(readingOptions,reload,saveSelection,Text($"同期対象期間：{data.YearFrom} ～ {data.YearTo}",12,false,Muted));selectCard.Children.Add(new Expander{Header="読み取り設定・詳細",Content=readingOptions});
         var retry=ActionButton("同期待ちを確認・再送",()=>{if(LocalGoogleReady&&PendingOwnedSyncCount()>0)BulkGoogleSync(w,true);status.Text=googleStatus;Build();ButtonStates();return Task.CompletedTask;});
         retryControl=retry;retry.Visibility=ValidationProfile.PreviewSync?Visibility.Visible:Visibility.Collapsed;
         writeSummary.Visibility=ValidationProfile.PreviewSync?Visibility.Visible:Visibility.Collapsed;
-        var statusCard=new StackPanel();Add(statusCard,Text("3. 同期状態",16,true),status,writeSummary,retry,stop);
+        var statusCard=new StackPanel();Add(statusCard,status,writeSummary,retry,stop);var statusStep=new ImportStep(3,"同期状態を確認","取得結果と同期待ちを確認します。");statusStep.Body.Children.Add(statusCard);
         var automatic=Btn("今後のタスクを自動同期する設定",()=>{ConfigureTaskSync(w);status.Text=googleStatus;});automatic.Visibility=ValidationProfile.PreviewSync?Visibility.Visible:Visibility.Collapsed;var writeOptions=new StackPanel();Add(writeOptions,automatic,bulk);var writeCard=new Expander{Header="予定・タスクの送信設定",Content=writeOptions,Visibility=ValidationProfile.PreviewSync?Visibility.Visible:Visibility.Collapsed};selectCard.Children.Add(writeCard);buttons.Add(automatic);
         var maintenance=new Expander{Header="連携の解除",Content=disconnect,Margin=new Thickness(5)};
-        Add(p,Text(ValidationProfile.Isolated?"Google Calendar · M20検収専用":"Google Calendar",22,true),Text(ValidationProfile.PreviewSync?"予定同期（試用） · 保存・一括確認時に送信":GoogleEditBuildEnabled?"限定編集の検証版 · 操作したときのみ外部通信します。":"読み取り専用 · 操作したときのみ外部通信します。",12,false,Muted),CardBox(connectCard),CardBox(selectCard),CardBox(statusCard),maintenance,Tool("close","閉じる",w.Close));
+        Add(p,Text(ValidationProfile.Isolated?"Google Calendar · M20検収専用":"Google Calendar",22,true),Text(ValidationProfile.PreviewSync?"予定同期（試用） · 保存・一括確認時に送信":GoogleEditBuildEnabled?"限定編集の検証版 · 操作したときのみ外部通信します。":"読み取り専用 · 操作したときのみ外部通信します。",12,false,Muted),connectStep.Card,selectStep.Card,statusStep.Card,maintenance,Tool("close","閉じる",w.Close));
         w.Closing+=(_,e)=>{if(operation!=null){operation.Cancel();e.Cancel=true;status.Text="中止処理中…";}};
+        refreshFlow=()=>{bool linked=googleState!=null;bool ready=linked&&googleState!.Snapshot!=null;connectStep.SetState(linked?"連携済み":"最初にここから",!linked,linked);selectStep.SetState(ready?"選択・再同期":linked?"次の操作":"認証後",linked&&!ready,ready);statusStep.SetState(ready?"結果確認":"同期後",ready,false);};
         Build();ConfigDisplay();ButtonStates();w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
     }
 }
