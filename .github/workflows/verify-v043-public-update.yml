@@ -1,0 +1,42 @@
+name: Verify existing v0.1.43 public updater without republishing
+on:
+  push:
+    branches: [verify/app034-v043-public-update]
+    paths: ['.github/workflows/verify-v043-public-update.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  public-update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: release-control
+      - uses: actions/checkout@v4
+        with:
+          ref: d1cfc847a0d362add3cdb5854c7245950dc4cb42
+          path: old-source
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49030620738
+          name: komu-desk-v0.1.43-update-candidate
+          path: ci-package
+      - name: Verify v0.1.42 updater discovery, public download and activation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $digest = (Get-FileHash -Algorithm SHA256 ci-package/komu-desk-windows-x64-preview.zip).Hash.ToLowerInvariant()
+          $expected = ((Get-Content ci-package/SHA256SUMS.txt -Raw).Trim() -split '\s+')[0]
+          if ($digest -ne $expected) { throw 'Candidate checksum mismatch' }
+          if ($digest -ne 'a0c8a4603c2c84afa8a52e5d0c40d525ed1ab9e9c8b6ad37197dfd7f815a2005') { throw 'Unexpected published ZIP digest' }
+          $env:EXPECTED_M20_DIGEST = "sha256:$digest"
+          Copy-Item release-control/tests/KomuDesk.Update.Integration/* old-source/tests/KomuDesk.Update.Integration/ -Force
+          dotnet run --project old-source/tests/KomuDesk.Update.Integration/KomuDesk.Update.Integration.csproj -c Release -- --isolated-ci
+          if ($LASTEXITCODE -ne 0) { throw 'Public update E2E failed' }
