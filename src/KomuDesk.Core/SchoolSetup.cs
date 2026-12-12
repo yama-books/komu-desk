@@ -182,6 +182,19 @@ public static class SchoolSetup
 public sealed record EventImportRow(int Row,string Date,string Title,string Time,string Status);
 public static class EventImport
 {
+    public sealed record SourceRow(int Row,string[] Values);
+    public sealed record SourceSample(string[] Columns,string[] AvailableColumns,SourceRow[] Rows);
+    public static SourceSample Sample(string path,string sheet)
+    {
+        using var book=new LegacyWorkbook(path);var visible=book.SheetVisibility(sheet);
+        if(visible.Hidden||sheet.Equals("SelectOption",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("非表示または補助シートは対象外です。");
+        var rows=book.Rows(sheet,ignoreFormattingOnly:true,visible:visible);
+        var available=rows.Values.SelectMany(r=>r.Keys).Distinct().OrderBy(GenericRoster.ColumnNumber).ToArray();var columns=available.Take(12).ToArray();
+        string Show(LegacyWorkbook.Cell c){if(c.Error||c.CacheMissing)return "［要確認］";if(c.DisplayUnsupported)return "［表示形式要確認］";var value=c.Display??c.Value;return value.Length>120?value[..120]+"…":value;}
+        return new(columns,available,rows.OrderBy(r=>r.Key).Take(12).Select(r=>new SourceRow(r.Key,columns.Select(c=>r.Value.TryGetValue(c,out var cell)?Show(cell):"").ToArray())).ToArray());
+    }
+    public static string ReviewStamp(SchoolData d)=>System.Text.Json.JsonSerializer.Serialize(d)+"\n"+System.Text.Json.JsonSerializer.Serialize(d.AutoGoogleEvents);
+    public static string ReviewSummary(IReadOnlyList<EventImportRow> rows)=>$"追加 {rows.Count(r=>r.Status=="追加")} / 既存 {rows.Count(r=>r.Status=="既存")} / 要確認 {rows.Count(r=>r.Status.StartsWith("要確認"))} / 見出し {rows.Count(r=>r.Status=="見出し・対象外")}";
     public static IReadOnlyList<EventImportRow> Prepare(SchoolData d,string path,string sheet,string dateColumn,string titleColumn,string timeColumn,int start)
     {
         using var book=new LegacyWorkbook(path);

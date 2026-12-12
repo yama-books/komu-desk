@@ -235,7 +235,7 @@ internal sealed partial class DeskWindow
         sheet.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;var fallback=choices.GetValueOrDefault(Current());grade.SelectedValue=fallback.Grade??"";ClassChoices(fallback.Grade??"",fallback.Class??"");setting=false;RefreshRaw();stepTwo.IsEnabled=sheets[Current()].ReadError==null;Analyze(false);};
         grade.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;setting=true;string g=grade.SelectedValue as string??"";ClassChoices(g);choices[Current()]=(g,"");setting=false;Analyze(changedSheet:sheets[Current()].Name);};
         cls.SelectionChanged+=(_,_)=>{if(setting||Current()<0)return;choices[Current()]=(grade.SelectedValue as string??"",cls.SelectedValue as string??"");Analyze(changedSheet:sheets[Current()].Name);};
-        void EditRegions(bool fromSelection=false)
+        void EditRegions(bool fromSelection=false,bool testMulti=false)
         {
             int i=Current();if(i<0)return;var current=sheets[i];if(current.ReadError!=null)return;var list=(included.Contains(i)?regions.GetValueOrDefault(i)??GenericRoster.Detect(current):fromSelection?Array.Empty<RosterRegion>():GenericRoster.Propose(current)).ToList();
             // An unrecognized table still receives a visible, editable range proposal; never register without confirmation.
@@ -263,7 +263,7 @@ internal sealed partial class DeskWindow
             {
                 int header=int.TryParse(h.Text,out int n)?n:0;
                 var headers=current.Cells.Where(x=>x.Row==header).ToDictionary(x=>x.Column,x=>x.Value);
-                if(header==0){int sample=current.Cells.Where(x=>!string.IsNullOrWhiteSpace(x.Value)).Select(x=>x.Row).DefaultIfEmpty(1).Min();headers=current.Cells.Where(x=>x.Row==sample).ToDictionary(x=>x.Column,x=>x.Value); }
+                if(header==0){int firstData=int.TryParse(first.Text,out int startRow)?startRow:1;int sample=current.Cells.Where(x=>x.Row>=firstData&&!string.IsNullOrWhiteSpace(x.Value)).Select(x=>x.Row).DefaultIfEmpty(firstData).Min();headers=current.Cells.Where(x=>x.Row==sample).ToDictionary(x=>x.Column,x=>x.Value); }
                 return new[]{new Choice("","指定なし")}.Concat(current.Cells.Select(c=>c.Column).Distinct().Order().Select(c=>new Choice(c.ToString(),LessonReports.ExcelColumn(c)+(header==0?" 例: ":" ")+headers.GetValueOrDefault(c,"")))).ToArray();
             }
             void BuildRoles(Dictionary<string,int>? values=null)
@@ -284,8 +284,9 @@ internal sealed partial class DeskWindow
                 var r=list[index];h.Text=r.Header.ToString();first.Text=r.FirstRow.ToString();last.Text=r.LastRow.ToString();left.Text=LessonReports.ExcelColumn(r.FirstColumn);right.Text=LessonReports.ExcelColumn(r.LastColumn);
                 extras=r.Roles.Where(x=>x.Key.StartsWith("extra:",StringComparison.Ordinal)).ToDictionary(x=>x.Key,x=>x.Value);RefreshExtra();BuildRoles(r.Roles);rg.SelectedValue=r.GradeId??"";if(rg.SelectedIndex<0)rg.SelectedIndex=0;RegionClasses(r.ClassId);
             }
-            void RefreshList(int selection){regionSelect.ItemsSource=list.Select((r,n)=>new GenericSheetOption(n,$"{n+1}: {r.FirstRow}–{r.LastRow}行 {LessonReports.ExcelColumn(r.FirstColumn)}:{LessonReports.ExcelColumn(r.LastColumn)}")).ToArray();regionSelect.SelectedIndex=selection;}
-            regionSelect.SelectionChanged+=(_,_)=>LoadRow(regionSelect.SelectedIndex);
+            bool changingRegion=false;int editingRegion=-1;
+            void RefreshList(int selection){changingRegion=true;regionSelect.ItemsSource=list.Select((r,n)=>new GenericSheetOption(n,$"{n+1}: {r.FirstRow}–{r.LastRow}行 {LessonReports.ExcelColumn(r.FirstColumn)}:{LessonReports.ExcelColumn(r.LastColumn)}")).ToArray();regionSelect.SelectedIndex=selection;editingRegion=selection;changingRegion=false;LoadRow(selection);}
+            regionSelect.SelectionChanged+=(_,_)=>{if(changingRegion)return;int target=regionSelect.SelectedIndex;if(target<0||target==editingRegion)return;try{if(editingRegion>=0&&editingRegion<list.Count){var revised=ReadRegion();Validate(new(){revised});list[editingRegion]=revised;}RefreshList(target);note.Text="前の範囲の設定を保持しました。最後に列の対応を確定してください。";}catch{changingRegion=true;regionSelect.SelectedIndex=editingRegion;changingRegion=false;note.Text="現在の範囲の列・行を確認してから切り替えてください。";}};
             RosterRegion ReadRegion()
             {
                 var roles=map.Where(x=>x.Value.SelectedValue is string s&&int.TryParse(s,out _)).ToDictionary(x=>x.Key,x=>int.Parse((string)x.Value.SelectedValue));
@@ -301,7 +302,7 @@ internal sealed partial class DeskWindow
             {
                 try{var candidate=list.ToList();int n=regionSelect.SelectedIndex;if(add)candidate.Add(ReadRegion());else if(n>=0)candidate[n]=ReadRegion();else return;Validate(candidate);list=candidate;RefreshList(add?list.Count-1:n);note.Text="領域を設定しました。";}catch{note.Text="範囲・必須列・領域重複を確認してください。";}
             }
-            Add(p,Text("2  列の対応を確認",24,true),Text("左の項目に対し、右で元データの列を選びます。見出しがない表は詳細設定の見出し行を0にします。IDは出席番号とは別です。",13,false,Muted));if(!fromSelection&&list.Count>1)p.Children.Add(regionSelect);
+            Add(p,Text("2  列の対応を確認",24,true),Text("左の項目に対し、右で元データの列を選びます。見出しがない表は詳細設定の見出し行を0にします。IDは出席番号とは別です。",13,false,Muted));if(!fromSelection&&list.Count>1)Add(p,Text("範囲を切り替えると、その範囲の入力を保持します。最後にまとめて確定します。",12,false,Muted),regionSelect);
             var range=new WrapPanel();foreach(var (label,control) in new[]{("見出し行（なし=0）",h),("開始行",first),("終了行",last),("開始列",left),("終了列",right)}){var field=new StackPanel{Margin=new Thickness(3)};control.MinWidth=80;Add(field,Text(label,12),control);range.Children.Add(field);}
             var affiliation=new WrapPanel();Add(affiliation,Text("学年"),rg,Text("組"),rc);Add(p,mapPanel);var detailRoles=new StackPanel();Add(p,Text("表に学年・組の列がない場合は、ここで指定してください。",12,false,Muted),affiliation);Add(detailRoles,range,Btn("見出しの列名を更新",()=>BuildRoles()),advancedRoles,Text("任意備考（必要な列のみ）",13,true));
             var extraBar=new WrapPanel();Add(extraBar,Text("項目名"),extraName,extraColumn,Btn("備考列を追加",()=>{string name=extraName.Text.Trim();if(name==""||name.Length>100||extraColumn.SelectedValue is not string v||!int.TryParse(v,out int col))return;extras["extra:"+name]=col;RefreshExtra();}),Btn("備考指定を全解除",()=>{extras.Clear();RefreshExtra();}));Add(detailRoles,extraBar,extraList);p.Children.Add(new Expander{Header="詳細な列対応・備考",Content=detailRoles});
@@ -318,13 +319,13 @@ internal sealed partial class DeskWindow
             if(fromSelection)
             {
                 var r=raw.Range;h.Text=r.Top.ToString();first.Text=Math.Min(r.Top+1,r.Bottom).ToString();last.Text=r.Bottom.ToString();left.Text=LessonReports.ExcelColumn(r.Left);right.Text=LessonReports.ExcelColumn(r.Right);
-                BuildRoles(GenericRoster.HeaderRoles(current,r.Top,r.Left,r.Right));
+                var suggested=GenericRoster.HeaderRoles(current,r.Top,r.Left,r.Right);if(!suggested.ContainsKey("number")||!(suggested.ContainsKey("name")||suggested.ContainsKey("surname")&&suggested.ContainsKey("given"))){h.Text="0";first.Text=r.Top.ToString();suggested.Clear();}BuildRoles(suggested);
                 var fallback=choices.GetValueOrDefault(i);rg.SelectedValue=fallback.Grade??"";RegionClasses(fallback.Class);
             }
             else if(list.Count==0)BuildRoles(new());
             editor.Content=PageScroll(p);
             if(smoke)
-                editor.Loaded+=(_,_)=>editor.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{ApplyRegion();if(!regionApplied)editor.Close();}));
+                editor.Loaded+=(_,_)=>editor.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{if(testMulti){try{if(list.Count!=2)throw new InvalidOperationException("expected two regions");rg.SelectedValue=source.Grades[0].Id;RegionClasses(source.Classes[0].Id);regionSelect.SelectedIndex=1;if(editingRegion!=1||list[0].GradeId!=source.Grades[0].Id||list[0].ClassId!=source.Classes[0].Id)throw new InvalidOperationException("first region draft lost");h.Text="invalid";regionSelect.SelectedIndex=0;if(editingRegion!=1||regionSelect.SelectedIndex!=1)throw new InvalidOperationException("invalid region switch");h.Text=list[1].Header.ToString();rg.SelectedValue=source.Grades[0].Id;RegionClasses(source.Classes[0].Id);regionSelect.SelectedIndex=0;if(editingRegion!=0||(string?)rc.SelectedValue!=source.Classes[0].Id)throw new InvalidOperationException("region draft roundtrip");}catch(Exception ex){note.Text=ex.Message;editor.Close();return;}}ApplyRegion();if(!regionApplied)editor.Close();}));
             editor.ShowDialog();
             if(smoke&&!regionApplied)throw new InvalidOperationException("selected range editor: "+note.Text);
         }
@@ -415,6 +416,8 @@ internal sealed partial class DeskWindow
                     EditRegions();if(!decisions.TryGetValue(heldKey,out held)||held!="hold"||!registerAction.IsEnabled||grid.Items.Count!=2||included.Count!=2)throw new InvalidOperationException("second confirmed sheet preserves first hold");
                     if(Load(new[]{new RosterSheet("空欄",Array.Empty<RosterCell>())})||grid.Items.Count!=2||included.Count!=2)throw new InvalidOperationException("empty replacement preserves preview");
                     sheet.SelectedIndex=0;decisions.Remove(heldKey);Analyze(false);if(!registerAction.IsEnabled)throw new InvalidOperationException("review can resume");
+                    Load(new[]{GenericRoster.ReadDelimited("出席番号\t氏名\t出席番号\t氏名\r\n1\t架空領域甲\t2\t架空領域乙",'\t') with{Name="二領域"}});
+                    EditRegions(testMulti:true);if(regions[0].Length!=2||regions[0].Any(r=>r.ClassId!=source.Classes[0].Id)||analyzed.Count(x=>x.Status=="candidate")!=2)throw new InvalidOperationException("multiple region draft save");
                     Load(new[]{new RosterSheet("架空名列",new[]{new RosterCell(1,1,"架空欄外"),new RosterCell(4,2,"出席番号"),new RosterCell(4,3,"氏名"),new RosterCell(4,4,"フリガナ"),new RosterCell(5,2,"1"),new RosterCell(5,3,"架空取込甲"),new RosterCell(5,4,"カクウトリコミコウ"),new RosterCell(9,7,"架空欄外")}),new RosterSheet("SelectOption",new[]{new RosterCell(1,1,"架空補助")}),new RosterSheet("架空別シート",new[]{new RosterCell(12,5,"架空欄外")})});
                     raw.CheckCoordinateSelection();
                     if(sheet.Items.Count!=2||!raw.SelectAddress("A1:C2")||raw.Address!="A1:C2")throw new InvalidOperationException("sheet tabs/range");
