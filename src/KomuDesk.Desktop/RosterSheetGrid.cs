@@ -77,7 +77,7 @@ internal sealed class RosterSheetGrid : Grid
     }
     private void Down(object sender,MouseButtonEventArgs e)
     {
-        if(SheetName=="")return;canvas.Focus();var p=e.GetPosition(canvas);resizeCol=ResizeAt(p);
+        canvas.Focus();if(SheetName==""){e.Handled=true;return;}var p=e.GetPosition(canvas);resizeCol=ResizeAt(p);
         dragging=true;canvas.CaptureMouse();
         if(resizeCol!=0){resizeX=p.X;resizeWidth=WidthOf(resizeCol);e.Handled=true;return;}
         BeginSelection(p,Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));timer.Start();e.Handled=true;
@@ -104,6 +104,7 @@ internal sealed class RosterSheetGrid : Grid
     }
     private void Key(object sender,KeyEventArgs e)
     {
+        if(SheetName=="")return;
         int r=br,c=bc;
         switch(e.Key){case System.Windows.Input.Key.Up:r--;break;case System.Windows.Input.Key.Down:r++;break;case System.Windows.Input.Key.Left:c--;break;case System.Windows.Input.Key.Right:c++;break;case System.Windows.Input.Key.Home:c=1;break;case System.Windows.Input.Key.End:c=cols;break;case System.Windows.Input.Key.PageDown:r+=(int)v.LargeChange;break;case System.Windows.Input.Key.PageUp:r-=(int)v.LargeChange;break;default:return;}
         br=Math.Clamp(r,1,rows);bc=Math.Clamp(c,1,cols);
