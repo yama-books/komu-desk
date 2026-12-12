@@ -35,3 +35,5 @@ B: 予定貼り付けで厳密なTSV引用符、明確な先頭見出し、全�
 
 ### 共通資産との適合性（2026-12-13）
 [TECH_ASSETS](https://github.com/moyashimisosoup/app-factory/blob/main/docs/TECH_ASSETS.md) / [AI Bridge #64](https://github.com/moyashimisosoup/app-factory/issues/64) / [WIN #61](https://github.com/moyashimisosoup/app-factory/issues/61) を照合。DATAは抽出候補として合成Excelと確認契約を継続、QUALITYは既存の固定版CIを維持。WINは現行更新/Setupを置換せず既存採用済み監査を維持、署名・移行は別検収。AI Bridgeはローカルの入力案→プレビュー→本人確認の考え方のみ適合、外部AI adapter/送信はAGENTSの制約により保留。SYNCの汎用再送は現行Google同意境界と異なるため導入しない。コードコピー・新権限なし。
+
+追加仕上げ：週間時間割の置換案もプレビュー後のデータ変化で失効、確認後にも再照合。予定表ファイルは必須列の重複・時刻列の重複・不正開始行がある間プレビュー不可。貼付予定のWPFスモークで外部状態変化時の登録拒否と再確認を検査。
