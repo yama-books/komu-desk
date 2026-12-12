@@ -10,7 +10,9 @@ internal sealed partial class DeskWindow
     private LocalGoogleSyncState? localGoogleSync;
     private bool localGoogleBusy;
     private string? activeLocalSyncId;
-    private readonly Queue<(string LocalId,LocalGoogleLink Link,GoogleEditDraft Draft)> localSyncQueue=new();
+    private sealed record LocalSyncRequest(string LocalId,LocalGoogleLink Link,GoogleEditDraft Draft,bool AutomaticTask=false);
+    private readonly Queue<LocalSyncRequest> localSyncQueue=new();
+    private bool AutomaticTaskRequestAllowed(LocalSyncRequest request)=>!request.AutomaticTask||localGoogleSync?.AutoTasksEnabled==true&&localGoogleSync.TaskCalendar==request.Link.CalendarId;
     private bool localSyncUiTest;
     private bool localBulkRunning,localSyncCancel;
     private Action? localSyncProgress;
@@ -108,7 +110,7 @@ internal sealed partial class DeskWindow
             state.Links[item.Id]=link;
             if(!demo)LocalGoogleSyncVault.Save(state);localGoogleSync=state; // durable intent before any network
             var draft=LocalDraft(item,minutes);
-            if(!demo){localSyncQueue.Enqueue((item.Id,link,draft));_=DrainLocalGoogleQueueAsync();}
+            if(!demo){localSyncQueue.Enqueue(new(item.Id,link,draft));_=DrainLocalGoogleQueueAsync();}
         }
         catch{googleStatus="ローカル保存済み・同期情報を保存できません。Googleには送信していません。";}
     }
@@ -120,14 +122,14 @@ internal sealed partial class DeskWindow
         {
             while(!localSyncCancel&&localSyncQueue.TryDequeue(out var queued))
             {
-                if(!LocalGoogleReady||privateRosterOpen||updateBusy)continue; // durable pending state, explicit retry
+                if(!LocalGoogleReady||privateRosterOpen||updateBusy||!AutomaticTaskRequestAllowed(queued))continue; // durable pending state, explicit retry
                 var current=localGoogleSync!.Links.GetValueOrDefault(queued.LocalId);
                 if(current==null||!current.Enabled||current.Status!="pending"||current.EventId!=queued.Link.EventId||current.CalendarId!=queued.Link.CalendarId)continue;
                 try
                 {
                     if(!ValidationProfile.AllowsTitle(queued.Draft.Title)||!googleState!.Session.Calendars.Any(c=>c.Id==current.CalendarId&&c.AccessRole=="owner"&&ValidationProfile.AllowsCalendar(c))||DraftForSyncKey(queued.LocalId,current)!=queued.Draft)continue; // never send a subsequently edited unconfirmed payload
                     activeLocalSyncId=queued.LocalId;
-                    await SendLocalGoogleAsync(queued.LocalId,current,queued.Draft);
+                    await SendLocalGoogleAsync(queued with{Link=current});
                 }
                 catch{}
                 finally{activeLocalSyncId=null;localSyncProgress?.Invoke();}
@@ -136,8 +138,9 @@ internal sealed partial class DeskWindow
         }
         finally{if(localBulkRunning||localSyncCancel)localSyncQueue.Clear();localSyncCancel=false;localGoogleBusy=false;try{Render();refreshManagement?.Invoke();}catch{}}
     }
-    private async Task SendLocalGoogleAsync(string localId,LocalGoogleLink link,GoogleEditDraft draft)
+    private async Task SendLocalGoogleAsync(LocalSyncRequest request)
     {
+        var (localId,link,draft,_)=request;
         var initial=googleState!;
         try
         {
@@ -146,7 +149,7 @@ internal sealed partial class DeskWindow
             var access=await auth.EditAccessAsync(initial.Session,ct.Token);
             // Recheck immediately before write, after asynchronous credential refresh.
             var current=localGoogleSync?.Links.GetValueOrDefault(localId);
-            if(localSyncCancel||!LocalGoogleReady||privateRosterOpen||updateBusy||googleState!=initial||current==null||!current.Enabled||current.Status!="pending"||current.CalendarId!=link.CalendarId||current.EventId!=link.EventId||!OwnedSyncChoices().Any(c=>c.Id==link.CalendarId)||DraftForSyncKey(localId,current)!=draft){googleStatus="ローカル保存済み・送信条件が変わりました。同期待ちを確認してください。";return;}
+            if(localSyncCancel||!LocalGoogleReady||!AutomaticTaskRequestAllowed(request)||privateRosterOpen||updateBusy||googleState!=initial||current==null||!current.Enabled||current.Status!="pending"||current.CalendarId!=link.CalendarId||current.EventId!=link.EventId||!OwnedSyncChoices().Any(c=>c.Id==link.CalendarId)||DraftForSyncKey(localId,current)!=draft){googleStatus="ローカル保存済み・送信条件が変わりました。同期待ちを確認してください。";return;}
             var result=await client.SyncLocalAsync(link.CalendarId,link.EventId,link.Last,draft,access.Token,initial.Session.SelectedIds,access.Scopes,true,true,ct.Token);
             bool ok=(result.State is "applied" or "unchanged")&&result.Observed!=null;
             var state=localGoogleSync!.Copy();

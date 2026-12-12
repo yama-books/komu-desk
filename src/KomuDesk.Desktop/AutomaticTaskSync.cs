@@ -60,7 +60,7 @@ internal sealed partial class DeskWindow
             if(!demo)LocalGoogleSyncVault.Save(state);localGoogleSync=state;
             if(!demo&&LocalGoogleReady&&OwnedSyncChoices().Any(c=>c.Id==cal)&&EnsureLocalCalendarSelected(cal))
             {
-                foreach(var change in changes)localSyncQueue.Enqueue(change);
+                foreach(var change in changes)localSyncQueue.Enqueue(new(change.LocalId,change.Link,change.Draft,true));
                 _=DrainLocalGoogleQueueAsync();
             }
         }
@@ -77,7 +77,10 @@ internal sealed partial class DeskWindow
         if(localGoogleSync.Links[key].EventId!=link.EventId||DraftForSyncKey(key,link)!.Title!="✓ 架空自動タスク")throw new InvalidOperationException("automatic task completion stable link");
         previous=data.Clone();next=data.Clone();next.Tasks.Single(t=>t.Id==task.Id).Done=false;data=next;QueueChangedTasks(previous,next);
         if(localGoogleSync.Links[key].EventId!=link.EventId||DraftForSyncKey(key,link)!.Title!="□ 架空自動タスク")throw new InvalidOperationException("automatic task reopen stable link");
-        localGoogleSync.AutoTasksEnabled=false;previous=data.Clone();next=data.Clone();var other=new Todo{Title="架空同期OFF"};next.Tasks.Add(other);data=next;QueueChangedTasks(previous,next);
+        var queued=new LocalSyncRequest(key,localGoogleSync.Links[key],DraftForSyncKey(key,localGoogleSync.Links[key])!,true);
+        if(!AutomaticTaskRequestAllowed(queued))throw new InvalidOperationException("automatic request current consent");
+        localGoogleSync.TaskCalendar="fictional-other";if(AutomaticTaskRequestAllowed(queued))throw new InvalidOperationException("automatic request changed destination");localGoogleSync.TaskCalendar="fictional-owned";
+        localGoogleSync.AutoTasksEnabled=false;if(AutomaticTaskRequestAllowed(queued)||!AutomaticTaskRequestAllowed(queued with{AutomaticTask=false}))throw new InvalidOperationException("automatic request disabled vs explicit review");previous=data.Clone();next=data.Clone();var other=new Todo{Title="架空同期OFF"};next.Tasks.Add(other);data=next;QueueChangedTasks(previous,next);
         if(localGoogleSync.Links.ContainsKey("task:"+other.Id))throw new InvalidOperationException("automatic task disabled");
     }
 }
