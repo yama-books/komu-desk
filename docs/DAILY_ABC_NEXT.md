@@ -22,3 +22,10 @@ D: explicit schedule edits capture previous/current start/end (including unknown
 
 ## v0.1.37 candidate preparation
 Third increment 381414cecfd76545eb01d7c670759054999a861b passed all five jobs on both push #48605419664 and PR #48605438315. Bump desktop assembly/file version, offline and web installers, installer downgrade guard and CI candidate names/checks together. Current public evaluation remains v0.1.36 until explicit publication; candidate generation is not distribution. New schema is additive; old app rollback after writing newer data is not a guaranteed lossless downgrade. Back up locally before updating; no real data in tests. No signature or physical communication acceptance yet.
+
+## v0.1.42以降の追加候補（B/C）
+B: 予定貼り付けで厳密なTSV引用符、明確な先頭見出し、全角の構造値・時刻の正規化を扱う。年なし・数値日付・曖昧な見出しは推測しない。名列は確定済み全シートの結果を一覧化し、未対応シートへ切替えても結果・採否を保持。シート列を複数シート時のみ表示。C: 自動タスクのキューを明示操作と区別し、送信直前（認証更新後も）に自動同期設定・送信先を再照合。失効したものは送らない。手動再確認は従来通り。自動再送・永続ペイロード・権限拡大は未導入。合成検証のみ、実機・通信検収別。
+
+### 複数シートの採否保全
+列対応・所属補完・転置・取り込み解除は変更したシートだけの手動修正/採否を失効させる。他のシートの保留・除外を維持し、全体の重複・既存差異は再分類する。マスタ変更や元データの再読込は従来通り全体を初期化。未対応/読取不可シート数を結果と最終確認に表示し、未対応シートを暗黙登録しない。合成WPFスモークで他シートの設定変更後の保留維持と確定ボタン状態を検査。
+追加：空欄/読取不可だけの元データは既存プレビューを置き換えない。列対応済み等の未登録作業を新しい表で上書きする場合には明示確認する。別シートの列対応確定後も保留が維持され、空欄置換を拒否する合成スモークを追加。

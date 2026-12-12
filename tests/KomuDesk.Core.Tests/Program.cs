@@ -390,6 +390,7 @@ passed+=AcademicScheduleCases.Run();
 passed+=AutomaticAcademicCases.Run();
 passed+=ScopedAcademicCases.Run();
 passed+=GenericRosterCases.Run();
+passed+=EventPasteCases.Run();
 passed+=RosterCommitCases.Run();
 passed+=PrivacyCases.Run();
 Console.WriteLine($"TOTAL {passed} PASS");

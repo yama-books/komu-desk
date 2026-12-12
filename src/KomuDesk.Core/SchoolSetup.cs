@@ -222,15 +222,28 @@ public static class EventImport
     public static IReadOnlyList<EventImportRow> Paste(SchoolData d,string text)
     {
         if(text.Length>2_000_000)throw new InvalidDataException("貼り付けが大きすぎます。");
+        // Excel clipboard TSV: keep quoted tabs/newlines, empty cells and original logical row numbers.
+        // Recognize only an unambiguous first header. Never infer a missing year or treat a pasted number as an Excel date serial.
+        var sheet=GenericRoster.ReadDelimited(text,'\t');
+        if(sheet.Cells.Any(c=>c.Row>10000))throw new InvalidDataException("予定は1万行までです。");
         var candidates=new List<(int Row,string Date,string Title,string Time)>();var errors=new List<EventImportRow>();
-        var lines=text.Replace("\r\n","\n").Split('\n');if(lines.Length>10000)throw new InvalidDataException("予定は1万行までです。");
-        for(int i=0;i<lines.Length;i++)
+        bool first=true;
+        string Structural(string value)=>value.Normalize(System.Text.NormalizationForm.FormKC).Trim();
+        foreach(var row in sheet.Cells.GroupBy(c=>c.Row).OrderBy(g=>g.Key))
         {
-            var line=lines[i].TrimEnd('\r');if(string.IsNullOrWhiteSpace(line))continue;
-            var cols=line.Split('\t');
-            if(cols.Length is <2 or >3||!DateTime.TryParseExact(cols[0].Trim(),new[]{"yyyy-MM-dd","yyyy/M/d","yyyy/MM/dd"},CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)||cols[1].Trim()==""||(cols.Length==3&&cols[2].Trim()!=""&&Agenda.Minute(cols[2].Trim())==null))
-            {errors.Add(new(i+1,"","","","要確認: 日付・予定名・時刻を確認"));continue;}
-            candidates.Add((i+1,SchoolData.Iso(date),cols[1].Trim(),cols.Length==3?cols[2].Trim():""));
+            var cols=row.OrderBy(c=>c.Column).Select(c=>c.Value).ToArray();
+            if(cols.All(string.IsNullOrWhiteSpace))continue;
+            bool header=first&&cols.Length is >=2 and <=3
+                &&(Structural(cols[0]) is "日付" or "年月日" or "予定日")
+                &&(Structural(cols[1]) is "予定" or "予定名" or "名称" or "行事" or "行事名")
+                &&(cols.Length==2||(Structural(cols[2]) is "" or "時刻" or "開始時刻" or "開始時間"));
+            first=false;
+            if(header){errors.Add(new(row.Key,"","","","見出し・対象外"));continue;}
+            string dateText=Structural(cols[0]),time=cols.Length==3?Structural(cols[2]):"";
+            string? normalizedTime=time==""?"":Agenda.NormalizeTime(time);
+            if(cols.Length is <2 or >3||!DateTime.TryParseExact(dateText,new[]{"yyyy-MM-dd","yyyy/M/d","yyyy/MM/dd","yyyy年M月d日"},CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)||string.IsNullOrWhiteSpace(cols[1])||normalizedTime==null)
+            {errors.Add(new(row.Key,"","","","要確認: 日付・予定名・時刻を確認"));continue;}
+            candidates.Add((row.Key,SchoolData.Iso(date),cols[1].Trim(),normalizedTime));
         }
         return Classify(d,candidates,errors);
     }

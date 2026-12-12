@@ -109,7 +109,7 @@ internal sealed partial class DeskWindow
     private void PasteEventsCore(bool smoke)
     {
         if(demo&&!smoke)return;
-        var w=Dialog("予定表の貼り付け",760,610);var flow=new GuidedFlow("Excelから予定を貼り付け","既存予定は変更せず、新しい予定だけを追加します。",("表を貼り付ける","Excelで日付・予定名・任意の時刻の順にコピーします。見出しは除きます。"),("内容を確認する","貼り付けた表を解析して、追加・既存・要確認を判定します。"),("新しい予定を追加する","結果を見て追加する予定を確認してください。"));
+        var w=Dialog("予定表の貼り付け",760,610);var flow=new GuidedFlow("Excelから予定を貼り付け","既存予定は変更せず、新しい予定だけを追加します。",("表を貼り付ける","Excelで日付・予定名・任意の時刻の順にコピーします。日付・予定名などの見出しがあっても構いません。"),("内容を確認する","貼り付けた表を解析して、追加・既存・要確認を判定します。"),("新しい予定を追加する","結果を見て追加する予定を確認してください。"));
         var input=new TextBox{AcceptsReturn=true,AcceptsTab=true,Height=110,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};System.Windows.Automation.AutomationProperties.SetName(input,"予定貼り付け欄");
         var clipboardNote=Text("Ctrl+V またはボタンで貼り付けます。",12,false,Muted);
         void ReadClipboard(){try{if(System.Windows.Clipboard.ContainsText(TextDataFormat.UnicodeText)){input.Text=System.Windows.Clipboard.GetText(TextDataFormat.UnicodeText);clipboardNote.Text="貼り付け内容を確認してください。";}else clipboardNote.Text="先にExcelで表をコピーしてください。";}catch{clipboardNote.Text="クリップボードを読み取れません。Ctrl+Vで貼り付けてください。";}}
