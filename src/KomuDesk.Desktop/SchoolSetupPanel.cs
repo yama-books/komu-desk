@@ -42,8 +42,7 @@ internal sealed partial class DeskWindow
         }
         catch(Exception ex){Error(ex);}
     }
-    private void PaintWeekly()=>PaintWeekly(false);
-    private void PaintWeekly(bool textImport)
+    private void PaintWeekly()
     {
         if(data.Timetables.Count==0){Versions();if(data.Timetables.Count==0)return;}
         if(data.Groups.Count==0){RegisterGroups();if(data.Groups.Count==0)return;}
@@ -93,9 +92,7 @@ internal sealed partial class DeskWindow
             Tool("spreadsheet","Excelのマスを貼り付け",()=>{try{var parsed=SchoolSetup.PasteSlots(data,System.Windows.Clipboard.GetText(),periods);if(MessageBox.Show(w,"貼り付け内容で選択中の週間配置を置換します。保存前に確認できます。","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;slots=parsed.ToDictionary(x=>(x.Day,x.Period),x=>x.GroupId);Draw();}catch(Exception ex){Error(ex);}}),
             Tool("close","取消",w.Close));
         Add(top,Text("週間時間割",20,true),Text("1　対象の版を選ぶ",14,true),select,Text("2　授業を選んでマスをクリック",14,true),palette,hint);
-        var pastePanel=new StackPanel();var raw=new TextBox{AcceptsReturn=true,AcceptsTab=true,Height=90,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};var message=Text("",12,false,Muted);
-        Add(pastePanel,Text("AIで文字起こしした3列のテキストを貼り付けます。既存の担当授業名と一致させます。アプリからAIへの送信は行いません。",12,false,Muted),Tool("spreadsheet","AIへの指示をコピー",()=>{if(!demo)System.Windows.Clipboard.SetText("画像の時間割を曜日・時限・授業の3列のTSV（タブ区切り）に転記してください。見出しは曜日、時限、授業。曜日は月〜日、時限は数字、授業名は原文のまま。空きは省略。曖昧な箇所を推測しない。Markdown表や説明を混ぜない。");}),raw,Tool("spreadsheet","配置をプレビュー",()=>{try{var parsed=SchoolSetup.PasteSlotRows(data,raw.Text,periods);slots=parsed.ToDictionary(x=>(x.Day,x.Period),x=>x.GroupId);Draw();message.Text=parsed.Count+"コマの置換プレビュー。下の時間割を確認して保存してください。";}catch(Exception ex){message.Text=ex.Message;}}),message);
-        top.Children.Add(new Expander{Header="写真・AI転記テキストの取り込み",Content=pastePanel,IsExpanded=textImport});DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);var saveArea=new StackPanel();Add(saveArea,Text("3　配置を確認して保存",14,true),actions);DockPanel.SetDock(saveArea,Dock.Bottom);root.Children.Add(saveArea);
+        DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);var saveArea=new StackPanel();Add(saveArea,Text("3　配置を確認して保存",14,true),actions);DockPanel.SetDock(saveArea,Dock.Bottom);root.Children.Add(saveArea);
         root.Children.Add(new ScrollViewer{Content=grid,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         select.SelectedValue=data.Timetables.FirstOrDefault(t=>SchoolData.ParseDate(t.From)<=day&&SchoolData.ParseDate(t.To)>=day)?.Id??data.Timetables[0].Id;brush=data.Groups[0].Id;Palette();w.Content=root;w.ShowDialog();
     }
@@ -237,6 +234,17 @@ internal sealed partial class DeskWindow
         });
         ModalCheck("週間時間割・かんたん入力",PaintWeekly,w=>{Click(w,"時限 1 0");Click(w,"保存");});
         if(data.Timetables[0].Slots.Count!=1)throw new Exception("weekly painting");
+        ModalCheck("外部作成の時間割",()=>ImportExternalWeeklyCore(true),w=>{
+            var input=Find<TextBox>(w,"外部時間割貼り付け欄");var preview=Find<Button>(w,"全42枠を確認");var apply=Find<Button>(w,"時間割を取り込む");
+            if(preview.IsEnabled||apply.IsEnabled)throw new Exception("external blank state");
+            Find<ComboBox>(w,"学年").Text="架空学年";Find<ComboBox>(w,"置き換える時間割の版").SelectedValue=data.Timetables[0].Id;
+            string text=string.Join("\n",new[]{ExternalWeeklyDraft.Header}.Concat(Enumerable.Range(1,6).SelectMany(period=>Enumerable.Range(1,7).Select(day=>day==1&&period==1?"1\t1\tlesson\tA\t架空科目":$"{day}\t{period}\tempty\t\t"))));
+            input.Text=text.Replace("2\t1\tempty","2\t1\tunknown");Click(w,"全42枠を確認");if(apply.IsEnabled)throw new Exception("unknown external slot enabled apply");
+            input.Text=text;Click(w,"全42枠を確認");if(apply.IsEnabled||!Walk(w).OfType<DataGrid>().Any(g=>g.IsVisible&&g.Items.Count==42))throw new Exception("external full grid and consent");
+            var consent=Walk(w).OfType<CheckBox>().Single(x=>Equals(x.Content,"元資料と全42枠、対象版を照合しました"));consent.IsChecked=true;if(!apply.IsEnabled)throw new Exception("external consent");
+            var change=new Todo{Title="架空外部入力競合"};data.Tasks.Add(change);Click(w,"時間割を取り込む");if(apply.IsEnabled||data.Timetables[0].Slots.Count!=1)throw new Exception("external stale preview");data.Tasks.Remove(change);
+            Click(w,"全42枠を確認");consent.IsChecked=true;input.Text+="\n";if(apply.IsEnabled||consent.IsChecked==true)throw new Exception("external input invalidation");w.Close();
+        });
         ModalCheck("予定表の貼り付け",()=>PasteEventsCore(true),w=>{
             var input=Find<TextBox>(w,"予定貼り付け欄");var preview=Find<Button>(w,"プレビュー");var apply=Find<Button>(w,"追加のみ取り込む");
             if(input.Text!=""||preview.IsEnabled||apply.IsEnabled)throw new Exception("guided paste empty state");

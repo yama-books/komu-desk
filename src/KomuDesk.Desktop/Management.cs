@@ -402,7 +402,7 @@ internal sealed partial class DeskWindow
     {
         var p=new StackPanel();Add(p,Text("時間割",24,true));
         var bar=new WrapPanel();Add(bar,Tool("edit","時間割を編集",()=>modal(PaintWeekly)),Tool("spreadsheet","Excel取り込み",()=>modal(ImportWeeklyFile)),Tool("edit","日別変更",()=>modal(()=>EditDay(agendaDate))));p.Children.Add(bar);
-        var advanced=new WrapPanel();Add(advanced,Tool("spreadsheet","写真・AI転記テキスト",()=>modal(()=>PaintWeekly(true))),Tool("calendar","授業なし日を一括設定",()=>modal(BulkClosedDays)),Tool("classes","担当授業登録",()=>modal(RegisterGroups)),Tool("bell","特別時程",()=>modal(SpecialProfiles)),Tool("timetable","時間割の版",()=>modal(Versions)),Tool("bell","時程",()=>modal(Bells)),Tool("edit","従来の一括表",()=>modal(DayChanges)));p.Children.Add(new Expander{Header="詳細",Content=advanced});
+        var advanced=new WrapPanel();Add(advanced,Tool("spreadsheet","外部作成の時間割を取り込む",()=>modal(ImportExternalWeekly)),Tool("calendar","授業なし日を一括設定",()=>modal(BulkClosedDays)),Tool("classes","担当授業登録",()=>modal(RegisterGroups)),Tool("bell","特別時程",()=>modal(SpecialProfiles)),Tool("timetable","時間割の版",()=>modal(Versions)),Tool("bell","時程",()=>modal(Bells)),Tool("edit","従来の一括表",()=>modal(DayChanges)));p.Children.Add(new Expander{Header="詳細",Content=advanced});
         var start=Agenda.WeekStart(agendaDate);var grid=new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(78)});
         for(int i=0;i<7;i++)grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(112)});
