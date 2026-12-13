@@ -203,32 +203,36 @@ public static class EventImport
         if(visibility.Hidden||sheet.Equals("SelectOption",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("非表示または補助シートは取り込めません。");
         var selectedColumns=new[]{dateColumn,titleColumn,timeColumn}.Where(c=>c!="").Select(GenericRoster.ColumnNumber).ToArray();
         if(selectedColumns.Any(n=>n<1||n>16384||visibility.HiddenColumns.Contains(n)))throw new InvalidDataException("指定列が非表示または範囲外です。Excelで確認してください。");
+        LegacyWorkbook.GuardUnmerged(visibility,start,100000,selectedColumns);
         var rows=book.Rows(sheet,ignoreFormattingOnly:true,visible:visibility);
         var candidates=new List<(int Row,string Date,string Title,string Time)>();
         var output=new List<EventImportRow>();
         foreach(var (number,row) in rows.OrderBy(x=>x.Key).Where(x=>x.Key>=start))
         {
             if(output.Count+candidates.Count>=10000)throw new InvalidDataException("予定は1万行までです。");
-            string Get(string col)
+            // Validate each selected field independently so one bad cell does not conceal the others.
+            LegacyWorkbook.Cell? Cell(string col)=>col!=""&&row.TryGetValue(col,out var c)?c:null;
+            var dc=Cell(dateColumn);var tc=Cell(titleColumn);var tm=Cell(timeColumn);
+            bool HasInput(LegacyWorkbook.Cell? c)=>c!=null&&(c.Error||c.CacheMissing||!string.IsNullOrWhiteSpace(c.Value));
+            if(!HasInput(dc)&&!HasInput(tc)&&!HasInput(tm))continue;
+            var errors=new List<string>();
+            string Check(string col,string field,Func<string> read)
             {
-                if(col==""||!row.TryGetValue(col,out var cell))return "";
-                if(cell.Error||cell.CacheMissing)throw new InvalidDataException("計算値なし・セルエラー");
-                return col==titleColumn?LegacyWorkbook.VisibleLabel(cell):cell.Value.Trim();
+                try{return read();}
+                catch(InvalidDataException e){errors.Add(col+number+"（"+field+"）: "+e.Message);return "";}
+                catch(Exception e)when(e is FormatException or ArgumentException){errors.Add(col+number+"（"+field+"）: 形式を確認してください。");return "";}
             }
-            try
-            {
-                string date=Get(dateColumn),title=Get(titleColumn),time=Get(timeColumn);if(date==""&&title==""&&time=="")continue;
-                if(date==""||title=="")throw new InvalidDataException("日付または名称なし");
-                if(time!=""&&double.TryParse(time,NumberStyles.Float,CultureInfo.InvariantCulture,out double fraction))
-                {
-                    if(!double.IsFinite(fraction)||fraction<0||fraction>=1)throw new InvalidDataException("時刻が不正");
-                    int min=(int)Math.Round(fraction*1440);if(min>=1440)throw new InvalidDataException("時刻が不正");
-                    time=$"{min/60:00}:{min%60:00}";
-                }
-                if(time!=""){time=Agenda.NormalizeTime(time)??throw new InvalidDataException("時刻が不正");}
-                candidates.Add((number,SchoolData.Iso(book.Date(date)),title,time));
-            }
-            catch(Exception e)when(e is InvalidDataException or FormatException or ArgumentException){output.Add(new(number,"","","","要確認: "+e.Message));}
+            string date=Check(dateColumn,"日付",()=>{
+                if(dc==null||!HasInput(dc))throw new InvalidDataException("日付を入力してください。");
+                return SchoolData.Iso(book.Date(dc));
+            });
+            string title=Check(titleColumn,"予定名",()=>{
+                if(tc==null||!HasInput(tc))throw new InvalidDataException("予定名を入力してください。");
+                return LegacyWorkbook.VisibleLabel(tc);
+            });
+            string time=timeColumn==""?"":Check(timeColumn,"時刻",()=>tm==null?"":LegacyWorkbook.EventTime(tm));
+            if(errors.Count==0)candidates.Add((number,date,title,time));
+            else output.Add(new(number,date,title,time,"要確認: "+string.Join(" / ",errors)));
         }
         return Classify(d,candidates,output);
     }
