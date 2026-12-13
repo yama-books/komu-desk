@@ -12,3 +12,8 @@ PR #63 / 2026-12-13
 TSVの不明時刻と終日も、空欄だけでは区別できない。元資料を参照する本人の確認が不可欠。生成側の依頼文と実際の受信側強制検証を同一視しない。
 
 未完: 別AIによる添付資料変換試験、Windows実機、受信側専用ガードの設計判断、配布承認。
+
+
+## 追加候補: 明示42枠TSV（weekly-slots-tsv-v1）
+初回CI 49048240348: 予定表追加7件合格、Windows build合格。XLSX合成側でXNamespaceと文字列の加算がXML名になり例外、core失敗。関係URIをNamespaceNameから生成する修正を追加。配布検証はskip。
+既存Excel形式を変更せず、別のローカル受信候補 ExternalWeeklyDraft を追加。ヘッダーは weekday, period, state, class, subject（実タブ）。曜日1=月〜7=日、時限1〜6、全42枠一意。lesson は組・科目必須、empty は両欄空、unknown は取り込み不可。欠落、重複、余分な列、矛盾、全空欄、不正値を拒否。既存WeeklyImport.Prepareへ接続し保存・対象選択・通信は行わない。UI未接続。形式の検証はAIが誤ってemptyと断定することや個人情報を確実に検出することを保証しない。元資料照合と本人確認を維持。次のCIで確認。

@@ -37,6 +37,33 @@ internal static class ExternalImportCases
             Check(File.ReadAllBytes(path).SequenceEqual(original),"workbook read only");
             var next=WeeklyImport.Prepare(plan.Data,version,"架空学年",cells);
             Check(next.AddedGroups==0&&next.Data.Timetables[0].Slots.Count==3,"existing teaching groups reused");
+            string complete=string.Join("\n",new[]{ExternalWeeklyDraft.Header}.Concat(
+                Enumerable.Range(1,6).SelectMany(period=>Enumerable.Range(1,7).Select(day=>
+                    (day,period) switch {
+                        (1,1)=>"1\t1\tlesson\tA\t国語",
+                        (7,1)=>"7\t1\tlesson\tB\t国語",
+                        (4,6)=>"4\t6\tlesson\tA\t数学",
+                        _=>$"{day}\t{period}\tempty\t\t"
+                    }))));
+            Check(ExternalWeeklyDraft.Read(complete).SequenceEqual(cells),"explicit 42-slot draft matches existing XLSX");
+            Check(ExternalWeeklyDraft.Read("\uFEFF"+complete.Replace("\n","\r\n")+"\r\n").SequenceEqual(cells),"UTF-8 BOM and CRLF");
+            var strictPlan=ExternalWeeklyDraft.Prepare(data,version,"架空学年",complete);
+            Check(strictPlan.Data.Timetables[0].Slots.Count==3&&data.Timetables[0].Slots.Count==0,"strict draft reuses nonmutating preview");
+            void Reject(string input,string label)
+            {
+                try{ExternalWeeklyDraft.Read(input);throw new Exception("accepted: "+label);}
+                catch(InvalidDataException){Check(true,label);}
+            }
+            Reject(complete.Replace("4\t6\tlesson\tA\t数学","4\t6\tunknown\t\t"),"unknown slot rejected");
+            Reject(complete.Replace("\n4\t6\tlesson\tA\t数学",""),"missing slot rejected");
+            Reject(complete.Replace("4\t6\tlesson\tA\t数学","1\t1\tlesson\tA\t数学"),"duplicate slot rejected");
+            Reject(complete.Replace("4\t6\tlesson\tA\t数学","4\t6\tempty\tA\t数学"),"contradictory empty rejected");
+            Reject(complete.Replace("4\t6\tlesson\tA\t数学","4\t6\tlesson\tA\t"),"missing subject rejected");
+            Reject(complete.Replace("4\t6\tlesson\tA\t数学","4\t6\tlesson\tA\t=1+1"),"formula-like subject rejected");
+            Reject(complete.Replace("4\t6\tlesson\tA\t数学","8\t6\tlesson\tA\t数学"),"invalid weekday rejected");
+            Reject(complete.Replace("4\t6\tlesson\tA\t数学","4\t6\tlesson\tA\t数学\textra"),"extra column rejected");
+            Reject(complete.Replace("4\t6\tlesson\tA\t数学","4\t6\t\t\t"),"implicit blank state rejected");
+            Reject(complete.Replace("1\t1\tlesson\tA\t国語","1\t1\tempty\t\t").Replace("7\t1\tlesson\tB\t国語","7\t1\tempty\t\t").Replace("4\t6\tlesson\tA\t数学","4\t6\tempty\t\t"),"all-empty replacement rejected");
             // Diagnostic boundary: a missing cell and a confirmed blank are indistinguishable
             // in the existing format. The converter must never issue a partial replacement.
             WriteWorkbook(path,true);
@@ -69,9 +96,9 @@ internal static class ExternalImportCases
             rows.Add(row);
         }
         Put("[Content_Types].xml",new XElement(ct+"Types",new XElement(ct+"Default",new XAttribute("Extension","rels"),new XAttribute("ContentType","application/vnd.openxmlformats-package.relationships+xml")),new XElement(ct+"Default",new XAttribute("Extension","xml"),new XAttribute("ContentType","application/xml")),new XElement(ct+"Override",new XAttribute("PartName","/xl/workbook.xml"),new XAttribute("ContentType","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml")),new XElement(ct+"Override",new XAttribute("PartName","/xl/worksheets/sheet1.xml"),new XAttribute("ContentType","application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"))));
-        Put("_rels/.rels",new XElement(p+"Relationships",new XElement(p+"Relationship",new XAttribute("Id","rId1"),new XAttribute("Type",r+"/officeDocument"),new XAttribute("Target","xl/workbook.xml"))));
+        Put("_rels/.rels",new XElement(p+"Relationships",new XElement(p+"Relationship",new XAttribute("Id","rId1"),new XAttribute("Type",r.NamespaceName+"/officeDocument"),new XAttribute("Target","xl/workbook.xml"))));
         Put("xl/workbook.xml",new XElement(s+"workbook",new XAttribute(XNamespace.Xmlns+"r",r.NamespaceName),new XElement(s+"sheets",new XElement(s+"sheet",new XAttribute("name","時間割（入力）"),new XAttribute("sheetId",1),new XAttribute(r+"id","rId1")))));
-        Put("xl/_rels/workbook.xml.rels",new XElement(p+"Relationships",new XElement(p+"Relationship",new XAttribute("Id","rId1"),new XAttribute("Type",r+"/worksheet"),new XAttribute("Target","worksheets/sheet1.xml"))));
+        Put("xl/_rels/workbook.xml.rels",new XElement(p+"Relationships",new XElement(p+"Relationship",new XAttribute("Id","rId1"),new XAttribute("Type",r.NamespaceName+"/worksheet"),new XAttribute("Target","worksheets/sheet1.xml"))));
         Put("xl/worksheets/sheet1.xml",new XElement(s+"worksheet",new XElement(s+"sheetData",rows)));
     }
 }
