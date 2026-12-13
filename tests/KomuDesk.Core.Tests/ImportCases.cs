@@ -82,13 +82,46 @@ internal static class ImportCases
             Reject(()=>LegacyImport.Prepare(path,"架空学年",true),"日付がない","orphan daily lesson rejected");
             Build(path,false,orphanEvent:true);
             Reject(()=>LegacyImport.Prepare(path,"架空学年",true),"日付または名称","orphan annual event rejected");
+            const string styleXml="<numFmts count='1'><numFmt numFmtId='164' formatCode='[h]:mm'/></numFmts><cellXfs count='5'><xf numFmtId='0'/><xf numFmtId='20'/><xf numFmtId='164'/><xf numFmtId='14'/><xf numFmtId='9'/></cellXfs>";
+            string serial=new DateTime(2026,4,6).ToOADate().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string Num(string address,string value,int style=0)=>$"<c r='{address}' s='{style}'><v>{value}</v></c>";
+            string Txt(string address,string value)=>$"<c r='{address}' t='inlineStr'><is><t>{value}</t></is></c>";
+            string R(int n,string date,string time)=>$"<row r='{n}'>{date}{Txt("C"+n,"架空時刻"+n)}{time}</row>";
+            string extra=R(3,Num("B3",serial,3),Num("D3","0.375",1))
+                +R(4,Txt("B4","２０２６／４／６"),Txt("D4","９：０５"))
+                +R(5,Txt("B5","2026年4月6日"),Txt("D5","9:05:00"))
+                +R(6,Num("B6",serial,3),Num("D6","0.3753472222222222",1))
+                +R(7,Num("B7",serial,3),Num("D7","0.375",2))
+                +R(8,Num("B8",serial,3),Num("D8","0.375",4))
+                +R(9,Txt("B9","2026"),Txt("D9","09:00"))
+                +R(10,Num("B10",serial,1),Txt("D10","09:00"))
+                +R(11,Num("B11",serial,3),Txt("D11","0.375"))
+                +R(12,Num("B12",serial,3),Num("D12","0.375",99))
+                +R(13,"<c r='B13' t='d'><v>2026-04-06T00:00:00</v></c>",Num("D13","0.5"))
+                +R(14,"<c r='B14' t='d'><v>2026-04-06T12:00:00</v></c>",Num("D14","0.5"))
+                +R(15,Num("B15",serial,3),"<c r='D15'><f>1/2</f></c>")
+                +R(16,Num("B16",serial,3),"<c r='D16' t='str'><f>IF(1,&#34;&#34;,&#34;x&#34;)</f><v></v></c>")
+                +R(17,Num("B17",serial,3),"<c r='D17' s='1'><f>3/8</f><v>0.375</v></c>")
+                +R(18,Num("B18",serial,3),Txt("D18","09:05:30"));
+            Build(path,false,extraEvents:extra,customStyles:styleXml);
+            var timeRows=EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","D",3).ToDictionary(x=>x.Row);
+            Check(timeRows[3].Time=="09:00"&&timeRows[3].Date=="2026-04-06","typed serial date and exact clock fraction");
+            Check(timeRows[4].Time=="09:05"&&timeRows[4].Date=="2026-04-06","fullwidth structural date and time");
+            Check(timeRows[5].Time=="09:05"&&timeRows[5].Date=="2026-04-06","Japanese date and zero seconds");
+            foreach(int row in new[]{6,7,8,9,10,11,12,14,15,18})Check(timeRows[row].Status.StartsWith("要確認"),"unrepresentable typed date/time row "+row+" rejected");
+            Check(timeRows[13].Time=="12:00"&&timeRows[13].Date=="2026-04-06","ISO typed midnight date");
+            Check(timeRows[16].Status=="追加"&&timeRows[16].Time=="","explicit formula string empty cache preserved");
+            Check(timeRows[17].Status=="追加"&&timeRows[17].Time=="09:00","numeric formula cached time preserved");
+            string serial1904=(new DateTime(2026,4,6)-new DateTime(1904,1,1)).TotalDays.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Build(path,false,extraEvents:R(3,Num("B3",serial1904,3),Num("D3","0.5",1)),customStyles:styleXml,date1904:true);
+            Check(EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","D",3).Single().Date=="2026-04-06","1904 workbook typed date preserved");
             Build(path,true);
             try{LegacyImport.Prepare(path,"架空学年",true);throw new Exception("missing cache accepted");}catch(InvalidDataException){Check(true,"missing cache rejected");}
         }
         finally{Directory.Delete(dir,true);}
         return passed;
     }
-    private static void Build(string path,bool broken,bool academic=false,bool visibleLabels=false,bool hiddenWeek=false,bool hiddenEvent=false,bool hiddenEventColumn=false,bool hiddenEventSheet=false,string weekMerge="",string dailyMerge="",string eventMerge="",bool orphanDaily=false,bool orphanEvent=false)
+    private static void Build(string path,bool broken,bool academic=false,bool visibleLabels=false,bool hiddenWeek=false,bool hiddenEvent=false,bool hiddenEventColumn=false,bool hiddenEventSheet=false,string weekMerge="",string dailyMerge="",string eventMerge="",bool orphanDaily=false,bool orphanEvent=false,string extraEvents="",string customStyles="",bool date1904=false)
     {
         const string ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         const string rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -97,11 +130,12 @@ internal static class ImportCases
         string Cell(string a,string v)=>$"<c r='{a}' t='inlineStr'><is><t>{v}</t></is></c>";
         string Row(int n,string cells,bool hidden=false)=>$"<row r='{n}'{(hidden?" hidden='1'":"")}>{cells}</row>";
         string Sheet(string rows,bool hideColumn=false,string merge="")=>$"<worksheet xmlns='{ns}'>{(hideColumn?"<cols><col min='3' max='3' hidden='1'/></cols>":"")}<sheetData>{rows}</sheetData>{(merge==""?"":$"<mergeCells count='1'><mergeCell ref='{merge}'/></mergeCells>")}</worksheet>";
-        Put("xl/workbook.xml",$"<workbook xmlns='{ns}' xmlns:r='{rel}'><sheets><sheet name='{LegacyImport.EventsSheet}' sheetId='1' r:id='rId1'{(hiddenEventSheet?" state='hidden'":"")}/><sheet name='{LegacyImport.TimetableSheet}' sheetId='2' r:id='rId2'/><sheet name='{LegacyImport.DailySheet}' sheetId='3' r:id='rId3'/></sheets></workbook>");
+        Put("xl/workbook.xml",$"<workbook xmlns='{ns}' xmlns:r='{rel}'>{(date1904?"<workbookPr date1904='1'/>":"")}<sheets><sheet name='{LegacyImport.EventsSheet}' sheetId='1' r:id='rId1'{(hiddenEventSheet?" state='hidden'":"")}/><sheet name='{LegacyImport.TimetableSheet}' sheetId='2' r:id='rId2'/><sheet name='{LegacyImport.DailySheet}' sheetId='3' r:id='rId3'/></sheets></workbook>");
         Put("xl/_rels/workbook.xml.rels","<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"+string.Concat(Enumerable.Range(1,3).Select(i=>$"<Relationship Id='rId{i}' Type='{rel}/worksheet' Target='worksheets/sheet{i}.xml'/>"))+"</Relationships>");
-        if(visibleLabels)Put("xl/styles.xml",$"<styleSheet xmlns='{ns}'><numFmts count='1'><numFmt numFmtId='164' formatCode='000'/></numFmts><cellXfs count='2'><xf numFmtId='0'/><xf numFmtId='164'/></cellXfs></styleSheet>");
+        if(customStyles!="")Put("xl/styles.xml",$"<styleSheet xmlns='{ns}'>{customStyles}</styleSheet>");
+        else if(visibleLabels)Put("xl/styles.xml",$"<styleSheet xmlns='{ns}'><numFmts count='1'><numFmt numFmtId='164' formatCode='000'/></numFmts><cellXfs count='2'><xf numFmtId='0'/><xf numFmtId='164'/></cellXfs></styleSheet>");
         Put("xl/sharedStrings.xml",$"<sst xmlns='{ns}'><si><t>A・国語</t><rPh sb='0' eb='1'><t>よみ</t></rPh></si></sst>");
-        Put("xl/worksheets/sheet1.xml",Sheet(Row(1,Cell("B1","2026-04-06")+Cell("C1",academic?"期末考査開始":"架空行事"))+Row(2,Cell("B2","2026-04-06")+(visibleLabels?"<c r='C2' s='1'><v>7</v></c>":Cell("C2","架空行事")),hiddenEvent)+(orphanEvent?Row(3,Cell("C3","架空日付なし")):""),hiddenEventColumn,eventMerge));
+        Put("xl/worksheets/sheet1.xml",Sheet(Row(1,Cell("B1","2026-04-06")+Cell("C1",academic?"期末考査開始":"架空行事"))+Row(2,Cell("B2","2026-04-06")+(visibleLabels?"<c r='C2' s='1'><v>7</v></c>":Cell("C2","架空行事")),hiddenEvent)+(orphanEvent?Row(3,Cell("C3","架空日付なし")):"")+extraEvents,hiddenEventColumn,eventMerge));
         string week=Row(2,string.Concat("BCDEFGHI".Select((c,i)=>Cell(c+"2",(i+1).ToString()))));
         for(int r=3;r<=8;r++)week+=Row(r,Cell("A"+r,(r-2).ToString())+(r==3?$"<c r='B{r}' t='s'><v>0</v></c>":r==4?(visibleLabels?"<c r='B4' s='1'><v>7</v></c>":Cell("B"+r,"B・国語")):""),hiddenWeek&&r==4);
         Put("xl/worksheets/sheet2.xml",Sheet(week,merge:weekMerge));

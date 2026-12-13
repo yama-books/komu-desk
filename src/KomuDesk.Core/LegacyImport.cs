@@ -40,7 +40,7 @@ public static class LegacyImport
                     throw new InvalidDataException("日付がない日別授業行があります。行 "+number);
                 continue;
             }
-            var date=workbook.Date(value);int code=Number(Get(row,"E"),1,8);
+            var date=workbook.Date(row["D"]);int code=Number(Get(row,"E"),1,8);
             var labels="GHIJKL".Select(c=>Get(row,c.ToString(),label:true)).ToArray();
             if(code==7&&labels.Any(s=>!EmptySlot(s)))throw new InvalidDataException("授業なしの行に授業値があります。元Excelを確認してください。");
             if(code!=8&&labels.Any(ExamMarker))throw new InvalidDataException("通常日の考査マーカーを確認してください。");
@@ -110,7 +110,7 @@ public static class LegacyImport
             string date=Get(row,"B");string title=Get(row,"C",label:true);
             if(date==""&&title=="")continue;
             if(date==""||title=="")throw new InvalidDataException("年間予定の日付または名称が欠けています。");
-            data.Events.Add(new LocalEvent{Date=SchoolData.Iso(workbook.Date(date)),Title=title});
+            data.Events.Add(new LocalEvent{Date=SchoolData.Iso(workbook.Date(row["B"])),Title=title});
         }
         data.Validate();
         // Reconcile the workbook's own cached rows, before optional derived calendar closures.

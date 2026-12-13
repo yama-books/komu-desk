@@ -220,14 +220,8 @@ public static class EventImport
             {
                 string date=Get(dateColumn),title=Get(titleColumn),time=Get(timeColumn);if(date==""&&title==""&&time=="")continue;
                 if(date==""||title=="")throw new InvalidDataException("日付または名称なし");
-                if(time!=""&&double.TryParse(time,NumberStyles.Float,CultureInfo.InvariantCulture,out double fraction))
-                {
-                    if(!double.IsFinite(fraction)||fraction<0||fraction>=1)throw new InvalidDataException("時刻が不正");
-                    int min=(int)Math.Round(fraction*1440);if(min>=1440)throw new InvalidDataException("時刻が不正");
-                    time=$"{min/60:00}:{min%60:00}";
-                }
-                if(time!=""){time=Agenda.NormalizeTime(time)??throw new InvalidDataException("時刻が不正");}
-                candidates.Add((number,SchoolData.Iso(book.Date(date)),title,time));
+                if(time!="")time=LegacyWorkbook.EventTime(row[timeColumn]);
+                candidates.Add((number,SchoolData.Iso(book.Date(row[dateColumn])),title,time));
             }
             catch(Exception e)when(e is InvalidDataException or FormatException or ArgumentException){output.Add(new(number,"","","","要確認: "+e.Message));}
         }

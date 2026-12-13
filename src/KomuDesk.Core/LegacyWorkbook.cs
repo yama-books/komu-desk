@@ -49,7 +49,7 @@ public sealed class LegacyWorkbook : IDisposable
                 foreach(var xf in styles.Root?.Element(M+"cellXfs")?.Elements(M+"xf")??Enumerable.Empty<XElement>())
                 {
                     int id=(int?)xf.Attribute("numFmtId")??0;string format=formats.GetValueOrDefault(id,"");
-                    displayFormats.Add(format!=""?format:id switch{1=>"0",2=>"0.00",3=>"#,##0",4=>"#,##0.00",9=>"0%",10=>"0.00%",14=>"yyyy/m/d",15=>"d-mmm-yy",16=>"d-mmm",17=>"mmm-yy",18=>"h:mm AM/PM",19=>"h:mm:ss AM/PM",20=>"h:mm",21=>"h:mm:ss",22=>"m/d/yy h:mm",49=>"@",0=>"",_=>"[unsupported]"});
+                    displayFormats.Add(format!=""?format:id switch{1=>"0",2=>"0.00",3=>"#,##0",4=>"#,##0.00",9=>"0%",10=>"0.00%",14=>"yyyy/m/d",15=>"d-mmm-yy",16=>"d-mmm",17=>"mmm-yy",18=>"h:mm AM/PM",19=>"h:mm:ss AM/PM",20=>"h:mm",21=>"h:mm:ss",22=>"m/d/yy h:mm",45=>"mm:ss",46=>"[h]:mm:ss",47=>"mmss.0",49=>"@",0=>"",_=>"[unsupported]"});
                 }
             }
             if(archive.GetEntry("xl/sharedStrings.xml")!=null) foreach(var s in Read("xl/sharedStrings.xml").Root!.Elements(M+"si")) shared.Add(TextOf(s));
@@ -67,7 +67,11 @@ public sealed class LegacyWorkbook : IDisposable
         return XDocument.Load(xml);
     }
     private static string TextOf(XElement x) => string.Concat(x.Elements().Where(e=>e.Name==M+"t"||e.Name==M+"r").Select(e=>e.Name==M+"t"?e.Value:string.Concat(e.Elements(M+"t").Select(t=>t.Value))));
-    public sealed record Cell(string Value, bool HasFormula, bool CacheMissing, bool Error,string? Display=null,bool DisplayUnsupported=false);
+    public sealed record Cell(string Value, bool HasFormula, bool CacheMissing, bool Error,string? Display=null,bool DisplayUnsupported=false)
+    {
+        public string ValueType {get;init;}="";
+        public string NumberFormat {get;init;}="";
+    }
     public sealed record Visibility(bool Hidden,int[] HiddenRows,int[] HiddenColumns,string[] Merges);
     public Visibility SheetVisibility(string sheet)
     {
@@ -115,13 +119,22 @@ public sealed class LegacyWorkbook : IDisposable
                 }
                 if(type=="inlineStr"&&c.Element(M+"is") is XElement inline)text=TextOf(inline);
                 string? display=type=="b"?text=="1"?"TRUE":text=="0"?"FALSE":null:null;
-                bool unsupported=false;
-                if(text!=""&&(type==""||type=="n")&&int.TryParse((string?)c.Attribute("s"),out int style))
+                bool unsupported=false;string format="";
+                if(text!=""&&(type==""||type=="n"))
                 {
-                    if(style<0||style>=displayFormats.Count)unsupported=true;
-                    else {var format=displayFormats[style];if(format!=""&&format!="@"&&format!="General"){display=FormatVisible(text,format);unsupported=display==null;}}
+                    var styleText=(string?)c.Attribute("s");
+                    if(styleText!=null||displayFormats.Count>0)
+                    {
+                        if(!int.TryParse(styleText??"0",NumberStyles.None,CultureInfo.InvariantCulture,out int style)||style<0||style>=displayFormats.Count)
+                        {unsupported=true;format="[invalid-style]";}
+                        else
+                        {
+                            format=displayFormats[style];
+                            if(format!=""&&format!="@"&&format!="General"){display=FormatVisible(text,format);unsupported=display==null;}
+                        }
+                    }
                 }
-                cells.Add(col,new Cell(text,formula,formula&&(v==null||v.Value==""&&type!="str"),type=="e",display,unsupported));
+                cells.Add(col,new Cell(text,formula,formula&&(v==null||v.Value==""&&type!="str"),type=="e",display,unsupported){ValueType=type,NumberFormat=format});
             }
             if(cells.Count>0)result.Add(number,cells);
         }
@@ -183,6 +196,51 @@ public sealed class LegacyWorkbook : IDisposable
         if(allowHiddenRows)foreach(int n in visibility.HiddenRows)rows.Remove(n);
         return rows;
     }
+    private static string StructuralText(string text)=>text.Normalize(System.Text.NormalizationForm.FormKC).Trim();
+    private static readonly string[] TextDates={"yyyy-MM-dd","yyyy/M/d","yyyy/MM/dd","yyyy年M月d日"};
+    private static bool TimeFormat(string format)=>format.ToLowerInvariant() is "h:mm" or "hh:mm" or "h:mm:ss" or "hh:mm:ss" or "h:mm am/pm" or "h:mm:ss am/pm";
+    private static bool DurationFormat(string format)=>Regex.IsMatch(format,@"\[(?:h+|m+|s+)\]",RegexOptions.IgnoreCase)||format.ToLowerInvariant() is "mm:ss" or "mmss.0";
+    public DateTime Date(Cell cell)
+    {
+        if(cell.Error||cell.CacheMissing)throw new InvalidDataException("日付の計算値なし・セルエラー");
+        string text=StructuralText(cell.Value);
+        if(cell.ValueType is "" or "n")
+        {
+            if(cell.NumberFormat=="[invalid-style]"||TimeFormat(cell.NumberFormat)||DurationFormat(cell.NumberFormat)||cell.NumberFormat.Contains('%'))
+                throw new InvalidDataException("日付セルの表示形式が不適切です。");
+            return Date(text);
+        }
+        if(cell.ValueType is "s" or "inlineStr" or "str" or "d")
+        {
+            if(DateTime.TryParseExact(text,TextDates,CultureInfo.InvariantCulture,DateTimeStyles.None,out var date))return date.Date;
+            if(cell.ValueType=="d"&&DateTime.TryParseExact(text,"yyyy-MM-dd'T'HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.None,out date)&&date.TimeOfDay==TimeSpan.Zero)return date.Date;
+        }
+        throw new InvalidDataException("日付形式を読み取れません。年を含む日付を確認してください。");
+    }
+    public static string EventTime(Cell cell)
+    {
+        if(cell.Error||cell.CacheMissing)throw new InvalidDataException("時刻の計算値なし・セルエラー");
+        string text=StructuralText(cell.Value);
+        if(text=="")return "";
+        if(cell.ValueType is "" or "n")
+        {
+            // Only clock time or general numeric fractions, not durations or date/time serials.
+            if(cell.NumberFormat!=""&&cell.NumberFormat!="General"&&!TimeFormat(cell.NumberFormat))
+                throw new InvalidDataException("時刻セルの表示形式が不適切です。");
+            if(!double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out double value)||!double.IsFinite(value)||value<0||value>=1)
+                throw new InvalidDataException("時刻が不正です。");
+            double minutes=value*1440;int minute=(int)Math.Round(minutes);
+            if(minute>=1440||Math.Abs(minutes-minute)>0.000001)throw new InvalidDataException("分未満の時刻は登録できません。");
+            return FormattableString.Invariant($"{minute/60:00}:{minute%60:00}");
+        }
+        if(cell.ValueType is "s" or "inlineStr" or "str")
+        {
+            // Exact seconds-zero text is representable. Never round nonzero seconds.
+            if(Regex.IsMatch(text,@"\A[0-9]{1,2}:[0-9]{2}:00\z"))text=text[..^3];
+            return Agenda.NormalizeTime(text)??throw new InvalidDataException("時刻が不正です。時:分を確認してください。");
+        }
+        throw new InvalidDataException("時刻形式を読み取れません。");
+    }
     public DateTime Date(string text)
     {
         if(double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out double serial))
@@ -192,7 +250,7 @@ public sealed class LegacyWorkbook : IDisposable
             if(serial<61)throw new InvalidDataException("1900年初頭の日付は対象外です。");
             return DateTime.FromOADate(serial).Date;
         }
-        if(DateTime.TryParseExact(text,new[]{"yyyy-MM-dd","yyyy/M/d","yyyy/MM/dd"},CultureInfo.InvariantCulture,DateTimeStyles.None,out var date))return date.Date;
+        if(DateTime.TryParseExact(StructuralText(text),TextDates,CultureInfo.InvariantCulture,DateTimeStyles.None,out var date))return date.Date;
         throw new InvalidDataException("日付形式を読み取れません。");
     }
     public void Dispose(){archive.Dispose();file.Dispose();}
