@@ -210,20 +210,29 @@ public static class EventImport
         foreach(var (number,row) in rows.OrderBy(x=>x.Key).Where(x=>x.Key>=start))
         {
             if(output.Count+candidates.Count>=10000)throw new InvalidDataException("予定は1万行までです。");
-            string Get(string col)
+            // Validate each selected field independently so one bad cell does not conceal the others.
+            LegacyWorkbook.Cell? Cell(string col)=>col!=""&&row.TryGetValue(col,out var c)?c:null;
+            var dc=Cell(dateColumn);var tc=Cell(titleColumn);var tm=Cell(timeColumn);
+            bool HasInput(LegacyWorkbook.Cell? c)=>c!=null&&(c.Error||c.CacheMissing||!string.IsNullOrWhiteSpace(c.Value));
+            if(!HasInput(dc)&&!HasInput(tc)&&!HasInput(tm))continue;
+            var errors=new List<string>();
+            string Check(string col,string field,Func<string> read)
             {
-                if(col==""||!row.TryGetValue(col,out var cell))return "";
-                if(cell.Error||cell.CacheMissing)throw new InvalidDataException("計算値なし・セルエラー");
-                return col==titleColumn?LegacyWorkbook.VisibleLabel(cell):cell.Value.Trim();
+                try{return read();}
+                catch(InvalidDataException e){errors.Add(col+number+"（"+field+"）: "+e.Message);return "";}
+                catch(Exception e)when(e is FormatException or ArgumentException){errors.Add(col+number+"（"+field+"）: 形式を確認してください。");return "";}
             }
-            try
-            {
-                string date=Get(dateColumn),title=Get(titleColumn),time=Get(timeColumn);if(date==""&&title==""&&time=="")continue;
-                if(date==""||title=="")throw new InvalidDataException("日付または名称なし");
-                if(time!="")time=LegacyWorkbook.EventTime(row[timeColumn]);
-                candidates.Add((number,SchoolData.Iso(book.Date(row[dateColumn])),title,time));
-            }
-            catch(Exception e)when(e is InvalidDataException or FormatException or ArgumentException){output.Add(new(number,"","","","要確認: "+e.Message));}
+            string date=Check(dateColumn,"日付",()=>{
+                if(dc==null||!HasInput(dc))throw new InvalidDataException("日付を入力してください。");
+                return SchoolData.Iso(book.Date(dc));
+            });
+            string title=Check(titleColumn,"予定名",()=>{
+                if(tc==null||!HasInput(tc))throw new InvalidDataException("予定名を入力してください。");
+                return LegacyWorkbook.VisibleLabel(tc);
+            });
+            string time=timeColumn==""?"":Check(timeColumn,"時刻",()=>tm==null?"":LegacyWorkbook.EventTime(tm));
+            if(errors.Count==0)candidates.Add((number,date,title,time));
+            else output.Add(new(number,date,title,time,"要確認: "+string.Join(" / ",errors)));
         }
         return Classify(d,candidates,output);
     }

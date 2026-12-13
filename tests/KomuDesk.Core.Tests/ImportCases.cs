@@ -109,19 +109,29 @@ internal static class ImportCases
             Check(timeRows[4].Time=="09:05"&&timeRows[4].Date=="2026-04-06","fullwidth structural date and time");
             Check(timeRows[5].Time=="09:05"&&timeRows[5].Date=="2026-04-06","Japanese date and zero seconds");
             foreach(int row in new[]{6,7,8,9,10,11,12,14,15,18})Check(timeRows[row].Status.StartsWith("要確認"),"unrepresentable typed date/time row "+row+" rejected");
+            Check(timeRows[6].Status.Contains("D6（時刻）")&&timeRows[6].Date=="2026-04-06"&&timeRows[6].Title=="架空時刻6","invalid time keeps valid date and title with coordinate");
+            Check(timeRows[9].Status.Contains("B9（日付）")&&timeRows[9].Time=="09:00","invalid date retains valid time");
+            Check(timeRows[15].Status.Contains("D15（時刻）"),"missing formula cache identifies time cell");
             Check(timeRows[13].Time=="12:00"&&timeRows[13].Date=="2026-04-06","ISO typed midnight date");
             Check(timeRows[16].Status=="追加"&&timeRows[16].Time=="","explicit formula string empty cache preserved");
             Check(timeRows[17].Status=="追加"&&timeRows[17].Time=="09:00","numeric formula cached time preserved");
             string serial1904=(new DateTime(2026,4,6)-new DateTime(1904,1,1)).TotalDays.ToString(System.Globalization.CultureInfo.InvariantCulture);
             Build(path,false,extraEvents:R(3,Num("B3",serial1904,3),Num("D3","0.5",1)),customStyles:styleXml,date1904:true);
             Check(EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","D",3).Single().Date=="2026-04-06","1904 workbook typed date preserved");
+            Build(path,false,extraEvents:R(3,Txt("B3","年不明"),Txt("D3","99:99")),customStyles:styleXml);
+            var multiple=EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","D",3).Single();
+            Check(multiple.Status.Contains("B3（日付）")&&multiple.Status.Contains("D3（時刻）")&&multiple.Title=="架空時刻3","multiple invalid fields reported independently");
+            var safeTarget=SchoolData.Empty(new DateTime(2026,4,1));
+            Check(EventImport.Add(safeTarget,new[]{multiple})==0&&safeTarget.Events.Count==0,"diagnostic values never imported");
+            Build(path,false,weekBroken:true);
+            Reject(()=>WeeklyImport.Read(path),"時間割（入力）!B3","weekly missing cache identifies cell");
             Build(path,true);
             try{LegacyImport.Prepare(path,"架空学年",true);throw new Exception("missing cache accepted");}catch(InvalidDataException){Check(true,"missing cache rejected");}
         }
         finally{Directory.Delete(dir,true);}
         return passed;
     }
-    private static void Build(string path,bool broken,bool academic=false,bool visibleLabels=false,bool hiddenWeek=false,bool hiddenEvent=false,bool hiddenEventColumn=false,bool hiddenEventSheet=false,string weekMerge="",string dailyMerge="",string eventMerge="",bool orphanDaily=false,bool orphanEvent=false,string extraEvents="",string customStyles="",bool date1904=false)
+    private static void Build(string path,bool broken,bool academic=false,bool visibleLabels=false,bool hiddenWeek=false,bool hiddenEvent=false,bool hiddenEventColumn=false,bool hiddenEventSheet=false,string weekMerge="",string dailyMerge="",string eventMerge="",bool orphanDaily=false,bool orphanEvent=false,string extraEvents="",string customStyles="",bool date1904=false,bool weekBroken=false)
     {
         const string ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         const string rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -137,7 +147,7 @@ internal static class ImportCases
         Put("xl/sharedStrings.xml",$"<sst xmlns='{ns}'><si><t>A・国語</t><rPh sb='0' eb='1'><t>よみ</t></rPh></si></sst>");
         Put("xl/worksheets/sheet1.xml",Sheet(Row(1,Cell("B1","2026-04-06")+Cell("C1",academic?"期末考査開始":"架空行事"))+Row(2,Cell("B2","2026-04-06")+(visibleLabels?"<c r='C2' s='1'><v>7</v></c>":Cell("C2","架空行事")),hiddenEvent)+(orphanEvent?Row(3,Cell("C3","架空日付なし")):"")+extraEvents,hiddenEventColumn,eventMerge));
         string week=Row(2,string.Concat("BCDEFGHI".Select((c,i)=>Cell(c+"2",(i+1).ToString()))));
-        for(int r=3;r<=8;r++)week+=Row(r,Cell("A"+r,(r-2).ToString())+(r==3?$"<c r='B{r}' t='s'><v>0</v></c>":r==4?(visibleLabels?"<c r='B4' s='1'><v>7</v></c>":Cell("B"+r,"B・国語")):""),hiddenWeek&&r==4);
+        for(int r=3;r<=8;r++)week+=Row(r,Cell("A"+r,(r-2).ToString())+(r==3?(weekBroken?"<c r='B3'><f>1</f></c>":$"<c r='B{r}' t='s'><v>0</v></c>"):r==4?(visibleLabels?"<c r='B4' s='1'><v>7</v></c>":Cell("B"+r,"B・国語")):""),hiddenWeek&&r==4);
         Put("xl/worksheets/sheet2.xml",Sheet(week,merge:weekMerge));
         string daily=Row(5,Cell("D5","2026-04-06")+Cell("E5","1")+(broken?"<c r='G5'><f>INDEX(A1:B2,1,1)</f></c>":"<c r='G5' t='str'><f>INDEX(A1:B2,1,1)</f><v>A・国語</v></c>")+(visibleLabels?"<c r='H5' s='1'><v>7</v></c>":Cell("H5","B・国語")))
             +Row(6,Cell("D6","2026-04-07")+Cell("E6","7"))
