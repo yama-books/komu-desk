@@ -18,7 +18,7 @@ internal sealed partial class DeskWindow
         var w=Dialog("外部作成の時間割",800,650);
         var flow=new GuidedFlow("外部作成の時間割","通常のExcel取り込み・手動編集も引き続き使えます。外部への送信は行いません。",
             ("元データを貼り付ける","全42枠の状態を明示したTSVを使用します。非機密資料だけを変換してください。"),
-            ("登録先と内容を確認","学年と対象版を指定し、既存配置と全42枠を比較します。"),
+            ("登録先と内容を確認","単一学年の対象版を指定し、既存配置と全42枠を比較します。別学年の授業が含まれる版は置換できません。"),
             ("確認して取り込む","不明な枠がある場合は確定できません。元資料と照合してください。"));
         var input=new TextBox{AcceptsReturn=true,AcceptsTab=true,Height=125,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto};
         AutomationProperties.SetName(input,"外部時間割貼り付け欄");
@@ -53,7 +53,7 @@ internal sealed partial class DeskWindow
             {
                 selectedGrade=grade.Text;selectedVersion=(string)version.SelectedValue;
                 var cells=ExternalWeeklyDraft.Read(input.Text);
-                var candidate=WeeklyImport.Prepare(data,selectedVersion,selectedGrade,cells);
+                var candidate=ExternalWeeklyDraft.Prepare(data,selectedVersion,selectedGrade,input.Text);
                 var current=data.Timetables.Single(t=>t.Id==selectedVersion).Slots.ToDictionary(x=>(x.Day,x.Period),x=>data.GroupName(x.GroupId));
                 var proposed=cells.ToDictionary(x=>(x.Day,x.Period),x=>x.Label);
                 // The fixed six-period contract must not silently clear additional local periods.

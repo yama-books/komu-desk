@@ -49,6 +49,19 @@ internal static class ExternalImportCases
             Check(ExternalWeeklyDraft.Read("\uFEFF"+complete.Replace("\n","\r\n")+"\r\n").SequenceEqual(cells),"UTF-8 BOM and CRLF");
             var strictPlan=ExternalWeeklyDraft.Prepare(data,version,"架空学年",complete);
             Check(strictPlan.Data.Timetables[0].Slots.Count==3&&data.Timetables[0].Slots.Count==0,"strict draft reuses nonmutating preview");
+            var sameGrade=ExternalWeeklyDraft.Prepare(strictPlan.Data,version,"架空学年",complete);
+            Check(sameGrade.ReplacedSlots==3&&sameGrade.Data.Timetables[0].Slots.Count==3,"same grade replacement permitted");
+            void RejectTarget(SchoolData target,string grade,string expected,string label)
+            {
+                var before=EventImport.ReviewStamp(target);
+                try{ExternalWeeklyDraft.Prepare(target,version,grade,complete);throw new Exception("accepted: "+label);}
+                catch(InvalidDataException ex){Check(ex.Message.Contains(expected)&&EventImport.ReviewStamp(target)==before,label);}
+            }
+            RejectTarget(strictPlan.Data,"別の架空学年","別学年","other grade replacement blocked without mutation");
+            var extended=strictPlan.Data.Clone();extended.Timetables[0].Slots[0].Period=7;
+            RejectTarget(extended,"架空学年","6時限外","out of scope period blocked without mutation");
+            var unknown=strictPlan.Data.Clone();unknown.Timetables[0].Slots[0].GroupId="unknown-group";
+            RejectTarget(unknown,"架空学年","学年不明","unknown grade blocked without mutation");
             void Reject(string input,string label)
             {
                 try{ExternalWeeklyDraft.Read(input);throw new Exception("accepted: "+label);}

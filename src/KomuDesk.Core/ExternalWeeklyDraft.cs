@@ -39,6 +39,25 @@ public static class ExternalWeeklyDraft
         s is not ("考査" or "【考査】" or "不明" or "未定" or "?" or "？" or "-" or "－" or "―");
 
     // No direct save, automatic sync, or target selection in this contract.
-    public static WeeklyPlan Prepare(SchoolData source,string versionId,string grade,string text)=>
-        WeeklyImport.Prepare(source,versionId,grade,Read(text));
+    public static WeeklyPlan Prepare(SchoolData source,string versionId,string grade,string text)
+    {
+        var cells=Read(text);
+        var version=source.Timetables.SingleOrDefault(x=>x.Id==versionId)
+            ??throw new InvalidDataException("取り込み先の時間割の版を選択してください。");
+        if(string.IsNullOrWhiteSpace(grade))throw new InvalidDataException("学年を指定してください。");
+        string selected=grade.Trim();
+        // The input explicitly covers one grade and six periods. Do not clear
+        // unrelated placements when the existing target is broader than that scope.
+        foreach(var slot in version.Slots)
+        {
+            if(slot.Day<0||slot.Day>6||slot.Period<1||slot.Period>6)
+                throw new InvalidDataException("対象版に6時限外または範囲外の授業があります。通常の時間割編集を使用してください。");
+            var group=source.Groups.SingleOrDefault(g=>g.Id==slot.GroupId);
+            var cls=group==null?null:source.Classes.SingleOrDefault(c=>c.Id==group.ClassId);
+            var existingGrade=cls==null?null:source.Grades.SingleOrDefault(g=>g.Id==cls.GradeId);
+            if(existingGrade==null||existingGrade.Name!=selected)
+                throw new InvalidDataException("対象版に別学年または学年不明の授業があります。通常の時間割編集を使用してください。");
+        }
+        return WeeklyImport.Prepare(source,versionId,selected,cells);
+    }
 }
