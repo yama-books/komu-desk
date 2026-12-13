@@ -28,6 +28,17 @@ internal sealed partial class DeskWindow
     private DateTime agendaDate=DateTime.Today;
     private string agendaMode="月";
     private DateTime agendaFrom=DateTime.Today,agendaTo=DateTime.Today.AddDays(30);
+    // Preserve the user's chosen list span across calendar navigation.
+    private void AnchorAgendaList(DateTime selected)
+    {
+        int length=Math.Clamp((agendaTo.Date-agendaFrom.Date).Days+1,1,366);
+        agendaFrom=selected.Date;
+        agendaTo=agendaFrom.AddDays(Math.Min(length-1,(DateTime.MaxValue.Date-agendaFrom).Days));
+    }
+    private void EnsureAgendaListContainsSelection()
+    {
+        if(agendaDate<agendaFrom||agendaDate>agendaTo)AnchorAgendaList(agendaDate);
+    }
     private bool[] agendaSources={true,true,true,true};
     private bool showCompleted,showAgendaFilters;
     private Action? refreshManagement;
@@ -38,7 +49,7 @@ internal sealed partial class DeskWindow
     private static ScrollViewer PageScroll(UIElement child)=>new(){Content=child,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
     private void OpenManagement(string page="home",DateTime? date=null)
     {
-        if(date.HasValue){agendaDate=date.Value.Date;agendaFrom=agendaDate;agendaTo=agendaDate.AddDays(30);}
+        if(date.HasValue){agendaDate=date.Value.Date;EnsureAgendaListContainsSelection();}
         managementPage=CanonicalPage(page);
         if(management!=null){refreshManagement?.Invoke();if(management.WindowState==WindowState.Minimized)management.WindowState=WindowState.Normal;management.Activate();return;}
         var w=Dialog("KOMU DESK · 管理",1360,900);
@@ -281,12 +292,28 @@ internal sealed partial class DeskWindow
         outer.Drop+=(_,e)=>{if(!demo&&e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] a&&a.Length==1&&System.IO.Path.GetExtension(a[0]).Equals(".xlsx",StringComparison.OrdinalIgnoreCase))modal(()=>ImportEventsFile(a[0]));e.Handled=true;};
         Add(header,Text("カレンダー",24,true));
         var toolbar=new WrapPanel();
-        void Shift(int n){agendaDate=agendaMode=="月"?agendaDate.AddMonths(n):agendaDate.AddDays(n*(agendaMode=="週"?7:1));if(agendaMode=="一覧"){int length=(agendaTo-agendaFrom).Days+1;agendaFrom=agendaFrom.AddDays(n*length);agendaTo=agendaTo.AddDays(n*length);agendaDate=agendaFrom;}refresh();}
-        Add(toolbar,Tool("chevron-left","前へ",()=>Shift(-1),false),Tool("calendar-today","今日",()=>{agendaDate=DateTime.Today;agendaFrom=agendaDate;agendaTo=agendaDate.AddDays(30);refresh();}),Tool("chevron-right","次へ",()=>Shift(1),false));
+        void Shift(int n)
+        {
+            try
+            {
+                if(agendaMode=="一覧")
+                {
+                    int length=(agendaTo-agendaFrom).Days+1;
+                    DateTime from=agendaFrom.AddDays(n*length),to=agendaTo.AddDays(n*length);
+                    agendaFrom=from;agendaTo=to;agendaDate=from;
+                }
+                else agendaDate=agendaMode=="月"?agendaDate.AddMonths(n):agendaDate.AddDays(n*(agendaMode=="週"?7:1));
+                refresh();
+            }
+            catch(ArgumentOutOfRangeException){MessageBox.Show(management??this,"表示できる日付の範囲を超えています。");}
+        }
+        Add(toolbar,Tool("chevron-left","前へ",()=>Shift(-1),false),Tool("calendar-today","今日",()=>{agendaDate=DateTime.Today;if(agendaMode=="一覧")AnchorAgendaList(agendaDate);refresh();}),Tool("chevron-right","次へ",()=>Shift(1),false));
         var pick=new DatePicker{SelectedDate=agendaDate,Width=135,Margin=new Thickness(3),VerticalAlignment=VerticalAlignment.Center};
-        pick.SelectedDateChanged+=(_,_)=>{if(pick.SelectedDate is DateTime d){agendaDate=d.Date;if(agendaMode=="一覧"){agendaFrom=d;agendaTo=d.AddDays(30);}refresh();}};toolbar.Children.Add(pick);
+        System.Windows.Automation.AutomationProperties.SetName(pick,"表示日");
+        bool updatingPicker=false;
+        pick.SelectedDateChanged+=(_,_)=>{if(!updatingPicker&&pick.SelectedDate is DateTime d){agendaDate=d.Date;if(agendaMode=="一覧")AnchorAgendaList(agendaDate);refresh();}};toolbar.Children.Add(pick);
         foreach(var pair in new[]{("月","calendar-month"),("週","calendar-week"),("日","calendar-day"),("一覧","calendar-list")})
-        {var b=Tool(pair.Item2,pair.Item1,()=>{agendaMode=pair.Item1;refresh();});if(agendaMode==pair.Item1){b.Background=Soft;b.BorderBrush=Ink;}toolbar.Children.Add(b);}
+        {var b=Tool(pair.Item2,pair.Item1,()=>{agendaMode=pair.Item1;if(agendaMode=="一覧")EnsureAgendaListContainsSelection();refresh();});if(agendaMode==pair.Item1){b.Background=Soft;b.BorderBrush=Ink;}toolbar.Children.Add(b);}
         header.Children.Add(toolbar);
         toolbar.Children.Add(MenuButton("menu","その他",("Google連携・同期",()=>modal(GoogleSettings)),("Excelから予定を取り込む",()=>modal(ImportMore)),("予定を貼り付ける",()=>modal(PasteEvents)),("時間割の変更候補",()=>modal(ScheduleReview)),("ローカル予定の一括編集",()=>modal(Events))));
         var filters=new WrapPanel{Margin=new Thickness(0,5,0,5)};filters.Children.Add(Glyph("filter",18));
@@ -298,7 +325,17 @@ internal sealed partial class DeskWindow
             void Range(DateTime a,DateTime b){agendaFrom=a;agendaTo=b;agendaDate=a;refresh();}
             Add(ranges,Btn("今日",()=>Range(DateTime.Today,DateTime.Today)),Btn("今週",()=>Range(Agenda.WeekStart(DateTime.Today),Agenda.WeekStart(DateTime.Today).AddDays(6))),Btn("今月",()=>Range(Agenda.MonthStart(DateTime.Today),Agenda.MonthStart(DateTime.Today).AddMonths(1).AddDays(-1))));
             var a=new DatePicker{SelectedDate=agendaFrom,Width=130};var b=new DatePicker{SelectedDate=agendaTo,Width=130};
-            Add(ranges,a,Text("～"),b,Btn("表示",()=>{try{if(a.SelectedDate is DateTime x&&b.SelectedDate is DateTime z){Agenda.Range(x,z);Range(x,z);}}catch(Exception ex){Error(ex);}}));header.Children.Add(ranges);
+            System.Windows.Automation.AutomationProperties.SetName(a,"一覧開始日");System.Windows.Automation.AutomationProperties.SetName(b,"一覧終了日");
+            var rangeNote=Text("",12,false,Muted);
+            var applyRange=Btn("表示",()=>{if(a.SelectedDate is DateTime x&&b.SelectedDate is DateTime z){Agenda.Range(x,z);Range(x,z);}});
+            void CheckRange()
+            {
+                int length=a.SelectedDate is DateTime x&&b.SelectedDate is DateTime z?(z.Date-x.Date).Days+1:0;
+                applyRange.IsEnabled=length is >=1 and <=366;
+                rangeNote.Text=applyRange.IsEnabled?length+"日間":"開始日・終了日を確認してください（1〜366日）。";
+            }
+            a.SelectedDateChanged+=(_,_)=>CheckRange();b.SelectedDateChanged+=(_,_)=>CheckRange();CheckRange();
+            Add(ranges,a,Text("～"),b,applyRange,rangeNote);header.Children.Add(ranges);
         }
         DockPanel.SetDock(header,Dock.Top);outer.Children.Add(header);
         if(agendaMode=="日"){outer.Children.Add(PageScroll(DayDetail(agendaDate,modal)));return outer;}
@@ -314,7 +351,10 @@ internal sealed partial class DeskWindow
         var cells=new List<(DateTime Date,Button Button)>();
         void ChooseDay(DateTime selected)
         {
-            agendaDate=selected;dayDetailHost.Content=DayDetail(selected,modal);
+            agendaDate=selected;
+            updatingPicker=true;try{pick.SelectedDate=selected;}finally{updatingPicker=false;}
+            // The visible grid remains stable during clicking/double-clicking an adjacent-month cell.
+            dayDetailHost.Content=DayDetail(selected,modal);
             foreach(var cell in cells){cell.Button.Background=cell.Date==selected?Soft:cell.Date.Month!=first.AddDays(15).Month?Paper:White;cell.Button.BorderBrush=cell.Date==selected?Ink:cell.Date==DateTime.Today?Muted:Line;cell.Button.BorderThickness=new Thickness(cell.Date==selected?2:1);}
         }
         int length=agendaMode=="月"?42:7;
@@ -350,8 +390,23 @@ internal sealed partial class DeskWindow
         Click("次へ");if(agendaDate.Month!=12)throw new InvalidOperationException("next month");
         Click("前へ");if(agendaDate!=new DateTime(2026,11,27))throw new InvalidOperationException("previous month");
         Click(DayText(new DateTime(2026,11,26))+" "+Rows(new DateTime(2026,11,26)).Count+"件");
-        if(agendaDate.Day!=26)throw new InvalidOperationException("date selection");
+        DatePicker Picker(string label)=>Walk(this).OfType<DatePicker>().Single(x=>System.Windows.Automation.AutomationProperties.GetName(x)==label);
+        if(agendaDate.Day!=26||Picker("表示日").SelectedDate!=agendaDate)throw new InvalidOperationException("date selection / picker alignment");
         foreach(string mode in new[]{"週","日","一覧","月"}){Click(mode);if(agendaMode!=mode)throw new InvalidOperationException("calendar mode");}
+        // Preserve selected day when entering a distant list range and retain explicit span when jumping.
+        agendaFrom=new DateTime(2026,10,1);agendaTo=agendaFrom.AddDays(6);
+        Click("一覧");if(agendaFrom!=agendaDate||agendaTo!=agendaDate.AddDays(6))throw new InvalidOperationException("list anchor");
+        var from=Picker("一覧開始日");var to=Picker("一覧終了日");
+        to.SelectedDate=agendaFrom.AddDays(-1);UpdateLayout();
+        var apply=Walk(this).OfType<Button>().Single(b=>Equals(b.Content,"表示"));
+        if(apply.IsEnabled)throw new InvalidOperationException("invalid list range accepted");
+        to.SelectedDate=agendaFrom.AddDays(6);UpdateLayout();if(!apply.IsEnabled)throw new InvalidOperationException("valid list range disabled");
+        Picker("表示日").SelectedDate=new DateTime(2026,12,5);UpdateLayout();
+        if(agendaFrom!=new DateTime(2026,12,5)||agendaTo!=agendaFrom.AddDays(6))throw new InvalidOperationException("list range length on jump");
+        Click("次へ");if(agendaFrom!=new DateTime(2026,12,12)||agendaTo!=agendaFrom.AddDays(6))throw new InvalidOperationException("list next range");
+        Click("前へ");if(agendaFrom!=new DateTime(2026,12,5))throw new InvalidOperationException("list previous range");
+        Picker("表示日").SelectedDate=new DateTime(2026,11,26);UpdateLayout();Click("月");
+        if(agendaDate!=new DateTime(2026,11,26))throw new InvalidOperationException("return selected day");
         var exp=Walk(this).OfType<Expander>().First(x=>Equals(x.Header,"表示する予定・色の説明"));exp.IsExpanded=true;UpdateLayout();var box=Walk(this).OfType<CheckBox>().First(x=>Equals(x.Content,"授業"));box.IsChecked=false;box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
         if(agendaSources[2])throw new InvalidOperationException("agenda filter");
         Click("タスク");if(managementPage!="tasks")throw new InvalidOperationException("navigation");
