@@ -203,6 +203,7 @@ public static class EventImport
         if(visibility.Hidden||sheet.Equals("SelectOption",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("非表示または補助シートは取り込めません。");
         var selectedColumns=new[]{dateColumn,titleColumn,timeColumn}.Where(c=>c!="").Select(GenericRoster.ColumnNumber).ToArray();
         if(selectedColumns.Any(n=>n<1||n>16384||visibility.HiddenColumns.Contains(n)))throw new InvalidDataException("指定列が非表示または範囲外です。Excelで確認してください。");
+        LegacyWorkbook.GuardUnmerged(visibility,start,100000,selectedColumns);
         var rows=book.Rows(sheet,ignoreFormattingOnly:true,visible:visibility);
         var candidates=new List<(int Row,string Date,string Title,string Time)>();
         var output=new List<EventImportRow>();

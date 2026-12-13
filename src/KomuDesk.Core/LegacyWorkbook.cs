@@ -156,10 +156,28 @@ public sealed class LegacyWorkbook : IDisposable
         if(cell.Error||cell.CacheMissing||cell.DisplayUnsupported)throw new InvalidDataException("表示値を確定できないセルがあります。Excelで表示内容を確認して保存してください。");
         return (cell.Display??cell.Value).Trim();
     }
+    // Fixed records cannot infer whether a merged value is one lesson/event or several.
+    // Reject only merges intersecting selected data columns and rows; unrelated layout stays usable.
+    public static void GuardUnmerged(Visibility visibility,int first,int last,IEnumerable<int> selectedColumns)
+    {
+        var cols=selectedColumns.ToHashSet();
+        foreach(var reference in visibility.Merges)
+        {
+            var match=Regex.Match(reference,@"\A([A-Z]{1,3})([1-9][0-9]{0,6}):([A-Z]{1,3})([1-9][0-9]{0,6})\z");
+            if(!match.Success)throw new InvalidDataException("結合セルの範囲情報が不正です。Excelで確認してください。");
+            int c1=GenericRoster.ColumnNumber(match.Groups[1].Value),c2=GenericRoster.ColumnNumber(match.Groups[3].Value);
+            int r1=int.Parse(match.Groups[2].Value,CultureInfo.InvariantCulture),r2=int.Parse(match.Groups[4].Value,CultureInfo.InvariantCulture);
+            if(c1<1||c2<c1||c2>16384||r2<r1||r2>1048576||(c1==c2&&r1==r2))
+                throw new InvalidDataException("結合セルの範囲情報が不正です。Excelで確認してください。");
+            if(r1<=last&&r2>=first&&cols.Any(c=>c>=c1&&c<=c2))
+                throw new InvalidDataException("取り込み範囲に結合セル（"+reference+"）があります。結合を解除し、各行・時限の値を確認してから取り込んでください。");
+        }
+    }
     public Dictionary<int,Dictionary<string,Cell>> RequiredTemplateRows(string sheet,int first,int last,string columns,bool allowHiddenRows=false)
     {
         var visibility=SheetVisibility(sheet);
         if(visibility.Hidden||visibility.HiddenColumns.Any(n=>n>=1&&n<=26&&columns.Contains((char)('A'+n-1))))throw new InvalidDataException("必要なシートまたは列が非表示です。Excelで表示してから取り込んでください。");
+        GuardUnmerged(visibility,first,last,columns.Select(c=>c-'A'+1));
         var rows=Rows(sheet,true);
         if(!allowHiddenRows&&visibility.HiddenRows.Any(n=>n>=first&&n<=last&&rows.TryGetValue(n,out var row)&&row.Keys.Any(k=>k.Length==1&&columns.Contains(k[0]))))throw new InvalidDataException("固定形式の必要な行が非表示です。Excelで表示してから取り込んでください。");
         if(allowHiddenRows)foreach(int n in visibility.HiddenRows)rows.Remove(n);

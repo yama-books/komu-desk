@@ -60,13 +60,35 @@ internal static class ImportCases
             try{EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1);throw new Exception("hidden column accepted");}catch(InvalidDataException){Check(true,"generic event hidden selected column rejected");}
             Build(path,false,hiddenEventSheet:true);try{EventImport.Sample(path,LegacyImport.EventsSheet);throw new Exception("hidden sample accepted");}catch(InvalidDataException){Check(true,"event source sample hidden sheet rejected");}
             try{EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1);throw new Exception("hidden sheet accepted");}catch(InvalidDataException){Check(true,"generic event hidden sheet rejected");}
+            void Reject(Action action,string detail,string label){try{action();throw new Exception("accepted: "+label);}catch(InvalidDataException ex){Check(ex.Message.Contains(detail),label);}}
+            Build(path,false,weekMerge:"B3:B4");
+            Reject(()=>WeeklyImport.Read(path),"B3:B4","weekly vertical merged lesson rejected with address");
+            Reject(()=>LegacyImport.Prepare(path,"架空学年",true),"B3:B4","legacy weekly merge rejected");
+            Build(path,false,weekMerge:"B3:C3");
+            Reject(()=>WeeklyImport.Read(path),"B3:C3","weekly horizontal merge rejected");
+            Build(path,false,weekMerge:"A1:C1");
+            Check(WeeklyImport.Read(path).Count==2,"weekly unrelated header merge accepted");
+            Build(path,false,dailyMerge:"G5:H5");
+            Reject(()=>LegacyImport.Prepare(path,"架空学年",true),"G5:H5","daily lesson merge rejected");
+            Build(path,false,eventMerge:"B1:B2");
+            Reject(()=>LegacyImport.Prepare(path,"架空学年",true),"B1:B2","legacy event date merge rejected");
+            Reject(()=>EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1),"B1:B2","generic event merge rejected");
+            Reject(()=>EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",2),"B1:B2","generic event merge crossing start rejected");
+            Build(path,false,eventMerge:"E1:F2");
+            Check(EventImport.Prepare(target,path,LegacyImport.EventsSheet,"B","C","",1).Count==2,"generic event unrelated merge accepted");
+            Build(path,false,weekMerge:"B4:A3");
+            Reject(()=>WeeklyImport.Read(path),"範囲情報","reversed merge rejected");
+            Build(path,false,orphanDaily:true);
+            Reject(()=>LegacyImport.Prepare(path,"架空学年",true),"日付がない","orphan daily lesson rejected");
+            Build(path,false,orphanEvent:true);
+            Reject(()=>LegacyImport.Prepare(path,"架空学年",true),"日付または名称","orphan annual event rejected");
             Build(path,true);
             try{LegacyImport.Prepare(path,"架空学年",true);throw new Exception("missing cache accepted");}catch(InvalidDataException){Check(true,"missing cache rejected");}
         }
         finally{Directory.Delete(dir,true);}
         return passed;
     }
-    private static void Build(string path,bool broken,bool academic=false,bool visibleLabels=false,bool hiddenWeek=false,bool hiddenEvent=false,bool hiddenEventColumn=false,bool hiddenEventSheet=false)
+    private static void Build(string path,bool broken,bool academic=false,bool visibleLabels=false,bool hiddenWeek=false,bool hiddenEvent=false,bool hiddenEventColumn=false,bool hiddenEventSheet=false,string weekMerge="",string dailyMerge="",string eventMerge="",bool orphanDaily=false,bool orphanEvent=false)
     {
         const string ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         const string rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -74,18 +96,18 @@ internal static class ImportCases
         void Put(string name,string xml){using var w=new StreamWriter(z.CreateEntry(name).Open(),new UTF8Encoding(false));w.Write(xml);}
         string Cell(string a,string v)=>$"<c r='{a}' t='inlineStr'><is><t>{v}</t></is></c>";
         string Row(int n,string cells,bool hidden=false)=>$"<row r='{n}'{(hidden?" hidden='1'":"")}>{cells}</row>";
-        string Sheet(string rows,bool hideColumn=false)=>$"<worksheet xmlns='{ns}'>{(hideColumn?"<cols><col min='3' max='3' hidden='1'/></cols>":"")}<sheetData>{rows}</sheetData></worksheet>";
+        string Sheet(string rows,bool hideColumn=false,string merge="")=>$"<worksheet xmlns='{ns}'>{(hideColumn?"<cols><col min='3' max='3' hidden='1'/></cols>":"")}<sheetData>{rows}</sheetData>{(merge==""?"":$"<mergeCells count='1'><mergeCell ref='{merge}'/></mergeCells>")}</worksheet>";
         Put("xl/workbook.xml",$"<workbook xmlns='{ns}' xmlns:r='{rel}'><sheets><sheet name='{LegacyImport.EventsSheet}' sheetId='1' r:id='rId1'{(hiddenEventSheet?" state='hidden'":"")}/><sheet name='{LegacyImport.TimetableSheet}' sheetId='2' r:id='rId2'/><sheet name='{LegacyImport.DailySheet}' sheetId='3' r:id='rId3'/></sheets></workbook>");
         Put("xl/_rels/workbook.xml.rels","<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"+string.Concat(Enumerable.Range(1,3).Select(i=>$"<Relationship Id='rId{i}' Type='{rel}/worksheet' Target='worksheets/sheet{i}.xml'/>"))+"</Relationships>");
         if(visibleLabels)Put("xl/styles.xml",$"<styleSheet xmlns='{ns}'><numFmts count='1'><numFmt numFmtId='164' formatCode='000'/></numFmts><cellXfs count='2'><xf numFmtId='0'/><xf numFmtId='164'/></cellXfs></styleSheet>");
         Put("xl/sharedStrings.xml",$"<sst xmlns='{ns}'><si><t>A・国語</t><rPh sb='0' eb='1'><t>よみ</t></rPh></si></sst>");
-        Put("xl/worksheets/sheet1.xml",Sheet(Row(1,Cell("B1","2026-04-06")+Cell("C1",academic?"期末考査開始":"架空行事"))+Row(2,Cell("B2","2026-04-06")+(visibleLabels?"<c r='C2' s='1'><v>7</v></c>":Cell("C2","架空行事")),hiddenEvent),hiddenEventColumn));
+        Put("xl/worksheets/sheet1.xml",Sheet(Row(1,Cell("B1","2026-04-06")+Cell("C1",academic?"期末考査開始":"架空行事"))+Row(2,Cell("B2","2026-04-06")+(visibleLabels?"<c r='C2' s='1'><v>7</v></c>":Cell("C2","架空行事")),hiddenEvent)+(orphanEvent?Row(3,Cell("C3","架空日付なし")):""),hiddenEventColumn,eventMerge));
         string week=Row(2,string.Concat("BCDEFGHI".Select((c,i)=>Cell(c+"2",(i+1).ToString()))));
         for(int r=3;r<=8;r++)week+=Row(r,Cell("A"+r,(r-2).ToString())+(r==3?$"<c r='B{r}' t='s'><v>0</v></c>":r==4?(visibleLabels?"<c r='B4' s='1'><v>7</v></c>":Cell("B"+r,"B・国語")):""),hiddenWeek&&r==4);
-        Put("xl/worksheets/sheet2.xml",Sheet(week));
+        Put("xl/worksheets/sheet2.xml",Sheet(week,merge:weekMerge));
         string daily=Row(5,Cell("D5","2026-04-06")+Cell("E5","1")+(broken?"<c r='G5'><f>INDEX(A1:B2,1,1)</f></c>":"<c r='G5' t='str'><f>INDEX(A1:B2,1,1)</f><v>A・国語</v></c>")+(visibleLabels?"<c r='H5' s='1'><v>7</v></c>":Cell("H5","B・国語")))
             +Row(6,Cell("D6","2026-04-07")+Cell("E6","7"))
             +Row(7,Cell("D7","2026-04-08")+Cell("E7","8")+Cell("G7","【考査】")+Cell("H7","A・国語")+(visibleLabels?"<c r='I7' s='1'><v>7</v></c>":Cell("I7","B・国語")));
-        Put("xl/worksheets/sheet3.xml",Sheet(daily));
+        Put("xl/worksheets/sheet3.xml",Sheet(daily+(orphanDaily?Row(8,Cell("G8","架空授業")):""),merge:dailyMerge));
     }
 }
