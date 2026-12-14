@@ -10,7 +10,7 @@ internal sealed partial class DeskWindow
     private LocalGoogleSyncState? localGoogleSync;
     private bool localGoogleBusy;
     private string? activeLocalSyncId;
-    private sealed record LocalSyncRequest(string LocalId,LocalGoogleLink Link,GoogleEditDraft Draft,bool AutomaticTask=false);
+    private sealed record LocalSyncRequest(string LocalId,LocalGoogleLink Link,GoogleEditDraft Draft,bool AutomaticTask=false,bool LegacyTitleOnly=false);
     private readonly Queue<LocalSyncRequest> localSyncQueue=new();
     private bool AutomaticTaskRequestAllowed(LocalSyncRequest request)=>!request.AutomaticTask||localGoogleSync?.AutoTasksEnabled==true&&localGoogleSync.TaskCalendar==request.Link.CalendarId;
     private bool localSyncUiTest;
@@ -125,6 +125,7 @@ internal sealed partial class DeskWindow
                 if(!LocalGoogleReady||privateRosterOpen||updateBusy||!AutomaticTaskRequestAllowed(queued))continue; // durable pending state, explicit retry
                 var current=localGoogleSync!.Links.GetValueOrDefault(queued.LocalId);
                 if(current==null||!current.Enabled||current.Status!="pending"||current.EventId!=queued.Link.EventId||current.CalendarId!=queued.Link.CalendarId)continue;
+                if(queued.LegacyTitleOnly&&(!LegacyTaskMigrationAvailable||current!=queued.Link||LegacyTaskTitleDraft(queued.LocalId,current)!=queued.Draft))continue;
                 try
                 {
                     if(!ValidationProfile.AllowsTitle(queued.Draft.Title)||!googleState!.Session.Calendars.Any(c=>c.Id==current.CalendarId&&c.AccessRole=="owner"&&ValidationProfile.AllowsCalendar(c))||DraftForSyncKey(queued.LocalId,current)!=queued.Draft)continue; // never send a subsequently edited unconfirmed payload
@@ -140,7 +141,7 @@ internal sealed partial class DeskWindow
     }
     private async Task SendLocalGoogleAsync(LocalSyncRequest request)
     {
-        var (localId,link,draft,_)=request;
+        var (localId,link,draft,_,_)=request;
         var initial=googleState!;
         try
         {
@@ -150,6 +151,9 @@ internal sealed partial class DeskWindow
             // Recheck immediately before write, after asynchronous credential refresh.
             var current=localGoogleSync?.Links.GetValueOrDefault(localId);
             if(localSyncCancel||!LocalGoogleReady||!AutomaticTaskRequestAllowed(request)||privateRosterOpen||updateBusy||googleState!=initial||current==null||!current.Enabled||current.Status!="pending"||current.CalendarId!=link.CalendarId||current.EventId!=link.EventId||!OwnedSyncChoices().Any(c=>c.Id==link.CalendarId)||DraftForSyncKey(localId,current)!=draft){googleStatus="ローカル保存済み・送信条件が変わりました。同期待ちを確認してください。";return;}
+            if(request.LegacyTitleOnly&&(!LegacyTaskMigrationAvailable||current!=link||LegacyTaskTitleDraft(localId,current)!=draft)){googleStatus="旧表記の確認内容が変わりました。再確認してください。";return;}
+            // The migration has a verified prior and exactly matching dates, so the existing
+            // conditional PATCH path can only alter summary. A missing remote is not recreated.
             var result=await client.SyncLocalAsync(link.CalendarId,link.EventId,link.Last,draft,access.Token,initial.Session.SelectedIds,access.Scopes,true,true,ct.Token);
             bool ok=(result.State is "applied" or "unchanged")&&result.Observed!=null;
             var state=localGoogleSync!.Copy();
