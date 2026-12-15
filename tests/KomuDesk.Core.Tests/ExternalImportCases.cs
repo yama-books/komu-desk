@@ -62,6 +62,20 @@ internal static class ExternalImportCases
             RejectTarget(extended,"架空学年","6時限外","out of scope period blocked without mutation");
             var unknown=strictPlan.Data.Clone();unknown.Timetables[0].Slots[0].GroupId="unknown-group";
             RejectTarget(unknown,"架空学年","学年不明","unknown grade blocked without mutation");
+            void RejectExcelTarget(SchoolData target,string grade,string expected,string label)
+            {
+                var before=EventImport.ReviewStamp(target);
+                try{WeeklyImport.Prepare(target,version,grade,cells);throw new Exception("accepted: "+label);}
+                catch(InvalidDataException ex){Check(ex.Message.Contains(expected)&&EventImport.ReviewStamp(target)==before,label);}
+            }
+            RejectExcelTarget(strictPlan.Data,"別の架空学年","別学年","Excel other grade replacement blocked");
+            RejectExcelTarget(extended,"架空学年","6時限外","Excel extra period replacement blocked");
+            RejectExcelTarget(unknown,"架空学年","学年不明","Excel unresolved grade blocked");
+            var diff=WeeklyImport.Compare(data,version,plan);
+            Check(diff.Count==42&&diff.Count(x=>x.Change=="追加")==3&&diff.Count(x=>x.Change=="変更なし")==39,"full prepared comparison");
+            var changed=WeeklyImport.Prepare(plan.Data,version,"架空学年",new[]{new WeeklyCell(1,1,"B・数学"),new WeeklyCell(2,2,"A・国語")});
+            var delta=WeeklyImport.Compare(plan.Data,version,changed);
+            Check(delta.Count(x=>x.Change=="授業変更")==1&&delta.Count(x=>x.Change=="追加")==1&&delta.Count(x=>x.Change=="空きに変更")==2&&delta.Count(x=>x.Change=="変更なし")==38,"comparison identifies changed and removed groups");
             void Reject(string input,string label)
             {
                 try{ExternalWeeklyDraft.Read(input);throw new Exception("accepted: "+label);}

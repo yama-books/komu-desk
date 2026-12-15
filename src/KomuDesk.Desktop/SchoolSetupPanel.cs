@@ -26,21 +26,61 @@ internal sealed partial class DeskWindow
         if(demo)return;
         if(data.Timetables.Count==0){Versions();if(data.Timetables.Count==0)return;}
         var file=new OpenFileDialog{Filter="Excel (*.xlsx)|*.xlsx",CheckFileExists=true};if(file.ShowDialog(management??this)!=true)return;
-        try
-        {
-            var cells=WeeklyImport.Read(file.FileName);var w=Dialog("元Excelの時間割を取り込む",780,610);var flow=new GuidedFlow("Excel時間割取り込み","原本は変更せず、指定した版の週間配置だけを置き換えます。",("元データを確認","読み込んだExcelの授業名を確認します。"),("登録先を指定","学年と置き換える時間割の版を選びます。"),("確認して取り込む","新規担当授業と置換コマ数を確認して保存します。"));
-            var top=new StackPanel();var grade=new ComboBox{IsEditable=true,ItemsSource=data.Grades.Select(x=>x.Name).Distinct().ToArray(),Text=data.Grades.Count==1?data.Grades[0].Name:""};
-            var version=new ComboBox{ItemsSource=data.Timetables.Select(t=>new Choice(t.Id,t.Name+" "+t.From+" ～ "+t.To)).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=0};
-            var status=Text("学年と対象版を指定してください。",12,false,Muted);var grid=Table();grid.IsReadOnly=true;foreach(var (label,key) in new[]{("曜日","Weekday"),("時限","Period"),("元の授業名","Label")})grid.Columns.Add(Col(label,key));
-            grid.ItemsSource=cells.Select(c=>new{Weekday=new[]{"日","月","火","水","木","金","土"}[c.Day],c.Period,c.Label}).ToArray();
-            WeeklyPlan? plan=null;string selectedGrade="",selectedVersion="",reviewedData="";Button? apply=null;Button? previewAction=null;
-            void Stage(bool ready){flow.Stage(ready?3:2);if(apply!=null){apply.IsEnabled=ready;FlowActionEmphasis(apply,ready);}if(previewAction!=null)FlowActionEmphasis(previewAction,!ready);}
-            void Invalidate(){plan=null;reviewedData="";status.Text="登録先を確認してプレビューしてください。";Stage(false);}
-            void Preview(){try{selectedGrade=grade.Text;selectedVersion=(string)version.SelectedValue;plan=WeeklyImport.Prepare(data,selectedVersion,selectedGrade,cells);reviewedData=EventImport.ReviewStamp(data);status.Text=$"{cells.Count}コマ / 新規担当授業 {plan.AddedGroups} / 置換前 {plan.ReplacedSlots}コマ。確定実績は保持します。";Stage(true);flow.Reveal(flow.Third);}catch(Exception ex){plan=null;Stage(false);Error(ex);}}
-            grid.Height=210;flow.Put(flow.First,Text("元の「時間割（入力）」シート · "+cells.Count+"コマ",13,true),grid);Field(top,"学年",grade);Field(top,"置き換える時間割の版",version);previewAction=ImportAction("取り込み内容を確認",Preview);Add(top,Text("別学年を含む表は個別編集で調整してください。",12,false,Muted),previewAction);flow.Put(flow.Second,top);grade.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>Invalidate()));version.SelectionChanged+=(_,_)=>Invalidate();
-            var footer=new WrapPanel();apply=ImportAction("時間割を取り込む",()=>{if(plan==null||selectedGrade!=grade.Text||selectedVersion!=(string)version.SelectedValue){Invalidate();return;}if(reviewedData!=EventImport.ReviewStamp(data)){Invalidate();status.Text="元の予定・設定が変更されました。再確認してください。";return;}if(MessageBox.Show(w,"選択中の時間割の週間配置を置き換えます。授業実績は維持します。","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;if(reviewedData!=EventImport.ReviewStamp(data)){Invalidate();status.Text="元の予定・設定が変更されました。再確認してください。";return;}if(Commit(plan.Data))w.Close();});apply.IsEnabled=false;Add(footer,apply,ImportAction("取消",w.Close,false));flow.Put(flow.Third,status,footer);Stage(false);w.Content=flow.View();w.ShowDialog();
-        }
+        try{ReviewWeeklyCells(WeeklyImport.Read(file.FileName));}
         catch(Exception ex){Error(ex);}
+    }
+    private void ReviewWeeklyCells(IReadOnlyList<WeeklyCell> cells)
+    {
+        var w=Dialog("元Excelの時間割を取り込む",800,650);
+        var flow=new GuidedFlow("Excel時間割取り込み","原本は変更せず、単一学年・全42枠の週間配置だけを置き換えます。",
+            ("元データを確認","読み込んだExcelの授業名を確認します。空欄は空きとして扱います。"),
+            ("登録先を指定","学年と対象版を明示選択してください。別学年や6時限外の授業を含む版は置換できません。"),
+            ("確認して取り込む","全42枠の差分、空きに変わる授業、確定実績の保全を確認します。"));
+        var top=new StackPanel();var grade=new ComboBox{IsEditable=true,ItemsSource=data.Grades.Select(x=>x.Name).Distinct().ToArray(),Text=data.Grades.Count==1?data.Grades[0].Name:""};
+        var version=new ComboBox{ItemsSource=data.Timetables.Select(t=>new Choice(t.Id,t.Name+" "+t.From+" ～ "+t.To)).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=-1};
+        var status=Text("学年と対象版を指定してください。",12,false,Muted);status.TextWrapping=TextWrapping.Wrap;
+        var grid=Table();grid.IsReadOnly=true;grid.Height=180;foreach(var (label,key) in new[]{("曜日","Weekday"),("時限","Period"),("元の授業名","Label")})grid.Columns.Add(Col(label,key));
+        grid.ItemsSource=cells.Select(c=>new{Weekday=new[]{"日","月","火","水","木","金","土"}[c.Day],c.Period,c.Label}).ToArray();
+        var diff=Table();diff.IsReadOnly=true;diff.Height=240;foreach(var (label,key) in new[]{("曜日","Weekday"),("時限","Period"),("現在","Before"),("取り込み案","After"),("変更","Change")})diff.Columns.Add(Col(label,key));
+        var onlyChanges=new CheckBox{Content="変更のある枠だけ表示",IsEnabled=false};
+        var consent=new CheckBox{Content="元Excelと全42枠、対象版を照合しました",IsEnabled=false};
+        WeeklyPlan? plan=null;IReadOnlyList<WeeklySlotReview> comparison=Array.Empty<WeeklySlotReview>();string selectedGrade="",selectedVersion="",reviewedData="";
+        Button? apply=null,previewAction=null;
+        void Filter(){diff.ItemsSource=onlyChanges.IsChecked==true?comparison.Where(x=>x.Change!="変更なし").ToArray():comparison;}
+        void Stage()
+        {
+            flow.Stage(plan!=null?3:2);diff.Visibility=plan==null?Visibility.Collapsed:Visibility.Visible;onlyChanges.IsEnabled=consent.IsEnabled=plan!=null;
+            if(apply!=null){apply.IsEnabled=plan!=null&&consent.IsChecked==true;FlowActionEmphasis(apply,apply.IsEnabled);}
+            if(previewAction!=null){previewAction.IsEnabled=!string.IsNullOrWhiteSpace(grade.Text)&&version.SelectedValue is string;FlowActionEmphasis(previewAction,plan==null);}
+        }
+        void Invalidate(string message="登録先を確認してプレビューしてください。")
+        {plan=null;reviewedData="";comparison=Array.Empty<WeeklySlotReview>();consent.IsChecked=false;onlyChanges.IsChecked=false;Filter();status.Text=message;Stage();}
+        bool Current()=>plan!=null&&selectedGrade==grade.Text&&selectedVersion==(version.SelectedValue as string)&&reviewedData==EventImport.ReviewStamp(data);
+        void Preview()
+        {
+            Invalidate();
+            try
+            {
+                selectedGrade=grade.Text;selectedVersion=(string)version.SelectedValue;
+                var candidate=WeeklyImport.Prepare(data,selectedVersion,selectedGrade,cells);
+                comparison=WeeklyImport.Compare(data,selectedVersion,candidate);Filter();
+                reviewedData=EventImport.ReviewStamp(data);plan=candidate;
+                status.Text=$"置換前 {candidate.ReplacedSlots}コマ → 置換後 {cells.Count}コマ / 追加 {comparison.Count(x=>x.Change=="追加")} / 授業変更 {comparison.Count(x=>x.Change=="授業変更")} / 空きに変更 {comparison.Count(x=>x.Change=="空きに変更")} / 新規担当授業 {candidate.AddedGroups}。確定実績は保持します。";
+                Stage();flow.Reveal(flow.Third);
+            }
+            catch(Exception ex){Invalidate(ex is InvalidDataException?ex.Message:"時間割または登録先を確認してください。");}
+        }
+        flow.Put(flow.First,Text("元の「時間割（入力）」シート · "+cells.Count+"コマ",13,true),grid);
+        Field(top,"学年",grade);Field(top,"置き換える時間割の版",version);previewAction=ImportAction("取り込み内容を確認",Preview);Add(top,previewAction);flow.Put(flow.Second,top);
+        var footer=new WrapPanel();apply=ImportAction("時間割を取り込む",()=>{
+            if(!Current()||consent.IsChecked!=true){Invalidate("元の予定・設定または登録先が変更されました。再確認してください。");return;}
+            if(MessageBox.Show(w,"選択した版の週間配置を全置換します。確定実績は維持します。","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            if(!Current()||consent.IsChecked!=true){Invalidate("確認中に変更がありました。再確認してください。");return;}
+            if(Commit(plan!.Data))w.Close();
+        });Add(footer,apply,ImportAction("取消",w.Close,false));flow.Put(flow.Third,status,onlyChanges,diff,consent,footer);
+        grade.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>Invalidate()));grade.SelectionChanged+=(_,_)=>Invalidate();version.SelectionChanged+=(_,_)=>Invalidate();
+        consent.Checked+=(_,_)=>Stage();consent.Unchecked+=(_,_)=>Stage();onlyChanges.Checked+=(_,_)=>Filter();onlyChanges.Unchecked+=(_,_)=>Filter();
+        Stage();w.Content=flow.View();w.ShowDialog();
     }
     private void PaintWeekly()
     {
@@ -243,6 +283,24 @@ internal sealed partial class DeskWindow
         });
         ModalCheck("週間時間割・かんたん入力",PaintWeekly,w=>{Click(w,"時限 1 0");Click(w,"保存");});
         if(data.Timetables[0].Slots.Count!=1)throw new Exception("weekly painting");
+        ModalCheck("元Excelの時間割を取り込む",()=>ReviewWeeklyCells(new[]{new WeeklyCell(1,2,"A・架空科目")}),w=>{
+            var preview=Find<Button>(w,"取り込み内容を確認");var apply=Find<Button>(w,"時間割を取り込む");
+            if(preview.IsEnabled||apply.IsEnabled)throw new Exception("weekly review target must be explicit");
+            Find<ComboBox>(w,"学年").Text="架空学年";Find<ComboBox>(w,"置き換える時間割の版").SelectedValue=data.Timetables[0].Id;
+            Click(w,"取り込み内容を確認");
+            var diff=Walk(w).OfType<DataGrid>().Single(g=>g.Items.Count==42);
+            if(!diff.IsVisible||apply.IsEnabled)throw new Exception("weekly full comparison and consent");
+            var filter=Walk(w).OfType<CheckBox>().Single(x=>Equals(x.Content,"変更のある枠だけ表示"));filter.IsChecked=true;
+            if(diff.Items.Count!=2)throw new Exception("weekly changed-only view");
+            var consent=Walk(w).OfType<CheckBox>().Single(x=>Equals(x.Content,"元Excelと全42枠、対象版を照合しました"));consent.IsChecked=true;
+            if(!apply.IsEnabled)throw new Exception("weekly review consent");
+            var stale=new Todo{Title="架空時間割確認競合"};data.Tasks.Add(stale);Click(w,"時間割を取り込む");
+            if(apply.IsEnabled||consent.IsChecked==true||data.Timetables[0].Slots.Count!=1)throw new Exception("weekly review stale");
+            data.Tasks.Remove(stale);Click(w,"取り込み内容を確認");consent.IsChecked=true;
+            Find<ComboBox>(w,"学年").Text="別の架空学年";if(apply.IsEnabled)throw new Exception("weekly target invalidation");
+            Click(w,"取り込み内容を確認");if(apply.IsEnabled||consent.IsEnabled)throw new Exception("weekly cross-grade target rejected");
+            w.Close();
+        });
         ModalCheck("外部作成の時間割",()=>ImportExternalWeeklyCore(true),w=>{
             var input=Find<TextBox>(w,"外部時間割貼り付け欄");var preview=Find<Button>(w,"全42枠を確認");var apply=Find<Button>(w,"時間割を取り込む");
             if(preview.IsEnabled||apply.IsEnabled)throw new Exception("external blank state");
