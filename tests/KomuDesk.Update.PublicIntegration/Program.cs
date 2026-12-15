@@ -20,8 +20,8 @@ try
     using var ct=new CancellationTokenSource(TimeSpan.FromMinutes(8));
     using var client=new UpdateClient();
     var offer=await client.Check(UpdateInstall.Current,ct.Token)??throw new Exception("No update found");
-    if(offer.Version!=new Version(0,1,44))throw new Exception("Unexpected release "+offer.Tag);
-    if(UpdateInstall.Current!=new Version(0,1,43)||offer.Tag!="v0.1.44-preview"||!offer.Digest.Equals(Environment.GetEnvironmentVariable("EXPECTED_M20_DIGEST"),StringComparison.OrdinalIgnoreCase))throw new Exception("Unexpected source or exact asset");
+    if(offer.Version!=new Version(0,1,45))throw new Exception("Unexpected release "+offer.Tag);
+    if(UpdateInstall.Current!=new Version(0,1,44)||offer.Tag!="v0.1.45-preview"||!offer.Digest.Equals(Environment.GetEnvironmentVariable("EXPECTED_M20_DIGEST"),StringComparison.OrdinalIgnoreCase))throw new Exception("Unexpected source or exact asset");
     Console.WriteLine("PASS old updater real public release discovery and digest");
     var staged=await client.Stage(offer,ct.Token,new Progress<UpdateStageProgress>());
     if(!UpdateInstall.IsManaged(staged,out var version)||version!=offer.Version)throw new Exception("Staging invalid");

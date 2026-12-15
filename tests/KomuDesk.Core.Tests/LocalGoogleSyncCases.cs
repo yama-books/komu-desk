@@ -37,6 +37,17 @@ internal static class LocalGoogleSyncCases
         var noMemo=changed with{Description=null};var noMemoUpdated=await Sync(memoCreated.Observed,noMemo);
         Check(noMemoUpdated.State=="applied"&&fake.Description=="架空共有メモ"&&!fake.Body.Contains("description"),"nonshared update preserves remote memo");
         var clear=await Sync(noMemoUpdated.Observed,noMemo with{Description=""});Check(clear.State=="applied"&&fake.Description=="","explicit shared empty memo clears description");
+        var legacy=draft with{Title="【完了タスク】架空移行（期限なし）",Description="架空の既存メモ"};
+        var legacySaved=await Sync(clear.Observed,legacy);
+        var migrated=legacy with{Title="✓ 架空移行",Description=null};
+        int posts=fake.Posts,patches=fake.Patches;
+        var titleUpdate=await Sync(legacySaved.Observed,migrated);
+        using(var doc=JsonDocument.Parse(fake.Body))Check(titleUpdate.State=="applied"&&doc.RootElement.EnumerateObject().Select(x=>x.Name).SequenceEqual(new[]{"summary"})&&fake.Description=="架空の既存メモ"&&fake.Posts==posts&&fake.Patches==patches+1&&fake.Start==legacy.Start&&fake.End==legacy.End,"legacy title migration summary-only patch");
+        Check((await Sync(legacySaved.Observed,migrated)).State=="unchanged"&&fake.Patches==patches+1,"legacy title migration idempotent");
+        fake.Version++;fake.Title="架空外部変更";
+        Check((await Sync(titleUpdate.Observed,migrated)).State=="conflict"&&fake.Patches==patches+1,"legacy migration conflict not overwritten");
+        fake.Exists=false;
+        Check((await Sync(legacySaved.Observed,migrated)).State=="conflict"&&fake.Posts==posts,"legacy migration missing remote never recreated");
         return passed;
     }
     sealed class Fake:HttpMessageHandler

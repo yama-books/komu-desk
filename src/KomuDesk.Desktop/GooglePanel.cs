@@ -186,7 +186,15 @@ internal sealed partial class DeskWindow
         retryControl=retry;retry.Visibility=ValidationProfile.PreviewSync?Visibility.Visible:Visibility.Collapsed;
         writeSummary.Visibility=ValidationProfile.PreviewSync?Visibility.Visible:Visibility.Collapsed;
         var statusCard=new StackPanel();Add(statusCard,status,writeSummary,retry,stop);var statusStep=new ImportStep(3,"同期状態を確認","取得結果と同期待ちを確認します。");statusStep.Body.Children.Add(statusCard);
-        var automatic=Btn("今後のタスクを自動同期する設定",()=>{ConfigureTaskSync(w);status.Text=googleStatus;});automatic.Visibility=ValidationProfile.PreviewSync?Visibility.Visible:Visibility.Collapsed;var writeOptions=new StackPanel();Add(writeOptions,automatic,bulk);var writeCard=new Expander{Header="予定・タスクの送信設定",Content=writeOptions,Visibility=ValidationProfile.PreviewSync?Visibility.Visible:Visibility.Collapsed};selectCard.Children.Add(writeCard);buttons.Add(automatic);
+        var automatic=Btn("今後のタスクを自動同期する設定",()=>{ConfigureTaskSync(w);status.Text=googleStatus;});automatic.Visibility=ValidationProfile.PreviewSync?Visibility.Visible:Visibility.Collapsed;var writeOptions=new StackPanel();Add(writeOptions,automatic,bulk);
+        if(LegacyTaskMigrationAvailable)
+        {
+            var migrate=ActionButton("旧タスク表記を更新（今回限定）",()=>{
+                if(!LocalGoogleReady){status.Text="先に書き込み権限を確認してください。";return Task.CompletedTask;}
+                BulkGoogleSync(w,legacyTitleOnly:true);status.Text=googleStatus;Build();ButtonStates();return Task.CompletedTask;
+            });
+            writeOptions.Children.Add(migrate);
+        }var writeCard=new Expander{Header="予定・タスクの送信設定",Content=writeOptions,Visibility=ValidationProfile.PreviewSync?Visibility.Visible:Visibility.Collapsed};selectCard.Children.Add(writeCard);buttons.Add(automatic);
         var maintenance=new Expander{Header="連携の解除",Content=disconnect,Margin=new Thickness(5)};
         Add(p,Text(ValidationProfile.Isolated?"Google Calendar · M20検収専用":"Google Calendar",22,true),Text(ValidationProfile.PreviewSync?"予定同期（試用） · 保存・一括確認時に送信":GoogleEditBuildEnabled?"限定編集の検証版 · 操作したときのみ外部通信します。":"読み取り専用 · 操作したときのみ外部通信します。",12,false,Muted),connectStep.Card,selectStep.Card,statusStep.Card,maintenance,Tool("close","閉じる",w.Close));
         w.Closing+=(_,e)=>{if(operation!=null){operation.Cancel();e.Cancel=true;status.Text="中止処理中…";}};
