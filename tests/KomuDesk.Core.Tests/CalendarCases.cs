@@ -29,14 +29,22 @@ internal static class CalendarCases
         Check(refreshed.Calendars.Count==1&&refreshed.SelectedIds.Count==1,"calendar list selection retained");
         try{await client.SyncAsync(session with {SelectedIds=new(){"not-listed"}},new DateTime(2026,4,1),new DateTime(2026,4,30),CancellationToken.None);throw new Exception("unknown calendar accepted");}
         catch(ArgumentException){Check(true,"unknown calendar rejected");}
+        foreach(var reason in new[]{"invalid_grant","access_denied","invalid_client","unauthorized_client","admin_policy_enforced","PRIVATE_CANARY"})
+        {
+            var bad=new Fake{TokenError=reason};using var denied=new GoogleCalendarClient(bad);
+            try{await denied.RefreshListAsync(session,CancellationToken.None);throw new Exception("token failure accepted");}
+            catch(GoogleAuthException ex){Check(ex.Reason==(reason=="PRIVATE_CANARY"?"unknown":reason)&&!ex.Message.Contains("PRIVATE_CANARY")&&bad.Calls.Count==1,"oauth safe error and no calendar GET: "+(reason=="PRIVATE_CANARY"?"unknown":reason));}
+        }
         return passed;
     }
     private sealed class Fake:HttpMessageHandler
     {
         public List<(string Method,string Host,string Query)> Calls {get;}=new();
+        public string? TokenError {get;init;}
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r,CancellationToken ct)
         {
             var u=r.RequestUri!;Calls.Add((r.Method.Method,u.Host,u.Query));
+            if(u.Host=="oauth2.googleapis.com"&&TokenError!=null)return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest){Content=new StringContent(JsonSerializer.Serialize(new{error=TokenError,error_description="PRIVATE_CANARY"}),Encoding.UTF8,"application/json")});
             string content;
             if(u.Host=="oauth2.googleapis.com"&&u.AbsolutePath=="/token"&&r.Method==HttpMethod.Post)
                 content="""{"access_token":"fictional-token"}""";

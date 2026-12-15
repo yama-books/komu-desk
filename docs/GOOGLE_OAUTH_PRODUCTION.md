@@ -49,3 +49,6 @@ App Factory TECH_ASSETS の AUTH にOAuth本番化の運用チェックリスト
 - https://support.google.com/cloud/answer/13464323
 
 追加の公式参照: https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance および https://developers.google.com/identity/verification/authentication-verification 。
+
+## 実装第2段階（2026-12-15）
+App FactoryのPAGES_ACTIONS_DEFAULTを参照し、site-draft/oauth の4ファイルだけを明示allowlistで検査・出力する scripts/build_oauth_site.py と専用CIを追加。通常PRはプレビューartifactのみ。mainで明示workflow_dispatch、publish=true、最終原稿のdraft/noindex除去、既存PagesのSource確認、github-pages環境の所有者承認を満たす場合だけ公開ジョブへ進む。現原稿では公開ビルドが失敗する設計。Pages enablement/環境設定は未実施、全Repoを公開artifactにしない。認証UIの通常案内から管理者向けOAuth設定を分離し、既存ユーザーに再認証ラベル、OAuthの固定エラー分類と復旧メッセージを追加。raw応答/秘密/URLを表示しない。合成6ケースで失敗時にCalendar GETしないことを検査。アカウント切替や旧リンク保全、scope、データ保存、送信処理は未変更。PR #66とGooglePanel.csの近接変更を統合時に照合する。Google Cloud実画面の読取は接続サービスの残高不足により未開始。支払い、設定、審査、公開なし。

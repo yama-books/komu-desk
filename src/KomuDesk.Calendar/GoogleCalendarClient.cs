@@ -50,6 +50,20 @@ public sealed record GoogleEvent(string CalendarId,string Id,string Title,string
 public sealed record CalendarSnapshot(string From,string To,DateTimeOffset LastSuccessUtc,List<GoogleEvent> Events);
 public sealed record CalendarSession(DesktopCredential Credential,string RefreshToken,List<CalendarChoice> Calendars,List<string> SelectedIds,bool EditMode=false,string GrantedScopes="");
 public sealed record GoogleEditAccess(string Token,string Scopes);
+// Only fixed, safe messages cross the Calendar/UI boundary; never display
+// provider error_description, response bodies, URLs, credentials or tokens.
+public sealed class GoogleAuthException : InvalidOperationException
+{
+    public string Reason {get;}
+    internal GoogleAuthException(string reason):base(reason switch
+    {
+        "access_denied"=>"Googleで認証が許可されませんでした。本人の許可・管理者の制限・テストユーザー登録を確認してください。",
+        "invalid_grant"=>"Google認証の期限切れ、取消、または認証コードの失効です。再認証してください。",
+        "invalid_client" or "unauthorized_client"=>"アプリのGoogle認証設定を管理者に確認してください。",
+        "admin_policy_enforced"=>"組織のGoogle Workspace管理者による利用制限を確認してください。",
+        _=>"Google認証を完了できませんでした。通信状況・設定・再認証を確認してください。"
+    }){Reason=reason is "access_denied" or "invalid_grant" or "invalid_client" or "unauthorized_client" or "admin_policy_enforced"?reason:"unknown";}
+}
 public sealed class GoogleCalendarClient : IDisposable
 {
     private const string AuthEndpoint="https://accounts.google.com/o/oauth2/v2/auth";
@@ -76,7 +90,13 @@ public sealed class GoogleCalendarClient : IDisposable
     {
         using var content=new FormUrlEncodedContent(form);
         using var response=await http.PostAsync(TokenEndpoint,content,ct);
-        if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Google認証を完了できませんでした。設定または再認証を確認してください。");
+        if(!response.IsSuccessStatusCode)
+        {
+            string reason="";
+            try{using var error=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));if(error.RootElement.ValueKind==JsonValueKind.Object)reason=Value(error.RootElement,"error");}
+            catch(JsonException){}
+            throw new GoogleAuthException(reason);
+        }
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
     }
     public async Task<CalendarSession> LoginAsync(DesktopCredential credential,Action<string> openBrowser,CancellationToken token,bool editMode=false)
@@ -145,7 +165,7 @@ public sealed class GoogleCalendarClient : IDisposable
             byte[] header=Encoding.ASCII.GetBytes($"HTTP/1.1 {(accepted?"200 OK":"400 Bad Request")}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: {message.Length}\r\nConnection: close\r\n\r\n");
             try{await stream.WriteAsync(header,ct);await stream.WriteAsync(message,ct);}catch(IOException){}
             if(accepted)return args["code"];
-            if(matches&&args.ContainsKey("error"))throw new InvalidOperationException("Google認証が取り消されました。");
+            if(matches&&args.TryGetValue("error",out var error))throw new GoogleAuthException(error);
         }
     }
     private async Task<string> Access(CalendarSession session,CancellationToken ct)

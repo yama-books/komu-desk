@@ -1,0 +1,53 @@
+name: OAuth information site check
+on:
+  pull_request:
+    paths:
+      - 'site-draft/oauth/**'
+      - 'scripts/build_oauth_site.py'
+      - '.github/workflows/oauth-pages.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish reviewed final pages (owner approval required)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build explicit static allowlist
+        run: python3 scripts/build_oauth_site.py --output oauth-preview
+      - name: Archive preview (not a public site)
+        uses: actions/upload-artifact@v4
+        with:
+          name: oauth-site-preview
+          path: oauth-preview/
+          if-no-files-found: error
+  prepare-publication:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refuse draft content
+        run: python3 scripts/build_oauth_site.py --publication --output oauth-public
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: oauth-public/
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: prepare-publication
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy reviewed pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -23,3 +23,5 @@ APP-034 / PR #67。秘密値・実アカウント名・個別のプロジェク�
 - 一般配布可能：上記に加えアプリの通信/アカウント切替/データ保全の検収と配布承認。
 
 公式情報: [状態](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview) / [ブランド](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification) / [機密性の高いスコープ](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification) / [Calendar権限](https://developers.google.com/workspace/calendar/api/auth)。
+
+実装追加：PR内の専用OAuthページ検査CIはdraft artifactまで。最終公開は所有者による連絡先・原稿・ドメイン確認後にmainで手動実行。Pages Sourceの変更は別承認。

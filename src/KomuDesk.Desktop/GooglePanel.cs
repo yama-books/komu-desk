@@ -46,7 +46,7 @@ internal sealed partial class DeskWindow
         var p=new StackPanel();Add(p,Text("Google連携",24,true),Text(GoogleEditBuildEnabled&&googleState?.Session.EditMode==true?"所有カレンダーへの予定同期 · 読み取りは手動同期":"予定の読み取り専用 · 手動同期",12,false,Muted));
         var state=new StackPanel();Add(state,Text(googleState==null?"未連携":"認証済み",20,true),Text(demo?"デモ · 通信なし":googleStatus,13,false,Muted),Text("同期対象期間  "+data.YearFrom+" ～ "+data.YearTo,12));
         var snapshot=googleState?.Snapshot;state.Children.Add(Text(snapshot==null?"保存済み予定：未取得":"保存済み予定："+snapshot.Events.Count+"件 / 最終取得 "+snapshot.LastSuccessUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm"),12,false,Muted));p.Children.Add(CardBox(state));
-        var steps=new StackPanel();Add(steps,Text("連携の手順",16,true),Text("1  OAuth設定（管理者が初回のみ）"),Text("2  Googleアカウントで認証"),Text("3  対象カレンダーを選んで同期"),Primary("connection","連携・同期設定を開く",()=>modal(GoogleSettings)));p.Children.Add(CardBox(steps));
+        var steps=new StackPanel();Add(steps,Text("連携の手順",16,true),Text("1  Googleアカウントで認証"),Text("2  表示するカレンダーを選ぶ"),Text("3  同期して予定を確認"),Primary("connection","連携・同期設定を開く",()=>modal(GoogleSettings)));p.Children.Add(CardBox(steps));
         var privacy=new StackPanel();Add(privacy,Text("データの取り扱い",16,true),Text("認証情報と取得済み予定はこのPCに保存します。"+(ValidationProfile.PreviewSync?"予定同期は試用機能です。個別チェックまたは一括確認した通常予定・タスクだけ送信します。実際の名列・出欠等を扱う端末での通信検収は未完了です。":GoogleEditBuildEnabled?"所有予定の限定編集は検証モードでのみ利用可能です。":"Googleへの書き込みは無効です。")+" Google Tasks連携は行いません。",13,false,Muted));p.Children.Add(CardBox(privacy));return PageScroll(p);
     }
     private void GoogleSettings()=>GoogleSettings(null);
@@ -59,7 +59,7 @@ internal sealed partial class DeskWindow
         if(owner!=null&&owner!=w)w.Owner=owner;
         var p=new StackPanel{Margin=new Thickness(14)};
         var choices=new StackPanel{Margin=new Thickness(0,6,0,6)};
-        var status=Text(googleStatus,13,false,Muted);
+        var status=Text(googleStatus,13,false,Muted);status.TextWrapping=TextWrapping.Wrap;
         var writeSummary=Text("",12,false,Muted);writeSummary.TextWrapping=TextWrapping.Wrap;
         Button? retryControl=null;
         var selection=new List<(string Id,CheckBox Box)>();
@@ -87,6 +87,7 @@ internal sealed partial class DeskWindow
             choices.IsEnabled=false;status.Text="処理中…";
             try{await task(cts.Token);status.Text=googleStatus;Build();}
             catch(OperationCanceledException){googleStatus="処理を中止しました。保存済み予定を維持します。";status.Text=googleStatus;}
+            catch(GoogleAuthException ex){googleStatus=ex.Message+" 保存済みの予定は維持しています。";status.Text=googleStatus;}
             catch(Exception){googleStatus="連携処理に失敗しました。保存済みの予定は維持しています。";status.Text=googleStatus;}
             finally{operation=null;ButtonStates();choices.IsEnabled=true;RefreshAutomaticAcademicGoogle();Render();refreshManagement?.Invoke();}
         }
@@ -101,16 +102,16 @@ internal sealed partial class DeskWindow
         var details=new Expander{Header="開発者・管理者用の認証設定",Content=detailsPanel,Margin=new Thickness(0,8,0,8)};
         void ConfigDisplay()
         {
-            try{configStatus.Text=GoogleClientConfig.Resolve(googleState?.Session)==null?"共有用OAuth設定がまだありません。管理者が一度準備してください。":"OAuth設定済み · ブラウザ認証可能";}
+            try{configStatus.Text=GoogleClientConfig.Resolve(googleState?.Session)==null?"共有用OAuth設定がまだありません。管理者が一度準備してください。":"ブラウザで認証できます。";}
             catch{configStatus.Text="認証設定を読み込めません。詳細設定から再登録してください。";}
         }
         var editAuth=new CheckBox{Content=ValidationProfile.PreviewSync?"ローカル予定をGoogleにも保存できるようにする（試用）":"所有カレンダーの限定編集権限を追加する（検証用）",IsChecked=false,Visibility=GoogleEditBuildEnabled?Visibility.Visible:Visibility.Collapsed};
-        var login=ActionButton("Googleカレンダーと連携する",async ()=>
+        var login=ActionButton(googleState==null?"Googleカレンダーと連携する":"Googleで再認証する",async ()=>
         {
             DesktopCredential? credential;
             try{credential=GoogleClientConfig.Resolve(googleState?.Session);}
             catch{status.Text="認証設定を読み込めません。詳細設定から再登録してください。";details.IsExpanded=true;return;}
-            if(credential==null){status.Text="共有用OAuthクライアントが未設定です。管理者に確認してください。";details.IsExpanded=true;return;}
+            if(credential==null){status.Text="この配布版には認証設定がありません。管理者に確認してください。";details.IsExpanded=true;return;}
             bool editing=GoogleEditBuildEnabled&&editAuth.IsChecked==true;
             if(editing&&ValidationProfile.PreviewSync&&MessageBox.Show(w,"この機能は実機通信検収前の試用機能です。機密情報のない環境・所有カレンダーでのみお試しください。学校端末の利用許可を確認してください。名列・出欠等の実データを扱う環境での有効化はまだ行わないでください。","予定同期（試用）",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             if(MessageBox.Show(w,"既定のブラウザでGoogle公式認証ページを開きます。"+(editing?"所有予定の編集権限を追加します。":"予定の読み取りのみ許可します。")+"既存の連携は成功後に置き換えます。学校の許可を確認して進めてください。","Googleカレンダー連携",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
@@ -134,7 +135,7 @@ internal sealed partial class DeskWindow
             {
                 if(MessageBox.Show(w,"このPCにOAuthクライアント設定を登録します。既存の予定・認証セッションは成功した再認証まで維持します。","認証設定",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
                 GoogleClientConfig.Save(DesktopCredential.Read(file.FileName));
-                status.Text="設定を登録しました。Googleカレンダーと連携する、を押してください。";
+                status.Text="設定を登録しました。上のGoogle認証ボタンを押してください。";
                 ConfigDisplay();details.IsExpanded=false;
             }
             catch{status.Text="デスクトップアプリ用OAuth設定を読み込めませんでした。";}
