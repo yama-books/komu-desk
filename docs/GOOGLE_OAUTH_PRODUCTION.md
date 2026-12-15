@@ -1,0 +1,44 @@
+# APP-034 Google OAuth 本番化・審査準備
+2026-12-15 JST / 設計候補、承認・公開・実通信未実施。対象コード main f782075621d93ca76efef10124d98c49ddd0b872。v0.1.45候補 PR #66 と分離する。
+
+## 目的と判断
+利用者ごとのテストユーザー登録をなくし、通常のブラウザ認証→表示カレンダー選択→同期で利用可能にする。KOMU DESKのローカルファースト方針を維持する。Googleアカウントはアプリ全体へのログインではなく任意のCalendar連携に限定する。
+
+- Google Auth Platform > Audience: External / Testing は許可リスト100人、テスト由来の更新トークン期限（Calendarでは通常7日）。External / In production は許可リスト不要。ただし機密/制限付きスコープの未確認警告・累計100新規利用者上限が残り得る。少人数例外は限定運用に留め、一般配布前はブランド及び必要なスコープの審査を完了する。Personal mode、Internal、別プロジェクトへの分散で審査を回避しない。学校Workspace管理者の制限は別。
+- 既存配布用OAuthクライアントをConsoleのClientsと配布資産の由来で照合し、開発/本番のプロジェクトを分離する計画を作る。既存利用者への影響、再認証、審査状況を確認するまで現行クライアントの削除・再作成や切替を行わない。OAuthクライアント設定は承認済みの配布工程から供給。Webサーバーの秘密、ユーザートークンを同梱・公開しない。インストール型client secretは機密保持の根拠にしない。
+- 本番ステータス変更、ドメイン取得/公開、OAuth審査申請、実アカウント試験、アプリ配布は独立ゲート。現時点でConsoleの実プロジェクト/設定/権限/配布済みクライアント同一性は未照合。
+
+## 進め方
+1. Console [Audience](https://console.cloud.google.com/auth/audience)・[Clients](https://console.cloud.google.com/auth/clients)・[Data Access](https://console.cloud.google.com/auth/scopes)・[Branding](https://console.cloud.google.com/auth/branding)・[Verification Center](https://console.cloud.google.com/auth/verification) を所有者が確認。Calendar API、有効なDesktop client、External、Publishing status、各scope分類、審査状況、100上限の現況、連絡先を記録（実値は公開Repoに書かない）。
+2. アプリ紹介、プライバシーポリシー、利用条件を同一の管理ドメインで公開できるよう準備。候補は既存の所有ドメインまたはGitHub Pages（専用ドメイン所有確認の可否をSearch Consoleで実査。github.io共有ドメインの承認可否を仮定しない）。本PRの site-draft は公開用原稿のみ、Pages設定・DNS変更なし。連絡先/管理主体/最終発効日を所有者確認し、公開直前に最新版の動作と照合。
+3. 所有者承認後、既存利用者への影響を確認してAudienceのPublish app。未審査状態での広域配布はしない。限定少人数の試験で事前登録不要・認証更新・管理者制限を確認。認証失敗で旧キャッシュや旧セッションを不用意に破棄しない。
+4. ブランド審査、結果確認・Publish branding、Data Accessの分類を再確認しVerification Centerから必要なscope審査を申請。必要な公開URL、英語の用途説明、未登録の合成カレンダーで認可/各権限利用を示す限定公開動画を用意。Googleからの追加要求は確認して対応。完了日・成功を予測しない。
+5. 同期の簡略化は別の実装PRで行う。通常の3段階と詳細設定の分離、認証設定が同梱されていれば利用者によるJSON設定不要。同期に必要な範囲だけ取得。読取が既定、書込は個別明示選択→完全な再認証（Desktopのincremental authを仮定しない）。中止・拒否・期限切れ・認証エラーは説明と復旧操作を表示する。認証/再認証だけで予定送信しない。カレンダーID/リンクを使ってアカウント切替を推測せず、別アカウント又はクライアントへの切替時に旧同期リンク・自動同期設定を隔離/失効する方式を先に設計する。既存の権限・scope・Google通信許可範囲を変更しない。
+
+## 現行コードと審査用scope説明（英語原稿）
+| scope | Justification |
+|---|---|
+| https://www.googleapis.com/auth/calendar.calendarlist.readonly | List calendars accessible to the user, so the user can select calendars to display. The list includes calendar IDs, names and access roles. No calendar creation or subscription changes. |
+| https://www.googleapis.com/auth/calendar.events.readonly | Read event summaries, dates and times for selected calendars within the configured academic year and display them beside locally maintained schedules. Read-only access is the default; calendar list access alone does not expose events. |
+| https://www.googleapis.com/auth/calendar.events.owned | Optional, explicit write mode for creating and updating ordinary events and mirroring local tasks as all-day events in selected calendars owned by the user. The app verifies ownership, stable IDs, prior observations and ETags, with no Google Tasks API and no event deletion operation. The scope itself also authorizes deletion; the app does not implement it. Read-only scopes cannot create or update events. |
+分類はConsoleの現物を確認。取得の通常projectionは一覧ID/名称/role及び予定ID/summary/start/end/status。書込前照合は対象単発予定のdescription・ETag・主催/参加者有無等の適格性情報も取得する（通常一覧とは区別）。Calendar adapterに学校データのDBアクセスなし。ブラウザPKCE S256/state/loopback、Windows DPAPI CurrentUserの認証・キャッシュ・リンク保護。通常バックアップへの認証・キャッシュ混入禁止。読み取りのみと書込モードの実装を混同しない。
+
+## 審査動画・受入チェック
+- 英語のGoogle認可フロー、アプリ名、ブラウザのclient ID（token/秘密・実アカウントの機密情報は映さない）。架空データ、許可済み試験カレンダーのみ。
+- 未連携→読取認証→対象選択→取得→ローカル表示。未選択カレンダーを取得しない。再起動時キャッシュ表示と必要時の再認証。
+- 書込を希望した場合のみ再認証→所有先選択→架空予定の作成・編集、架空タスクの同期、競合時の保護。参加者/繰返し/削除なし。明示的に許可した自動タスク同期は設定を説明し、取込/復元の暗黙送信なし。
+- ローカル連携解除、Googleアカウント側アクセス取消の案内。現コードの解除はcalendar-state.binを消去するがlocal-google-sync.binのリンク保全は別。プライバシーポリシーの削除方法確定前にこの差を検証し、UIのリンク履歴削除/無効化手順を設計。実装未完了を機能として宣伝しない。
+- 失効・拒否・ネット切断・アカウント切替・権限取消、他人のカレンダーへの書込不可、合成通信監査、Windows実機、未登録の許可済みアカウントでの認可（限定公開段階のみ）。公開版・候補・実機検証・正式審査の証跡を分ける。
+- 実名列、出欠、授業実績、原本、秘密、実セッション情報はRepo/CI/動画に入れない。書込評価版の既存制約を解除しない。
+
+## 共通化候補
+App Factory TECH_ASSETS の AUTH にOAuth本番化の運用チェックリスト・scope最小化・Desktop固有の保管/再認証・審査証拠を還元候補として扱う。OAuthプロジェクト、client、ユーザーデータ、権限を全アプリで共用しない。既存AUTH（JWT/gateway）とは用途が異なり、実環境検収前に共通ライブラリやStableとしない。正本へのリンクを利用。
+
+## 公式資料（2026-12-15照合）
+- https://developers.google.com/identity/protocols/oauth2/production-readiness/overview
+- https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification
+- https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification
+- https://developers.google.com/identity/protocols/oauth2/policies
+- https://developers.google.com/workspace/calendar/api/auth
+- https://developers.google.com/identity/protocols/oauth2/native-app
+- https://support.google.com/cloud/answer/13464323
