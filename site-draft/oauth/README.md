@@ -1,2 +1,3 @@
-# 未公開の審査準備原稿
-公開やPages設定は行わない。所有者が管理主体・連絡先・発効日、ドメイン、リンク履歴削除手順、現行機能との整合を確認してから公開する。noindexは公開承認後に見直す。正式審査の開始・合格を意味しない。手順は ../../docs/GOOGLE_OAUTH_PRODUCTION.md を参照。
+# OAuth公開ページ
+
+紹介・プライバシーポリシー・利用条件の公開用原稿。連絡先はGitHub Issues、発効日は2026年12月15日。公開はmainで oauth-pages ワークフローを publish=true で手動実行した場合のみ行う。手順は ../../docs/GOOGLE_OAUTH_PRODUCTION.md を参照。
