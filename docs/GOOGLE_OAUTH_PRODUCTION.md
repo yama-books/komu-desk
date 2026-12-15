@@ -52,3 +52,6 @@ App Factory TECH_ASSETS の AUTH にOAuth本番化の運用チェックリスト
 
 ## 実装第2段階（2026-12-15）
 App FactoryのPAGES_ACTIONS_DEFAULTを参照し、site-draft/oauth の4ファイルだけを明示allowlistで検査・出力する scripts/build_oauth_site.py と専用CIを追加。通常PRはプレビューartifactのみ。mainで明示workflow_dispatch、publish=true、最終原稿のdraft/noindex除去、既存PagesのSource確認、github-pages環境の所有者承認を満たす場合だけ公開ジョブへ進む。現原稿では公開ビルドが失敗する設計。Pages enablement/環境設定は未実施、全Repoを公開artifactにしない。認証UIの通常案内から管理者向けOAuth設定を分離し、既存ユーザーに再認証ラベル、OAuthの固定エラー分類と復旧メッセージを追加。raw応答/秘密/URLを表示しない。合成6ケースで失敗時にCalendar GETしないことを検査。アカウント切替や旧リンク保全、scope、データ保存、送信処理は未変更。PR #66とGooglePanel.csの近接変更を統合時に照合する。Google Cloud実画面の読取は接続サービスの残高不足により未開始。支払い、設定、審査、公開なし。
+
+## 本番化CHECKPOINT（2026-12-15夜）
+PR #67統合 main 276b02e、[Pages CI](https://github.com/yama-books/komu-desk/actions/runs/49551167087) 全3成功を確認。公開URL https://yama-books.github.io/komu-desk/ ・privacy.html・terms.html。Muse報告では公開内容確認・Branding 3 URL/承認済みドメイン・Audience External/In production の読戻し成功。テスト登録制限解除済み、未登録アカウント実認証は未実施。Verification Center未検証、ブランド確認要、Data Access未登録のため現表示は確認不要（実際の3 scopeの審査免除を意味しない）。Search Console未確認。旧クライアント維持。公開サイトの直接取得は本セッションで失敗、Google設定も独立再確認していない。次工程は所有権・ブランド、実scope宣言/分類、動画、審査、実認証、既存同期リンク保護。詳細は [実施票](GOOGLE_OAUTH_CONSOLE_CHECKLIST.md) と [所有権確認・動画手順](GOOGLE_OAUTH_VERIFICATION_NEXT.md)。
