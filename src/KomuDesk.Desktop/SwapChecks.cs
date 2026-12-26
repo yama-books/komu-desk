@@ -34,25 +34,45 @@ internal sealed partial class DeskWindow
         var original=data;var content=Content;double width=Width,height=Height;
         try
         {
-            Width=1040;Height=760;demoStaff=null;swapPick=null;swapNote="";swapMode="swap";
+            Width=1040;Height=760;demoStaff=null;swapPick=null;swapNote="";
             // An ordinary week far from the ends of the year.
             var week=Agenda.WeekStart(SchoolData.ParseDate(data.YearFrom).AddDays(70));swapWeek=week;string At(int day,int period)=>ShortDay(week.AddDays(day))+" "+period+"限";
-            Content=BuildManagementContent("swap");UpdateLayout();Need(Words(this).Contains("動かしたい授業を押してください。")&&!Has(this,"交換する "),"first step");ShotOf(this,screenshot,"start");
+            Content=BuildManagementContent("swap");UpdateLayout();Need(Words(this).Contains("代われる先生が出ます。")&&!Has(this,"交換する "),"first step");ShotOf(this,screenshot,"start");
             int lessons=LessonEngine.Count(data,week,week.AddDays(6),DateTime.Now).Sum(c=>c.Forecast);Press(this,"動かす授業 "+At(1,1));
             Need(Has(this,"選び直す")&&Has(this,"交換する "+At(1,4))&&Has(this,"交換できない "),"partners shown in the week");ShotOf(this,screenshot,"partners");
+            // One press shows all three kinds of candidates side by side.
+            Need(Has(this,"交換の候補 見本")&&Has(this,"代わってもらう 見本")&&Words(this).Contains("3人で交換"),"candidates of every kind");
+            Width=760;UpdateLayout();ShotOf(this,screenshot,"partners-narrow");Width=1040;UpdateLayout();
             Press(this,"交換できない ");Need(swapNote!="","reason for a period that cannot be used");
             InDialog(SwapConfirmTitle,()=>Press(this,"交換する "+At(3,4)),w=>{var text=Words(w);Need(text.Contains("自分")&&text.Contains(" → ")&&text.Contains("この内容で登録"),"confirmation");ShotOf(w,screenshot,"confirm");Named(w,"やめる").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));});
             Need(ReferenceEquals(original,data)&&demoStaff!.Swaps.Count==0&&swapPick!=null,"nothing is saved before the confirmation");
             InDialog(SwapConfirmTitle,()=>Press(this,"交換する "+At(3,4)),w=>Named(w,"この内容で登録").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));UpdateLayout();
             Lesson? Mine(int day,int period)=>LessonEngine.Day(data,week.AddDays(day),DateTime.Now).Lessons.SingleOrDefault(l=>l.Period==period);
             Need(demoStaff!.Swaps.Count==1&&Mine(1,1)?.State=="cancelled"&&Mine(3,4)?.State is "estimated" or "remaining","own timetable changed");
-            Need(LessonEngine.Count(data,week,week.AddDays(6),DateTime.Now).Sum(c=>c.Forecast)==lessons,"an exchange keeps the number of lessons");Need(Has(this,"取り消す")&&Has(this,"連絡文をコピー")&&Words(this).Contains("登録した交換"),"registered exchange is listed");
+            Need(LessonEngine.Count(data,week,week.AddDays(6),DateTime.Now).Sum(c=>c.Forecast)==lessons,"an exchange keeps the number of lessons");Need(Has(this,"取り消す")&&Has(this,"連絡文をコピー")&&Words(this).Contains("登録した交換・代わり"),"registered exchange is listed");
             Need(Has(this,"動かす授業 "+At(3,4))&&!Has(this,"動かす授業 "+At(1,1)),"the week shows the moved lesson");All<Expander>(this).ToList().ForEach(x=>x.IsExpanded=true);UpdateLayout();ShotOf(this,screenshot,"registered");
             Press(this,"取り消す");Need(demoStaff!.Swaps.Count==0&&data.Changes.Count==original.Changes.Count&&Mine(1,1)?.State is "estimated" or "remaining"&&Mine(3,4)==null,"undo");
             // Someone takes the lesson instead.
-            Press(this,"動かす授業 "+At(1,1));Press(this,"代わってもらう");Need(swapMode=="cover"&&Has(this,"代わってもらう 見本"),"free teachers");ShotOf(this,screenshot,"cover");
+            Press(this,"動かす授業 "+At(1,1));
             InDialog(SwapConfirmTitle,()=>All<Button>(this).First(b=>AutomationProperties.GetName(b).StartsWith("代わってもらう 見本")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),w=>Named(w,"この内容で登録").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));UpdateLayout();
             Need(LessonEngine.Count(data,week,week.AddDays(6),DateTime.Now).Sum(c=>c.Forecast)==lessons-1,"a cover is one lesson less");UndoSwap(demoStaff!.Swaps.Single().Id);
+            // Three people, found from any lesson of the week.
+            UpdateLayout();var board=new SwapBoard(data,demoStaff!,DateTime.Now);var (start,length)=board.Around(week);
+            var three=Enumerable.Range(0,6).SelectMany(d=>Enumerable.Range(1,6).Select(n=>(Date:week.AddDays(d),Period:n))).First(x=>board.Trios(x.Date,x.Period,start,length).Length>0);
+            Press(this,"動かす授業 "+ShortDay(three.Date)+" "+three.Period+"限");ShotOf(this,screenshot,"three");int kept3=board.Count(board.Me,start,start.AddDays(length));
+            InDialog(SwapConfirmTitle,()=>Press(this,"3人で交換 "),w=>{Need(Words(w).Contains("と3人で交換"),"three people are named");ShotOf(w,screenshot,"three-confirm");Named(w,"この内容で登録").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));});UpdateLayout();
+            Need(demoStaff!.Swaps.Single().Kind=="trio"&&Mine((three.Date-week).Days,three.Period)?.State=="cancelled"&&new SwapBoard(data,demoStaff,DateTime.Now).Count(board.Me,start,start.AddDays(length))==kept3,"three people exchange");ShotOf(this,screenshot,"three-registered");
+            UndoSwap(demoStaff.Swaps.Single().Id);Need(demoStaff.Swaps.Count==0&&data.Changes.Count==original.Changes.Count,"undo of three people");
+            // A day away: what is left, one press to its candidates, and nothing left once someone takes it.
+            var soon=Enumerable.Range(1,60).Select(i=>DateTime.Today.AddDays(i)).FirstOrDefault(d=>{var b=new SwapBoard(data,demoStaff,DateTime.Now);return Enumerable.Range(1,6).Any(n=>b.WhyNotMovable(d,n)==null);});
+            if(soon!=default)
+            {
+                swapWeek=soon;swapPick=null;Content=BuildManagementContent("swap");UpdateLayout();Press(this,"不在にする "+ShortDay(soon));int count=new SwapBoard(data,demoStaff,DateTime.Now).Uncovered().Length;
+                Need(count>0&&Words(this).Contains($"あと{count}コマ残っています"),"lessons left on a day away");ShotOf(this,screenshot,"away");Press(this,"残っている授業 ");Need(swapPick?.Date==soon&&Has(this,"選び直す"),"from what is left to its candidates");
+                if(Has(this,"代わってもらう ")){InDialog(SwapConfirmTitle,()=>Press(this,"代わってもらう "),w=>Named(w,"この内容で登録").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));UpdateLayout();Need(new SwapBoard(data,demoStaff,DateTime.Now).Uncovered().Length==count-1,"one less is left");UndoSwap(demoStaff.Swaps.Single().Id);}
+                swapPick=null;refreshManagement?.Invoke();UpdateLayout();Press(this,"不在を取り消す ");Need(demoStaff.Away.Count==0,"no longer away");
+            }
+            swapWeek=week;swapPick=null;refreshManagement?.Invoke();UpdateLayout();
             // The lesson window leads to the same place.
             var lesson=Mine(1,1)!;InDialog("授業",()=>LessonDetail(lesson),w=>Named(w,"交換・代わり").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));UpdateLayout();Need(managementPage=="swap"&&swapPick==(week.AddDays(1),1),"from a lesson to its exchange");
             // A new table shows my own week before it is used.
@@ -71,7 +91,7 @@ internal sealed partial class DeskWindow
             }
             finally{if(System.IO.Directory.Exists(dir))System.IO.Directory.Delete(dir,true);}
         }
-        finally{data=original;demoStaff=null;swapPick=null;swapWeek=null;swapNote="";swapMode="swap";Content=content;Width=width;Height=height;UpdateLayout();}
+        finally{data=original;demoStaff=null;swapPick=null;swapWeek=null;swapNote="";Content=content;Width=width;Height=height;UpdateLayout();}
     }
     // Japanese input being converted, and screens enlarged to 150-200%.
     internal void CheckInputAndRoom(string? screenshot=null)

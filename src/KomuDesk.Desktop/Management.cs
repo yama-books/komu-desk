@@ -16,7 +16,7 @@ internal sealed partial class DeskWindow
     [
         new("home","home","ホーム",[new("home","home","ホーム")]),
         new("calendar","calendar","カレンダー",[new("calendar","calendar","カレンダー")]),
-        new("lessons","notebook","授業管理",[new("timetable","timetable","時間割"),new("swap","switch-time","交換"),new("counts","lesson-count","授業数"),new("lesson-days","calendar","授業日"),new("reports","printer","帳票")]),
+        new("lessons","notebook","授業管理",[new("timetable","timetable","時間割"),new("swap","switch-time","交換・代わり"),new("counts","lesson-count","授業数"),new("lesson-days","calendar","授業日"),new("reports","printer","帳票")]),
         new("students","classes","生徒・出欠",[new("attendance","spreadsheet","授業出欠"),new("roster","classes","生徒名列")]),
         new("exams","calendar-month","考査管理",[new("exams","calendar","考査日程")]),
         new("tasks","tasks","タスク",[new("tasks","tasks","タスク一覧"),new("timer","clock","タイマー")]),

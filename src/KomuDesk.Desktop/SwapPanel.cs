@@ -9,13 +9,13 @@ internal sealed partial class DeskWindow
 {
     private const string SwapConfirmTitle="交換の確認",StaffImportTitle="時間割表の確認";
     private StaffBook? demoStaff;
-    private (DateTime Date,int Period)? swapPick;private string swapMode="swap",swapNote="",swapLast="";private DateTime? swapWeek;
+    private (DateTime Date,int Period)? swapPick;private string swapNote="",swapLast="";private DateTime? swapWeek;
     private StaffBook? ReadStaff()=>demo?demoStaff??=DemoData.Staff(data):StaffVault.Load(StaffVault.PathName);
     private void SaveStaff(StaffBook book){book.Validate();if(demo)demoStaff=book.Clone();else StaffVault.Save(StaffVault.PathName,book);}
     private static string ShortDay(DateTime d)=>d.ToString("M/d（ddd）",System.Globalization.CultureInfo.GetCultureInfo("ja-JP"));
     private FrameworkElement BuildSwapPage(Action<Action> modal)
     {
-        var p=new StackPanel();p.Children.Add(Text("授業の交換",24,true));StaffBook? book;
+        var p=new StackPanel();p.Children.Add(Text("授業の交換・代わり",24,true));StaffBook? book;
         try{book=ReadStaff();}
         catch(Exception)
         {
@@ -24,7 +24,7 @@ internal sealed partial class DeskWindow
         if(book==null||book.YearFrom!=data.YearFrom)
         {
             var start=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(12,20,12,20)};var open=Primary("spreadsheet","時間割表（Excel）を選ぶ",()=>modal(ImportStaff));open.HorizontalAlignment=HorizontalAlignment.Center;open.Margin=new Thickness(0,12,0,12);
-            var lead=Text(book==null?"全員の時間割表から、交換できる相手を探します。":"新しい年度の時間割表を選んでください。",16,true);lead.TextAlignment=TextAlignment.Center;var safe=Text("先生の名前と時間割は、暗号化してこのPCだけに保存します。",12,false,Muted);safe.TextAlignment=TextAlignment.Center;
+            var lead=Text(book==null?"全員の時間割表から、交換できる先生や代われる先生を探します。":"新しい年度の時間割表を選んでください。",16,true);lead.TextAlignment=TextAlignment.Center;var safe=Text("先生の名前と時間割は、暗号化してこのPCだけに保存します。",12,false,Muted);safe.TextAlignment=TextAlignment.Center;
             Add(start,lead,open,safe);p.Children.Add(CardBox(start));return PageScroll(p);
         }
         var board=new SwapBoard(data,book,DateTime.Now);var yearFrom=SchoolData.ParseDate(data.YearFrom);var yearTo=SchoolData.ParseDate(data.YearTo);
@@ -42,61 +42,89 @@ internal sealed partial class DeskWindow
             var again=Tool("close","選び直す",()=>Pick(null));DockPanel.SetDock(again,Dock.Right);guide.Children.Add(again);
             guide.Children.Add(Text($"{ShortDay(source.Date)} {source.Period}限　{label}",18,true));
         }
-        else guide.Children.Add(Text("動かしたい授業を押してください。",16,true));
+        else
+        {
+            // Lessons that would be cancelled come first.
+            var left=board.Uncovered();var say=new StackPanel();say.Children.Add(Text(left.Length>0?$"不在の日の授業が、あと{left.Length}コマ残っています。":book.Away.Any(x=>string.CompareOrdinal(x,SchoolData.Iso(DateTime.Today))>=0)?"不在の日の授業は、すべて決まりました。":"休めない授業を押すと、代われる先生が出ます。",16,true));
+            if(left.Length>0){var chips=new WrapPanel{Margin=new Thickness(0,4,0,0)};foreach(var x in left){var chip=WidgetButton(Text($"{ShortDay(x.Date)} {x.Period}限 {x.Label}",13,true,LateTone.Accent),$"残っている授業 {ShortDay(x.Date)} {x.Period}限 {x.Label}",()=>{swapWeek=x.Date;Pick((x.Date,x.Period));});chip.Background=LateTone.Fill;chip.Margin=new Thickness(0,2,6,2);chips.Children.Add(chip);}say.Children.Add(chips);}
+            guide.Children.Add(say);
+        }
         p.Children.Add(new Border{Background=Soft,CornerRadius=new CornerRadius(8),Padding=new Thickness(12,8,8,8),Margin=new Thickness(0,6,0,4),Child=guide});
-        if(picked!=null)p.Children.Add(Segments(swapMode,id=>{swapMode=id;swapNote="";refreshManagement?.Invoke();},("swap","switch-time","交換する"),("cover","classes","代わってもらう")));
         if(swapNote!="")
         {
             var note=new WrapPanel{Margin=new Thickness(2,4,0,4)};var line=Text(swapNote,13,true,swapLast==""?LateTone.Accent:LessonTone.Accent);line.VerticalAlignment=VerticalAlignment.Center;line.Margin=new Thickness(0,0,8,0);note.Children.Add(line);
             if(book.Swaps.Find(s=>s.Id==swapLast) is {} made)note.Children.Add(CopySwap(made));p.Children.Add(note);
         }
 
-        bool searching=picked!=null&&swapMode=="swap";var options=searching?board.Swaps(picked!.Value.Date,picked.Value.Period,week):Array.Empty<SwapOption>();
-        void Offer(SwapOption[] choices,Button from)
+        SwapOption[] options=Array.Empty<SwapOption>(),near=options;
+        if(picked is {} from)
+        {
+            var (start,length)=board.Around(from.Date);near=board.Swaps(from.Date,from.Period,start,length);
+            options=week>=start&&week.AddDays(7)<=start.AddDays(length)?near:board.Swaps(from.Date,from.Period,week);
+        }
+        void Offer(SwapOption[] choices,Button button)
         {
             if(choices.Length==1){modal(()=>ConfirmSwap(choices[0]));return;}
-            var menu=new ContextMenu{PlacementTarget=from,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+            var menu=new ContextMenu{PlacementTarget=button,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
             foreach(var c in choices)MenuAction(menu,c.Partner.Name+"先生",()=>modal(()=>ConfirmSwap(c)));menu.IsOpen=true;
         }
-        if(picked!=null&&swapMode=="cover")
+        void Away(DateTime d)
         {
-            var date=picked.Value.Date;var covers=board.Covers(date,picked.Value.Period);
-            p.Children.Add(Text(covers.Length==0?"この時間に空いている先生はいません。":"この時間に空いている先生",14,true));
-            var near=new WrapPanel();var rest=new WrapPanel();int shown=0;
-            foreach(var c in covers)
-            {
-                int n=board.Count(c.Partner,date,date);var face=new StackPanel{Width=176};var tags=new WrapPanel{Margin=new Thickness(0,3,0,0)};
-                if(board.SameSubject(c.Partner))tags.Children.Add(Badge("同じ教科","#E0EFE6"));if(SwapBoard.Knows(c.Partner,label))tags.Children.Add(Badge(label+"を担当","#E8EFF8"));
-                Add(face,Text(c.Partner.Name+"先生",14,true),Text(string.Join(" · ",new[]{c.Partner.Subject,$"この日 {n} → {n+1}コマ"}.Where(x=>x!="")),12,false,Muted),tags);
-                var button=WidgetButton(face,"代わってもらう "+c.Partner.Name,()=>modal(()=>ConfirmSwap(c)));button.HorizontalContentAlignment=HorizontalAlignment.Left;button.VerticalContentAlignment=VerticalAlignment.Top;button.Margin=new Thickness(3);button.Padding=new Thickness(9,7,9,7);button.MinHeight=76;
-                (shown++<9?near:rest).Children.Add(button);
-            }
-            p.Children.Add(near);if(rest.Children.Count>0)p.Children.Add(new Expander{Header="ほかの先生 "+rest.Children.Count+"人",Content=rest});
+            try{var next=ReadStaff()!;var iso=SchoolData.Iso(d);if(!next.Away.Remove(iso))next.Away.Add(iso);SaveStaff(next);swapNote="";}catch(Exception e){Error(e);return;}
+            refreshManagement?.Invoke();
         }
-        else
-        {
-            var nav=new WrapPanel{Margin=new Thickness(0,2,0,2)};var before=Tool("chevron-left","前週",()=>Go(week.AddDays(-7)));var after=Tool("chevron-right","翌週",()=>Go(week.AddDays(7)));before.IsEnabled=week>yearFrom;after.IsEnabled=week.AddDays(7)<=yearTo;
-            Add(nav,before,Tool("calendar-today","今週",()=>Go(DateTime.Today)),after,Text("  "+DayText(week)+" ～ "+DayText(week.AddDays(6)),14,true));p.Children.Add(nav);
-            if(searching&&options.All(o=>o.Blocked!=""))
-            {
-                var none=new WrapPanel{Margin=new Thickness(2,2,0,4)};none.Children.Add(Text("この週に交換できるコマはありません。",13,true));
-                if(board.NextWeekWithSwap(picked!.Value.Date,picked.Value.Period,week.AddDays(7)) is DateTime next)none.Children.Add(Tool("chevron-right","次に交換できる週へ",()=>Go(next)));
-                else none.Children.Add(Tool("classes","代わってもらう先生を探す",()=>{swapMode="cover";refreshManagement?.Invoke();}));p.Children.Add(none);
-            }
-            p.Children.Add(SwapWeek(board,week,picked,options,Pick,Offer));
-        }
+        var table=new StackPanel();var nav=new WrapPanel{Margin=new Thickness(0,2,0,2)};var before=Tool("chevron-left","前週",()=>Go(week.AddDays(-7)));var after=Tool("chevron-right","翌週",()=>Go(week.AddDays(7)));before.IsEnabled=week>yearFrom;after.IsEnabled=week.AddDays(7)<=yearTo;
+        Add(nav,before,Tool("calendar-today","今週",()=>Go(DateTime.Today)),after,Text("  "+DayText(week)+" ～ "+DayText(week.AddDays(6)),14,true));Add(table,nav,SwapWeek(board,week,picked,options,Pick,Offer,Away));
+        if(picked is {} lesson)p.Children.Add(Beside(table,Candidates(board,near,lesson,label,modal)));else p.Children.Add(table);
         SwapHistory(p,book,modal);return PageScroll(p);
     }
-    private FrameworkElement SwapWeek(SwapBoard board,DateTime week,(DateTime Date,int Period)? picked,SwapOption[] options,Action<(DateTime,int)?> pick,Action<SwapOption[],Button> offer)
+    // The candidates stand beside the week, or above it where there is no room.
+    private static FrameworkElement Beside(FrameworkElement main,FrameworkElement side)
+    {
+        var grid=new Grid();grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(0)});
+        grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});grid.Children.Add(main);grid.Children.Add(side);
+        void Place(bool wide){grid.ColumnDefinitions[1].Width=new GridLength(wide?316:0);Grid.SetRow(main,wide?0:1);Grid.SetColumn(side,wide?1:0);side.Margin=new Thickness(wide?10:0,2,0,8);}
+        bool? now=null;grid.SizeChanged+=(_,_)=>{bool wide=grid.ActualWidth>=800;if(now!=wide){now=wide;Place(wide);}};Place(false);return grid;
+    }
+    // Everyone who could save the lesson, in three groups: exchange, take over, three people.
+    private FrameworkElement Candidates(SwapBoard board,SwapOption[] near,(DateTime Date,int Period) from,string label,Action<Action> modal)
+    {
+        var p=new StackPanel();var date=from.Date;var (start,length)=board.Around(date);
+        void Group(string icon,string title,string none,IReadOnlyList<Button> cards,int limit=int.MaxValue)
+        {
+            var head=new WrapPanel{Margin=new Thickness(2,p.Children.Count==0?0:10,0,2)};head.Children.Add(Glyph(icon,16));var words=Text(title+(cards.Count==0?"":cards.Count>=limit?$"  {limit}件以上":$"  {cards.Count}件"),14,true);words.Margin=new Thickness(6,0,0,0);head.Children.Add(words);p.Children.Add(head);
+            if(cards.Count==0){p.Children.Add(Text(none,12,false,Muted));return;}
+            var top=new WrapPanel();var rest=new WrapPanel();for(int i=0;i<cards.Count;i++)(i<3?top:rest).Children.Add(cards[i]);p.Children.Add(top);if(rest.Children.Count>0)p.Children.Add(new Expander{Header="ほか "+rest.Children.Count+"件",Content=rest});
+        }
+        Button Card(SwapOption o,string name,string title,IEnumerable<string> lines,params string[] tags)
+        {
+            var face=new StackPanel();face.Children.Add(Text(title,14,true));foreach(var x in lines)face.Children.Add(Text(x,12,false,Muted));
+            if(tags.Length>0){var row=new WrapPanel{Margin=new Thickness(0,3,0,0)};foreach(var t in tags)row.Children.Add(Badge(t,"#E0EFE6"));face.Children.Add(row);}
+            if(o.Cautions.Count>0)face.Children.Add(Text("確かめること "+o.Cautions.Count+"件",11,false,TaskTone.Accent));
+            var b=WidgetButton(face,name,()=>modal(()=>ConfirmSwap(o)));b.ToolTip=o.Cautions.Count>0?string.Join("\n",o.Cautions):null;b.Width=298;b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Margin=new Thickness(2);b.Padding=new Thickness(10,7,10,7);b.Background=White;return b;
+        }
+        var swaps=near.Where(o=>o.Blocked=="").OrderBy(o=>o.Cautions.Count).ThenBy(o=>Math.Abs((o.ToDate!.Value-date).Days)).ThenBy(o=>o.ToDate).ThenBy(o=>o.ToPeriod).GroupBy(o=>o.Partner.Id).SelectMany(g=>g.Select((o,i)=>(Option:o,Turn:i))).OrderBy(x=>x.Turn).Select(x=>x.Option).ToArray(); // everyone's nearest period first
+        Group("switch-time","交換できる","前後の週に、1対1で交換できる先生はいません。",swaps.Select(o=>Card(o,$"交換の候補 {o.Partner.Name} {ShortDay(o.ToDate!.Value)} {o.ToPeriod}限",o.Partner.Name+"先生",new[]{$"{ShortDay(o.ToDate!.Value)} {o.ToPeriod}限と交換"})).ToArray());
+        Group("classes","代われる","この時間に空いている先生はいません。",board.Covers(date,from.Period).Select(o=>{int n=board.Count(o.Partner,date,date);return Card(o,"代わってもらう "+o.Partner.Name,o.Partner.Name+"先生",new[]{string.Join(" · ",new[]{o.Partner.Subject,$"この日 {n} → {n+1}コマ"}.Where(x=>x!=""))},new[]{board.SameSubject(o.Partner)?"同じ教科":"",SwapBoard.Knows(o.Partner,label)?label+"を担当":""}.Where(x=>x!="").ToArray());}).ToArray());
+        Group("connection","3人で交換","前後の週に、3人で交換できる組み合わせはありません。",board.Trios(date,from.Period,start,length).Select(o=>Card(o,"3人で交換 "+string.Join("・",o.Partners.Select(t=>t.Name)),string.Join("・",o.Partners.Select(t=>t.Name+"先生")),SwapBoard.InOrder(o.Moves).Select(m=>MoveText(board.Me.Id,m)))).ToArray(),SwapBoard.TrioLimit);
+        return p;
+    }
+    private static string MoveText(string me,SwapMove m)=>$"{ShortDay(SchoolData.ParseDate(m.Date))} {m.Period}限 {m.Label}  {(m.FromId==me?"自分":m.FromName)} → {(m.ToId==me?"自分":m.ToName)}";
+    private FrameworkElement SwapWeek(SwapBoard board,DateTime week,(DateTime Date,int Period)? picked,SwapOption[] options,Action<(DateTime,int)?> pick,Action<SwapOption[],Button> offer,Action<DateTime> away)
     {
         var periods=data.Bells.Select(b=>b.Number).Order().ToArray();var dates=Enumerable.Range(0,7).Select(i=>week.AddDays(i)).Where(d=>d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)||board.Taught(d)).ToArray();
-        var grid=new Grid();grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(48)});foreach(var _ in dates)grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star),MinWidth=84});
+        var grid=new Grid();grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(48)});foreach(var _ in dates)grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star),MinWidth=76});
         for(int i=0;i<=periods.Length;i++)grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         void Put(UIElement element,int r,int c){Grid.SetRow(element,r);Grid.SetColumn(element,c);grid.Children.Add(element);}
         for(int j=0;j<dates.Length;j++)
         {
             bool open=board.Taught(dates[j]);var head=Text(ShortDay(dates[j])+(open?"":"\n授業なし"),12,true,open?Ink:Muted);head.TextAlignment=TextAlignment.Center;head.Margin=new Thickness(2,5,2,5);
-            Put(new Border{Child=head,Background=dates[j]==DateTime.Today?Soft:Brushes.Transparent,CornerRadius=new CornerRadius(6)},0,j+1);
+            var top=new StackPanel();top.Children.Add(head);var day=dates[j];
+            if(open&&day>=DateTime.Today)
+            {
+                bool gone=board.IsAway(day);var mark=WidgetButton(Text("不在",11,gone,gone?LateTone.Accent:Muted),(gone?"不在を取り消す ":"不在にする ")+ShortDay(day),()=>away(day));mark.HorizontalAlignment=HorizontalAlignment.Center;mark.Margin=new Thickness(0,0,0,4);mark.Padding=new Thickness(12,1,12,1);mark.MinHeight=24;mark.Background=gone?LateTone.Fill:White;if(gone)mark.BorderBrush=LateTone.Accent;top.Children.Add(mark);
+            }
+            Put(new Border{Child=top,Background=day==DateTime.Today?Soft:Brushes.Transparent,CornerRadius=new CornerRadius(6)},0,j+1);
         }
         for(int i=0;i<periods.Length;i++)
         {
@@ -123,6 +151,7 @@ internal sealed partial class DeskWindow
                     {
                         var fixedBy=board.WhyNotMovable(d,n);Add(face,Line(slot!.Label,14,true,fixedBy==null?Ink:Muted));if(board.MyLesson(d,n)?.State=="confirmed")face.Children.Add(Line("実施済み",10,false,Muted));
                         button=WidgetButton(face,"動かす授業 "+where+" "+slot.Label,()=>{if(fixedBy==null)pick((d,n));else{swapNote=fixedBy;swapLast="";refreshManagement?.Invoke();}});button.Background=fixedBy==null?White:Paper;
+                        if(fixedBy==null&&board.IsAway(d)&&d>=DateTime.Today){button.Background=LateTone.Fill;button.BorderBrush=LateTone.Accent;}
                     }
                     button.Margin=new Thickness(2);button.MinHeight=50;Put(button,i+1,j+1);continue;
                 }
@@ -136,21 +165,21 @@ internal sealed partial class DeskWindow
     {
         SwapPlan plan;StaffBook before;
         try{before=ReadStaff()!;plan=new SwapBoard(data,before,DateTime.Now).Plan(option);}catch(Exception e){Error(e);return;}
-        var w=Dialog(SwapConfirmTitle,470,560);var p=new StackPanel();var partner=option.Partner.Name+"先生";
-        void Move(DateTime date,int period,string from,string to)
+        var w=Dialog(SwapConfirmTitle,option.Partners.Count>1?540:470,option.Partners.Count>1?720:560);var p=new StackPanel();var who=string.Join("・",option.Partners.Select(t=>t.Name+"先生"));
+        foreach(var m in SwapBoard.InOrder(option.Moves))
         {
-            var row=new StackPanel();Add(row,Text($"{DayText(date)} {period}限　{option.Label}",15,true),Text(from+"  →  "+to,14,false));p.Children.Add(CardBox(row));
+            string Name(string id,string name)=>id==before.MeId?"自分":name+"先生";
+            var row=new StackPanel();Add(row,Text($"{DayText(SchoolData.ParseDate(m.Date))} {m.Period}限　{m.Label}",15,true),Text(Name(m.FromId,m.FromName)+"  →  "+Name(m.ToId,m.ToName),14,false));p.Children.Add(CardBox(row));
         }
-        Move(option.FromDate,option.FromPeriod,"自分",partner);if(option.ToDate is DateTime back)Move(back,option.ToPeriod,partner,"自分");
         foreach(var c in option.Cautions){var caution=Text(c,12,false,TaskTone.Accent);caution.TextWrapping=TextWrapping.Wrap;p.Children.Add(new Border{Background=TaskTone.Fill,CornerRadius=new CornerRadius(6),Padding=new Thickness(9,5,9,6),Margin=new Thickness(3,4,3,0),Child=caution});}
-        var table=new Grid{Margin=new Thickness(6,12,6,0)};foreach(var size in new[]{1.5,1,1})table.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(size,GridUnitType.Star)});
+        var table=new Grid{Margin=new Thickness(6,12,6,0)};foreach(var size in plan.People.Select(_=>1.0).Prepend(1.4))table.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(size,GridUnitType.Star)});
         void Cell(string text,int r,int c,bool strong,Brush color){while(table.RowDefinitions.Count<=r)table.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});var t=Text(text,13,strong,color);t.Margin=new Thickness(2,3,2,3);if(c>0)t.TextAlignment=TextAlignment.Center;Grid.SetRow(t,r);Grid.SetColumn(t,c);table.Children.Add(t);}
-        Cell("授業数",0,0,true,Muted);Cell("自分",0,1,true,Ink);Cell(partner,0,2,true,Ink);int line=1;
+        Cell("授業数",0,0,true,Muted);for(int i=0;i<plan.People.Count;i++)Cell(i==0?"自分":plan.People[i].Name+"先生",0,i+1,true,Ink);int line=1;
         foreach(var c in plan.Counts)
         {
             Cell(c.Title,line,0,false,Muted);
             void Change(int a,int b,int column)=>Cell(a==b?b.ToString():a+" → "+b,line,column,a!=b,a==b?Muted:Ink);
-            Change(c.MeBefore,c.MeAfter,1);Change(c.PartnerBefore,c.PartnerAfter,2);line++;
+            for(int i=0;i<plan.People.Count;i++)Change(c.Before[i],c.After[i],i+1);line++;
         }
         p.Children.Add(table);
         var actions=new WrapPanel();var save=Primary("check","この内容で登録",()=>
@@ -160,8 +189,9 @@ internal sealed partial class DeskWindow
             if(plan.InTimetable&&!Commit(plan.Data)){try{SaveStaff(before);}catch(Exception e){Error(e);}return;}
             swapPick=null;swapLast=plan.Swap.Id;swapNote=plan.InTimetable?"登録しました。自分の時間割も変わりました。":"交換の記録を登録しました。";w.Close();
         });Add(actions,save,Tool("close","やめる",w.Close));
-        w.Content=FormLayout(option.Kind=="swap"?partner+"と交換":partner+"に代わってもらう",plan.InTimetable?"登録すると、自分の時間割の「"+data.GroupName(plan.Swap.GroupId)+"」も動きます。":"",p,actions);w.ShowDialog();
+        w.Content=FormLayout(SwapTitle(option.Kind,who),plan.InTimetable?"登録すると、自分の時間割も変わります。":"",p,actions);w.ShowDialog();
     }
+    private static string SwapTitle(string kind,string who)=>who+(kind=="swap"?"と交換":kind=="trio"?"と3人で交換":"に代わってもらう");
     private Button CopySwap(LessonSwap swap)=>Tool("tasks","連絡文をコピー",()=>
     {
         try{if(!demo)Clipboard.SetText(SwapBoard.Message(swap));swapNote="連絡文をコピーしました。";swapLast=swap.Id;}catch(Exception){swapNote="コピーできませんでした。もう一度押してください。";swapLast="";}
@@ -170,23 +200,23 @@ internal sealed partial class DeskWindow
     private void SwapHistory(Panel p,StaffBook book,Action<Action> modal)
     {
         if(book.Swaps.Count==0)return;
-        string Last(LessonSwap s)=>string.CompareOrdinal(s.FromDate,s.ToDate)>0?s.FromDate:s.ToDate;var today=SchoolData.Iso(DateTime.Today);
-        var next=book.Swaps.Where(s=>string.CompareOrdinal(Last(s),today)>=0).OrderBy(s=>s.FromDate).ThenBy(s=>s.FromPeriod).ToArray();var past=book.Swaps.Except(next).OrderByDescending(s=>s.FromDate).ToArray();
+        string First(LessonSwap s)=>s.Moves.Min(m=>m.Date)!;string Last(LessonSwap s)=>s.Moves.Max(m=>m.Date)!;var today=SchoolData.Iso(DateTime.Today);
+        var next=book.Swaps.Where(s=>string.CompareOrdinal(Last(s),today)>=0).OrderBy(First,StringComparer.Ordinal).ToArray();var past=book.Swaps.Except(next).OrderByDescending(First,StringComparer.Ordinal).ToArray();
         FrameworkElement Row(LessonSwap s)
         {
-            string When(string date,int period)=>ShortDay(SchoolData.ParseDate(date))+" "+period+"限";
             var row=new DockPanel();var tools=new WrapPanel();Add(tools,CopySwap(s),Tool("undo","取り消す",()=>UndoSwap(s.Id)));DockPanel.SetDock(tools,Dock.Right);row.Children.Add(tools);
-            var text=new StackPanel{VerticalAlignment=VerticalAlignment.Center};Add(text,Text(s.Label+"　"+s.PartnerName+"先生"+(s.Kind=="swap"?"と交換":"に代わってもらう"),13,true),Text(When(s.FromDate,s.FromPeriod)+(s.Kind=="swap"?"  ⇄  "+When(s.ToDate,s.ToPeriod):""),12,false,Muted));row.Children.Add(text);return CardBox(row);
+            var who=string.Join("・",s.Moves.SelectMany(m=>new[]{(Id:m.FromId,Name:m.FromName),(Id:m.ToId,Name:m.ToName)}).Where(x=>x.Id!=book.MeId).DistinctBy(x=>x.Id).Select(x=>x.Name+"先生"));
+            var text=new StackPanel{VerticalAlignment=VerticalAlignment.Center};text.Children.Add(Text(s.Label+"　"+SwapTitle(s.Kind,who),13,true));foreach(var m in SwapBoard.InOrder(s.Moves))text.Children.Add(Text(MoveText(book.MeId,m),12,false,Muted));row.Children.Add(text);return CardBox(row);
         }
-        var head=new WrapPanel{Margin=new Thickness(0,14,0,2)};var title=Text("登録した交換",16,true);title.VerticalAlignment=VerticalAlignment.Center;title.Margin=new Thickness(0,0,8,0);Add(head,title,Tool("printer","連絡票をExcelに保存",()=>modal(()=>ExportSwaps(next.Length>0?next:past))));p.Children.Add(head);
+        var head=new WrapPanel{Margin=new Thickness(0,14,0,2)};var title=Text("登録した交換・代わり",16,true);title.VerticalAlignment=VerticalAlignment.Center;title.Margin=new Thickness(0,0,8,0);Add(head,title,Tool("printer","連絡票をExcelに保存",()=>modal(()=>ExportSwaps(next.Length>0?next:past))));p.Children.Add(head);
         foreach(var s in next)p.Children.Add(Row(s));
-        if(past.Length>0){var list=new StackPanel();foreach(var s in past)list.Children.Add(Row(s));p.Children.Add(new Expander{Header="終わった交換 "+past.Length+"件",Content=list,IsExpanded=past.Any(s=>s.Id==swapLast)});}
+        if(past.Length>0){var list=new StackPanel();foreach(var s in past)list.Children.Add(Row(s));p.Children.Add(new Expander{Header="終わったもの "+past.Length+"件",Content=list,IsExpanded=past.Any(s=>s.Id==swapLast)});}
     }
     private void UndoSwap(string id)
     {
         try
         {
-            var before=ReadStaff()!;bool linked=before.Swaps.Find(s=>s.Id==id)?.GroupId!="";var undone=SwapBoard.Undo(data,before,id);SaveStaff(undone.Book);
+            var before=ReadStaff()!;bool linked=before.Swaps.Find(s=>s.Id==id)?.Changes.Count>0;var undone=SwapBoard.Undo(data,before,id);SaveStaff(undone.Book);
             if(linked&&!Commit(undone.Data)){SaveStaff(before);return;}
             swapNote=linked?"取り消しました。自分の時間割も元に戻りました。":"取り消しました。";swapLast=id;
         }
@@ -205,7 +235,7 @@ internal sealed partial class DeskWindow
     // From a lesson on the timetable straight to its exchange.
     private void OpenSwapFor(Lesson l)
     {
-        var date=SchoolData.ParseDate(l.Date);swapPick=(date,l.Period);swapWeek=date;swapMode="swap";swapNote="";
+        var date=SchoolData.ParseDate(l.Date);swapPick=(date,l.Period);swapWeek=date;swapNote="";
         try{if(ReadStaff() is {} book&&book.YearFrom==data.YearFrom&&new SwapBoard(data,book,DateTime.Now).WhyNotMovable(date,l.Period) is string why){swapNote=why=="この時間に自分の授業はありません。"?"時間割表では、この時間に自分の授業がありません。":why;swapLast="";}}catch(Exception){}
         if(management!=null||refreshManagement==null)OpenManagement("swap");else{managementPage="swap";refreshManagement.Invoke();}
     }

@@ -12,29 +12,35 @@ public sealed class StaffTeacher
     public string Id{get;set;}=Guid.NewGuid().ToString("N");public string Name{get;set;}="";public string Subject{get;set;}="";public string Role{get;set;}="";public string Note{get;set;}="";
     public List<StaffSlot> Slots{get;set;}=new();
 }
+// One lesson that changes hands. A chain of these keeps every class taught in every period.
+public sealed class SwapMove
+{
+    public string Date{get;set;}="";public int Period{get;set;}public string Label{get;set;}="";
+    public string FromId{get;set;}="";public string FromName{get;set;}="";public string ToId{get;set;}="";public string ToName{get;set;}="";
+}
+// What the exchange did to the own timetable, and what the period held before.
+public sealed class SwapChange{public string Date{get;set;}="";public int Period{get;set;}public string GroupId{get;set;}="";public LessonChange? Before{get;set;}} // an empty group is a cancelled period
 public sealed class LessonSwap
 {
-    public string Id{get;set;}=Guid.NewGuid().ToString("N");public string Kind{get;set;}="swap"; // swap or cover
-    public string PartnerId{get;set;}="";public string PartnerName{get;set;}="";public string MyName{get;set;}="";public string Label{get;set;}="";
-    public string FromDate{get;set;}="";public int FromPeriod{get;set;}public string ToDate{get;set;}="";public int ToPeriod{get;set;}
-    // The group whose lesson moved in the own timetable, and what the two periods held before.
-    public string GroupId{get;set;}="";public LessonChange? FromBefore{get;set;}public LessonChange? ToBefore{get;set;}
+    public string Id{get;set;}=Guid.NewGuid().ToString("N");public string Kind{get;set;}="swap"; // swap, cover or trio
+    public string Label{get;set;}="";public List<SwapMove> Moves{get;set;}=new();public List<SwapChange> Changes{get;set;}=new();
 }
 public sealed class StaffBook
 {
     public int Schema{get;set;}=1;public string YearFrom{get;set;}="";public string MeId{get;set;}="";
     public List<StaffTeacher> Teachers{get;set;}=new();public List<LessonSwap> Swaps{get;set;}=new();
+    public List<string> Away{get;set;}=new(); // dates on which I cannot teach
     public StaffTeacher? Me=>Teachers.Find(t=>t.Id==MeId);
     public StaffBook Clone()=>JsonSerializer.Deserialize<StaffBook>(JsonSerializer.Serialize(this))!;
     public void Validate()
     {
         void Require(bool ok,string message){if(!ok)throw new InvalidDataException(message);}
-        Require(Schema==1,"対応していない時間割表の形式です。");SchoolData.ParseDate(YearFrom);
-        Require(Teachers.Count is >=1 and <=1000&&Swaps.Count<=5000,"時間割表の人数を確認してください。");
+        Require(Schema==1,"対応していない時間割表の形式です。");SchoolData.ParseDate(YearFrom);foreach(var d in Away)SchoolData.ParseDate(d);
+        Require(Teachers.Count is >=1 and <=1000&&Swaps.Count<=5000&&Away.Count<=400,"時間割表の人数を確認してください。");
         Require(Teachers.Select(t=>t.Id).Distinct().Count()==Teachers.Count&&Teachers.All(t=>t.Id!=""&&!string.IsNullOrWhiteSpace(t.Name)&&t.Name.Length<=100),"先生の名前を確認してください。");
         Require(Me!=null,"自分の名前を選んでください。");
         foreach(var t in Teachers)Require(t.Slots.All(s=>s.Day is >=0 and <=6&&s.Period is >=1 and <=20&&s.Kind is "lesson" or "duty" or "off"&&s.Label.Length<=100)&&t.Slots.Select(s=>(s.Day,s.Period)).Distinct().Count()==t.Slots.Count,"時間割表のコマを確認してください。");
-        foreach(var s in Swaps){SchoolData.ParseDate(s.FromDate);if(s.Kind=="swap")SchoolData.ParseDate(s.ToDate);Require(s.Kind is "swap" or "cover"&&s.PartnerName!="","交換の記録を確認してください。");}
+        foreach(var s in Swaps){Require(s.Kind is "swap" or "cover" or "trio"&&s.Moves.Count is >=1 and <=6&&s.Moves.All(m=>m.FromId!=m.ToId&&m.ToName!=""),"交換の記録を確認してください。");foreach(var m in s.Moves)SchoolData.ParseDate(m.Date);foreach(var c in s.Changes)SchoolData.ParseDate(c.Date);}
     }
 }
 public static class ClassLabel
@@ -157,7 +163,7 @@ public static class StaffImport
             teachers.Add(new StaffTeacher{Id=previous?.Teachers.Find(t=>Plain(t.Name)==Plain(name))?.Id??Guid.NewGuid().ToString("N"),Name=name,Subject=Left(sheet.SubjectColumn),Role=Left(sheet.RoleColumn),Note=row.Note,Slots=slots});
         }
         if(teachers.Count==0)throw new InvalidDataException("先生の行が見つかりません。名前の列を確認してください。");
-        var book=new StaffBook{YearFrom=yearFrom,Teachers=teachers,Swaps=previous?.YearFrom==yearFrom?previous.Clone().Swaps:new()};
+        var book=new StaffBook{YearFrom=yearFrom,Teachers=teachers,Swaps=previous?.YearFrom==yearFrom?previous.Clone().Swaps:new(),Away=previous?.YearFrom==yearFrom?previous.Away.ToList():new()};
         if(teachers.Any(t=>t.Id==previous?.MeId))book.MeId=previous!.MeId;
         return new(book,notes);
     }
