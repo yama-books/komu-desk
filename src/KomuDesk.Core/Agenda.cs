@@ -29,6 +29,13 @@ public static class Agenda
         int h=int.Parse(m.Groups[1].Value,System.Globalization.CultureInfo.InvariantCulture),n=int.Parse(m.Groups[2].Value,System.Globalization.CultureInfo.InvariantCulture);
         return h<24&&n<60?FormattableString.Invariant($"{h:00}:{n:00}"):null;
     }
+    // What people type: 9:30, ９：３０, 930, 9時30分, 9時. Imported files keep the strict form above.
+    public static string? ReadTime(string time)
+    {
+        var s=time.Normalize(System.Text.NormalizationForm.FormKC).Trim();var m=System.Text.RegularExpressions.Regex.Match(s,@"\A([0-9]{1,2})(?:時(?:([0-9]{1,2})分?)?|([0-9]{2}))\z");
+        return NormalizeTime(m.Success?m.Groups[1].Value+":"+(m.Groups[2].Success?m.Groups[2].Value.PadLeft(2,'0'):m.Groups[3].Success?m.Groups[3].Value:"00"):s);
+    }
+    public static int? ReadNumber(string value)=>int.TryParse(value.Normalize(System.Text.NormalizationForm.FormKC).Trim(),System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int n)?n:null;
     public static int? Minute(string time)=>TimeSpan.TryParseExact(time,@"hh\:mm",System.Globalization.CultureInfo.InvariantCulture,out var t)?(int)t.TotalMinutes:null;
     // Layout-only minimum footprint; a start-only event is still a point, not a duration.
     public static IReadOnlyList<AgendaPlacement> Place(IEnumerable<AgendaRow> rows,int minimum=45)

@@ -65,39 +65,41 @@ public static class SchoolSetup
     }
     public static IReadOnlyList<Slot> PasteSlots(SchoolData d,string text,IReadOnlyList<int> periods)
     {
-        var lines=text.Replace("\r\n","\n").TrimEnd('\r','\n').Split('\n');
+        var lines=PastedTable.Read(text);
         if(lines.Length!=periods.Count)throw new InvalidDataException("時限行数が一致しません。見出しを除いたマスだけをコピーしてください。");
         var result=new List<Slot>();
         for(int i=0;i<lines.Length;i++)
         {
-            var cells=lines[i].TrimEnd('\r').Split('\t');
+            var cells=lines[i];
             if(cells.Length!=7&&cells.Length!=5&&cells.Length!=6)throw new InvalidDataException("月曜から5〜7列を貼り付けてください。");
             for(int j=0;j<cells.Length;j++)
             {
-                var label=Normalize(cells[j]);if(label==""||label=="-"||label=="―")continue;
-                var matches=d.Groups.Where(g=>Normalize(d.GroupName(g.Id))==label||Normalize(d.Classes.Single(c=>c.Id==g.ClassId).Name+"・"+d.Subjects.Single(s=>s.Id==g.SubjectId).Name)==label).ToArray();
-                if(matches.Length!=1)throw new InvalidDataException($"{i+1}行 {j+1}列：担当授業を一意に特定できません。");
-                result.Add(new Slot{Day=(j+1)%7,Period=periods[i],GroupId=matches[0].Id});
+                if(PastedGroup(d,cells[j],$"{i+1}行 {j+1}列") is string id)result.Add(new Slot{Day=(j+1)%7,Period=periods[i],GroupId=id});
             }
         }
         return result;
+    }
+    // A cell may be written on two lines or without the middle dot.
+    private static string? PastedGroup(SchoolData d,string cell,string where)
+    {
+        static string Key(string value)=>string.Concat(value.Normalize(NormalizationForm.FormKC).Where(c=>!char.IsWhiteSpace(c)&&c!='・'));
+        var label=Key(cell);if(label is "" or "-" or "―")return null;
+        var matches=d.Groups.Where(g=>Key(d.GroupName(g.Id))==label||Key(d.Classes.Single(c=>c.Id==g.ClassId).Name+d.Subjects.Single(s=>s.Id==g.SubjectId).Name)==label).ToArray();
+        return matches.Length==1?matches[0].Id:throw new InvalidDataException(where+"「"+PastedTable.OneLine(cell)+"」："+(matches.Length==0?"同じ名前の担当授業がありません。":"あてはまる担当授業が2つ以上あります。"));
     }
     public static IReadOnlyList<Slot> PasteSlotRows(SchoolData d,string text,IReadOnlyList<int> periods)
     {
         if(text.Length>100000)throw new InvalidDataException("時間割テキストが大きすぎます。");
         var result=new List<Slot>();var seen=new HashSet<(int,int)>();var weekdays=new[]{"日","月","火","水","木","金","土"};
         int lineNumber=0;
-        foreach(var line in text.Replace("\r\n","\n").Split('\n')){
-            lineNumber++;if(string.IsNullOrWhiteSpace(line))continue;
-            var parts=line.TrimEnd('\r').Split('\t').Select(x=>x.Trim()).ToArray();
+        foreach(var line in PastedTable.Read(text)){
+            lineNumber++;if(line.All(string.IsNullOrWhiteSpace))continue;
+            var parts=line.Select(x=>x.Trim()).ToArray();
             if(parts.SequenceEqual(new[]{"曜日","時限","授業"})&&result.Count==0&&seen.Count==0)continue;
             if(parts.Length!=3)throw new InvalidDataException($"{lineNumber}行：曜日・時限・授業の3列（タブ区切り）が必要です。");
             int day=Array.IndexOf(weekdays,parts[0].Replace("曜日",""));string p=parts[1].Normalize(NormalizationForm.FormKC).Replace("限","");
             if(day<0||!int.TryParse(p,out int period)||!periods.Contains(period)||!seen.Add((day,period)))throw new InvalidDataException($"{lineNumber}行：曜日・時限または重複を確認してください。");
-            var label=Normalize(parts[2]);if(label==""||label=="-"||label=="―")continue;
-            var matches=d.Groups.Where(g=>Normalize(d.GroupName(g.Id))==label||Normalize(d.Classes.Single(c=>c.Id==g.ClassId).Name+"・"+d.Subjects.Single(s=>s.Id==g.SubjectId).Name)==label).ToArray();
-            if(matches.Length!=1)throw new InvalidDataException($"{lineNumber}行：担当授業を一意に特定できません。");
-            result.Add(new Slot{Day=day,Period=period,GroupId=matches[0].Id});
+            if(PastedGroup(d,parts[2],lineNumber+"行")is string id)result.Add(new Slot{Day=day,Period=period,GroupId=id});
         }
         if(result.Count==0)throw new InvalidDataException("授業が1件もありません。誤った全消去を防ぐため取り込めません。");
         return result;
