@@ -37,6 +37,8 @@ public sealed class SwapBoard
         return day.Lessons.FirstOrDefault(l=>l.Period==period);
     }
     public int Weekday(DateTime date)=>data.Days.Find(x=>x.Date==SchoolData.Iso(date))?.Weekday??(int)date.DayOfWeek;
+    // Whether anyone has a lesson that day, so an unused Saturday or Sunday takes no room.
+    public bool Taught(DateTime date){int day=Weekday(date);return data.Bells.Any(b=>Open(date,b.Number)&&book.Teachers.Any(t=>t.Slots.Any(s=>s.Day==day&&s.Period==b.Number&&s.Kind!="off")));}
     // What the teacher does in that period after the registered exchanges. Null is free.
     public StaffSlot? At(StaffTeacher teacher,DateTime date,int period)
     {

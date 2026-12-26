@@ -178,6 +178,7 @@ internal sealed partial class DeskWindow
         }
         if(actual==null)actions.Children.Add(Tool("edit",SlotEditorTitle,()=>{w.Close();if(!w.IsVisible)EditLedgerSlot(SchoolData.ParseDate(l.Date),l.Period);}));
         if(l.State is "confirmed" or "estimated" or "remaining")actions.Children.Add(Tool("spreadsheet","出欠簿",()=>{w.Close();if(!w.IsVisible)OpenAttendance(l);}));
+        if(actual==null&&l.State is "estimated" or "remaining")actions.Children.Add(Tool("switch-time","交換・代わり",()=>{w.Close();if(!w.IsVisible)OpenSwapFor(l);}));
         p.Children.Add(actions);w.Content=PageScroll(p);w.ShowDialog();
     }
 }

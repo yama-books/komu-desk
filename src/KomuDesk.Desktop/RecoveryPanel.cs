@@ -93,9 +93,9 @@ internal sealed partial class DeskWindow
         try
         {
             var w=Dialog("暗号化データの保全・復元",560,510,false);var p=new StackPanel{Margin=new Thickness(12)};
-            var type=new ComboBox{ItemsSource=new[]{"生徒名列","授業出欠","考査出欠"},SelectedIndex=0};
+            var type=new ComboBox{ItemsSource=new[]{"生徒名列","授業出欠","考査出欠","先生の時間割・交換"},SelectedIndex=0};
             var note=Text("",12,false,Muted);Action? showResult=null;
-            string Target()=>type.SelectedIndex switch{0=>RosterVault.PathName,1=>AttendanceVault.PathName,_=>ExamVault.PathName};
+            string Target()=>type.SelectedIndex switch{0=>RosterVault.PathName,1=>AttendanceVault.PathName,2=>ExamVault.PathName,_=>StaffVault.PathName};
             void Validate(string path,bool cross)
             {
                 switch(type.SelectedIndex)
@@ -108,7 +108,8 @@ internal sealed partial class DeskWindow
                         var records=AttendanceVault.Load(path);
                         if(cross){var ids=ReadRoster().Select(x=>x.Id).ToHashSet();if(records.Any(s=>s.Entries.Any(e=>!ids.Contains(e.StudentId))||s.ConfirmedStudentIds?.Any(id=>!ids.Contains(id))==true))throw new InvalidDataException("対応する名列が不足しています。");}
                         break;
-                    default:_=ExamVault.Load(path);break;
+                    case 2:_=ExamVault.Load(path);break;
+                    default:_=StaffVault.Load(path);break;
                 }
             }
             void BackupPrivate()
@@ -129,7 +130,7 @@ internal sealed partial class DeskWindow
                     PrivateRecovery.Restore(source,target,path=>Validate(path,true));RefreshAutomaticAcademicContext();note.Text="復元しました。元のファイルは別名で保持しています。";showResult?.Invoke();
                 }catch{note.Text="復元できません。同じWindowsユーザーで作成した正常なファイルと、名列・出欠の対応を確認してください。";showResult?.Invoke();}
             }
-            var flow=new GuidedFlow("暗号化データの保全・復元","同じWindowsユーザーでの復旧専用です。通常のJSONには含まれず、PC間移行には対応しません。",("対象を選ぶ","生徒名列・授業出欠・考査出欠を1種類ずつ操作します。"),("保全または復元を選ぶ","保全は元を変更しません。復元は選択した種類の全年度記録を置き換えます。"),("結果を確認する","復元は整合性検査と最終確認の後に実行します。"));
+            var flow=new GuidedFlow("暗号化データの保全・復元","同じWindowsユーザーでの復旧専用です。通常のJSONには含まれず、PC間移行には対応しません。",("対象を選ぶ","生徒名列・授業出欠・考査出欠・先生の時間割を1種類ずつ操作します。"),("保全または復元を選ぶ","保全は元を変更しません。復元は選択した種類の全年度記録を置き換えます。"),("結果を確認する","復元は整合性検査と最終確認の後に実行します。"));
             flow.Put(flow.First,type);var alternatives=new StackPanel();Add(alternatives,Text("保全する",14,true),ImportAction("暗号化バックアップ",BackupPrivate),Text("同期フォルダへの保存は避けてください。",12,false,Muted),Rule(),Text("復元する",14,true),ImportAction("バックアップから復元",()=>RestorePrivate(false),false),ImportAction("直前の保存版から復元",()=>RestorePrivate(true),false));flow.Put(flow.Second,alternatives);flow.Put(flow.Third,note);note.Text="操作結果はここに表示されます。";flow.Stage(2);showResult=()=>flow.Stage(3);type.SelectionChanged+=(_,_)=>{flow.Stage(2);note.Text="操作結果はここに表示されます。";};w.Content=flow.View();w.ShowDialog();
         }finally{privateRosterOpen=previous;}
     }

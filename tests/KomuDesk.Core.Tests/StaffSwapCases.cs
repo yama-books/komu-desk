@@ -80,6 +80,7 @@ internal static class StaffSwapCases
         // Two printed pages: headings repeat, and part-time teachers follow on another sheet.
         var pages=StaffImport.Read(Workbook(dir,("一",Sheet(Table(Staff[..2]).Concat(Table(Staff[2..4])).ToArray(),Merges)),("二",Sheet(Table(Staff[4..]),Merges))));
         var again=StaffImport.Build(pages,"2026-04-01",previous:book).Book;Equal(again.Teachers.Count,5,"repeated headings and a second sheet");Equal(again.MeId,me.Id,"the same person is recognised in a new table");
+        var titled=Table(Staff[..2]).Concat(Table(Staff[2..])).ToArray();Equal(StaffImport.Build(StaffImport.Read(Workbook(dir,("一",Sheet(titled,Merges.Append("A6:X6").ToArray())))),"2026-04-01").Book.Teachers.Count,5,"a title merged across the page is not a teacher");
         var other=Staff[1].ToArray();other[3]="ⅠC";Refuse<InvalidDataException>(()=>StaffImport.Build(StaffImport.Read(Workbook(dir,("一",Sheet(Table(Staff),Merges)),("二",Sheet(Table(other),Merges)))),"2026-04-01"),"two versions of one teacher");
         Refuse<InvalidDataException>(()=>StaffImport.Read(Workbook(dir,("一",Sheet(new[]{new[]{"架空"}})))),"workbook without a timetable");
         return book;

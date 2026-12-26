@@ -71,8 +71,10 @@ internal sealed partial class DeskWindow
         window.Activated+=Back;
     }
     // The monitor that shows the owner decides how large a new window may be.
+    private static Size? roomForCheck; // the smoke checks stand in for a small or enlarged screen
     private static Size RoomFor(Window owner)
     {
+        if(roomForCheck is Size check)return check;
         var work=SystemParameters.WorkArea;double x=owner.Left+owner.ActualWidth/2,y=owner.Top+owner.ActualHeight/2;
         foreach(var area in MonitorAreas())if(x>=area.Left&&x<area.Left+area.Width&&y>=area.Top&&y<area.Top+area.Height)return new(area.Width,area.Height);
         return new(work.Width,work.Height);

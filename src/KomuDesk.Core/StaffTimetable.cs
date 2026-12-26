@@ -101,6 +101,8 @@ public static class StaffImport
             var before=row.Where(x=>x.Key<first&&!hidden.Contains(x.Key)).ToDictionary(x=>x.Key,x=>x.Value);
             var slots=columns.Where(x=>row.TryGetValue(x.Key,out var label)&&!Blank(label)).Select(x=>new StaffSlot{Day=x.Value.Day,Period=x.Value.Period,Label=row[x.Key],Kind=KindOf(row[x.Key])}).ToArray();
             if(slots.Length==0&&before.Values.All(Blank))continue;
+            // A page title merged across the table is not a teacher.
+            if(slots.Length>=5&&slots.All(s=>s.Label==slots[0].Label)&&before.Values.All(v=>v==slots[0].Label))continue;
             foreach(int c in before.Keys)left.Add(c);
             rows.Add(new(number,before,slots,columns.Where(x=>shaded.Contains((number,x.Key))&&(!row.TryGetValue(x.Key,out var label)||Blank(label))).Select(x=>x.Value).ToArray(),string.Join(" ",row.Where(x=>x.Key>last).OrderBy(x=>x.Key).Select(x=>x.Value))));
         }

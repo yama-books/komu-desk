@@ -147,7 +147,7 @@ internal sealed partial class DeskWindow
     private void TraySettings()
     {
         var w=Dialog("アイコンを選ぶ",530,780);
-        w.Height=Math.Min(780,SystemParameters.WorkArea.Height-40);w.MinWidth=370;
+        w.MinWidth=Math.Min(370,w.Width);
         w.Content=BuildTraySettings(w.Close);w.ShowDialog();
     }
     internal void CheckTrayResources()
