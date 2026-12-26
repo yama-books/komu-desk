@@ -28,7 +28,7 @@ internal sealed partial class DeskWindow
         {
             var body=new StackPanel();Add(body,controls);step.Body.Children.Add(body);
         }
-        internal void Reveal(ImportStep step){if(step.Card.IsLoaded)step.Card.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(()=>{if(step.Card.IsVisible)step.State.BringIntoView();}));}
+        internal void Reveal(ImportStep step){if(step.Card.IsLoaded)step.Card.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(()=>{if(step.Card.IsVisible)step.Number.BringIntoView();}));}
         internal ScrollViewer View()=>new(){Content=Page,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
     }
     private static void FlowActionEmphasis(Button button,bool primary)

@@ -17,24 +17,26 @@ internal sealed partial class DeskWindow
     private sealed class ImportStep
     {
         internal readonly Border Card, Number;
-        internal readonly TextBlock State, Digit;
+        internal readonly TextBlock State, Digit, Help;
+        private readonly string number;
         private readonly string accessibleTitle;
         internal readonly DockPanel Body=new();
         internal ImportStep(int number,string title,string help)
         {
-            accessibleTitle=number+" "+title;
-            Digit=Text(number.ToString(),20,true,White);Digit.TextAlignment=TextAlignment.Center;
-            Number=new Border{Width=38,Height=38,CornerRadius=new CornerRadius(19),Background=Ink,Child=Digit,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,0,12,0)};
+            accessibleTitle=number+" "+title;this.number=number.ToString();
+            Digit=Text(number.ToString(),15,true,White);Digit.TextAlignment=TextAlignment.Center;
+            Number=new Border{Width=28,Height=28,CornerRadius=new CornerRadius(14),Background=Ink,Child=Digit,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,0)};Digit.VerticalAlignment=VerticalAlignment.Center;
             State=Text("",12,true,Muted);State.Margin=new Thickness(12,0,0,0);State.VerticalAlignment=VerticalAlignment.Top;
             var header=new DockPanel{Margin=new Thickness(0,0,0,10)};
             DockPanel.SetDock(Number,Dock.Left);DockPanel.SetDock(State,Dock.Right);Add(header,Number,State);
-            var labels=new StackPanel();Add(labels,Text(title,19,true),Text(help,12,false,Muted));header.Children.Add(labels);
+            var labels=new StackPanel();labels.VerticalAlignment=VerticalAlignment.Center;Help=Text(help,12,false,Muted);State.Visibility=Visibility.Collapsed;Add(labels,Text(title,16,true),Help);labels.ToolTip=help;header.Children.Add(labels);
             var inner=new DockPanel();DockPanel.SetDock(header,Dock.Top);Add(inner,header,Body);
             Card=new Border{Background=White,BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=new Thickness(14,12,14,12),Margin=new Thickness(0,0,0,8),Child=inner};
         }
         internal void SetState(string state,bool active,bool done)
         {
-            State.Text=state;State.Foreground=active||done?Ink:Muted;
+            // The number, the check mark and the dark frame show where you are; words are for screen readers.
+            State.Text=state;Digit.Text=done?"✓":number;Help.Visibility=active?Visibility.Visible:Visibility.Collapsed;
             AutomationProperties.SetName(Card,accessibleTitle+" "+state);
             Number.Background=active?Ink:Soft;Digit.Foreground=active?White:Ink;
             Card.BorderBrush=active?Ink:Line;Card.BorderThickness=new Thickness(active?1.5:1);

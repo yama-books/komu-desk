@@ -97,7 +97,7 @@ internal sealed partial class DeskWindow
     private FrameworkElement BuildUpdateContent(bool heading=true)
     {
         var panel=new StackPanel();
-        if(heading)Add(panel,Text("アップデート",24,true),Text("現在の版と更新状況を管理します。",12,false,Muted));
+        if(heading)Add(panel,Text("アップデート",24,true));
         var card=new StackPanel();
         var versionLabel=Text("v"+UpdateInstall.Current.ToString(3),23,true);var progressSteps=new ContentControl();int lastStep=-1;
         var status=Text("",14,true);status.TextWrapping=TextWrapping.Wrap;

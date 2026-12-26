@@ -35,7 +35,7 @@ internal sealed partial class DeskWindow
     private static FrameworkElement FormLayout(string title,string hint,Panel fields,Panel actions)
     {
         var root=new DockPanel{Margin=new Thickness(16)};
-        var header=new StackPanel{Margin=new Thickness(0,0,0,10)};Add(header,Text(title,20,true),Text(hint,12,false,Muted));
+        var header=new StackPanel{Margin=new Thickness(0,0,0,10)};header.Children.Add(Text(title,20,true));if(hint!="")header.Children.Add(Text(hint,12,false,Muted));
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
         var footer=new StackPanel{Margin=new Thickness(0,6,0,0)};Add(footer,Rule(),actions);DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         root.Children.Add(PageScroll(CardBox(fields)));return root;
@@ -83,7 +83,7 @@ internal sealed partial class DeskWindow
         var error=Text("",12,false,LateTone.Accent);var fields=new StackPanel();
         var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,LocalTone.Accent);fields.Children.Add(FormPreview("calendar-day",LocalTone,previewTitle,previewDetail));Field(fields,"予定名",title);Field(fields,"日付",date);fields.Children.Add(DateShortcuts(date));if(cancelInline!=null)fields.Children.Add(CalendarDraftContext(date));fields.Children.Add(allDay);var times=new Grid();times.ColumnDefinitions.Add(new ColumnDefinition());times.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(12)});times.ColumnDefinitions.Add(new ColumnDefinition());
         var fromTime=new StackPanel();Field(fromTime,"開始時刻",time);var toTime=new StackPanel();Field(toTime,"終了時刻（任意）",end);Grid.SetColumn(toTime,2);times.Children.Add(fromTime);times.Children.Add(toTime);fields.Children.Add(times);
-        fields.Children.Add(Text("直接入力・15分刻みの選択。終了空欄は従来の同期時間を使用。",11,false,Muted));var timeButtons=new WrapPanel();foreach(var value in new[]{"08:30","12:00","15:30","17:00"})timeButtons.Children.Add(WidgetButton(value,value,()=>{allDay.IsChecked=false;time.IsEnabled=true;time.Text=value;}));fields.Children.Add(timeButtons);
+        var timeButtons=new WrapPanel();foreach(var value in new[]{"08:30","12:00","15:30","17:00"})timeButtons.Children.Add(WidgetButton(value,value,()=>{allDay.IsChecked=false;time.IsEnabled=true;time.Text=value;}));fields.Children.Add(timeButtons);
         var memo=new TextBox{Text=original.Memo,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=76,MaxLength=4000,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         var shareMemo=new CheckBox{Content="Google同期時にこのメモも共有",IsChecked=original.ShareMemo,FontSize=12};
         var memoPanel=new StackPanel();Field(memoPanel,"メモ",memo);Add(memoPanel,shareMemo,Text("共有しないメモはローカルのみ。共有解除でGoogleのメモは消えません。",11,false,Muted));
@@ -161,6 +161,6 @@ internal sealed partial class DeskWindow
         var save=Primary("save","保存",Save);save.IsDefault=true;actions.Children.Add(save);
         if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(MessageBox.Show(management??this,"このタスクを削除しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var draft=data.Clone();draft.Tasks.RemoveAll(x=>x.Id==id);if(Commit(draft))close();}));
         var cancel=Tool("close","取消",()=>{if(cancelInline!=null){cancelInline();return;}var owner=Window.GetWindow(fields);if(owner!=null&&owner!=this)owner.Close();});cancel.IsCancel=cancelInline==null;actions.Children.Add(cancel);
-        return FormLayout(id==null?"タスクを追加":"タスクを編集","期限と完了状態はカレンダーにも反映します。",fields,actions);
+        return FormLayout(id==null?"タスクを追加":"タスクを編集","",fields,actions);
     }
 }

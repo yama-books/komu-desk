@@ -61,8 +61,9 @@ internal sealed partial class DeskWindow
             }catch(Exception ex){Error(ex);}
         }
         var presets=new WrapPanel();void SetRange(DateTime a,DateTime b){start.SelectedDate=a;end.SelectedDate=b;Refresh();}Add(presets,Tool("calendar","今月",()=>SetRange(DateTime.Today.AddDays(1-DateTime.Today.Day),DateTime.Today.AddDays(1-DateTime.Today.Day).AddMonths(1).AddDays(-1))),Tool("calendar","年度全体",()=>SetRange(SchoolData.ParseDate(data.YearFrom),SchoolData.ParseDate(data.YearTo))));
-        Add(bar,Text("開始"),start,Text("終了"),end,Text("授業"),groups);var filterStep=new ImportStep(1,"出力する範囲を選ぶ","期間と担当授業を指定すると一覧が更新されます。");var filterBody=new StackPanel();Add(filterBody,presets,bar);filterStep.Body.Children.Add(filterBody);filterStep.SetState("条件指定",true,false);var reviewHead=new ImportStep(2,"内容を確認する","回次は選択期間内。考査の扱いは授業数設定に従います。");reviewHead.Body.Children.Add(summary);reviewHead.SetState("自動更新",false,false);Add(top,Text("帳票",24,true),filterStep.Card,reviewHead.Card);
-        var footer=new StackPanel();var output=new WrapPanel();exportButton=ImportAction("Excelに保存",Export);printButton=ImportAction("印刷する",Print,false);Add(output,exportButton,printButton);var outputStep=new ImportStep(3,"出力する","Excelには授業数と授業日・進度の2シートを出力します。PDFは印刷から選択してください。");outputStep.Body.Children.Add(output);outputStep.SetState("確認後",false,false);footer.Children.Add(outputStep.Card);DockPanel.SetDock(footer,Dock.Bottom);Add(p,top,footer,grid);start.SelectedDateChanged+=(_,_)=>Refresh();end.SelectedDateChanged+=(_,_)=>Refresh();groups.SelectionChanged+=(_,_)=>Refresh();Refresh();return p;
+        Add(bar,Text("開始"),start,Text("終了"),end,Text("授業"),groups);Add(top,Text("帳票",24,true),presets,bar);
+        var footer=new WrapPanel{Margin=new Thickness(0,8,0,0)};exportButton=ImportAction("Excelに保存",Export);printButton=ImportAction("印刷・PDF",Print,false);summary.VerticalAlignment=VerticalAlignment.Center;summary.Margin=new Thickness(8,0,0,0);
+        Add(footer,exportButton,printButton,summary);DockPanel.SetDock(footer,Dock.Bottom);Add(p,top,footer,grid);start.SelectedDateChanged+=(_,_)=>Refresh();end.SelectedDateChanged+=(_,_)=>Refresh();groups.SelectionChanged+=(_,_)=>Refresh();Refresh();return p;
     }
     private void Restore()
     {
@@ -76,7 +77,7 @@ internal sealed partial class DeskWindow
         var candidates=StoreRecovery.Candidates(store.PathOnDisk,DateTime.Now);
         if(candidates.Count==0){MessageBox.Show(management??this,"このPCに控えはまだありません。最初に変更を保存した日から、1日1つずつ残します。","KOMU DESK");return;}
         var w=Dialog("このPCの控えから戻す",560,480);var root=new DockPanel{Margin=new Thickness(14)};
-        var head=Text("その日の最初の変更前の内容を、直近7日分まで残しています。選んだ後に、置き換える件数を確認できます。",12,false,Muted);head.Margin=new Thickness(0,0,0,10);DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
+        var head=Text("戻す日を選びます。",12,false,Muted);head.Margin=new Thickness(0,0,0,10);DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
         var list=new ListBox{FontSize=13,HorizontalContentAlignment=HorizontalAlignment.Stretch,BorderBrush=Line};System.Windows.Automation.AutomationProperties.SetName(list,"戻す控え");
         foreach(var c in candidates)list.Items.Add(new ListBoxItem{Content=new TextBlock{Text=StartupRecovery.Describe(c),Margin=new Thickness(6)}});
         list.SelectedIndex=0;var bar=new WrapPanel{Margin=new Thickness(0,10,0,0)};

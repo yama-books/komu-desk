@@ -45,7 +45,7 @@ internal static class StartupRecovery
         var root=new DockPanel{Margin=new Thickness(20)};
         var head=new StackPanel{Margin=new Thickness(0,0,0,12)};
         head.Children.Add(new TextBlock{Text="保存データを読み込めませんでした",FontSize=20,FontWeight=FontWeights.SemiBold});
-        head.Children.Add(new TextBlock{Text="このPCに残っている控えを選ぶと、その時点の内容で起動します。読み込めなかったファイルも別名で残します。名列と出欠は別に保存しているため、この操作では変わりません。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0),FontSize=13});
+        head.Children.Add(new TextBlock{Text="控えを選んで起動してください。読めなかったファイルは消さずに残します。名列と出欠は変わりません。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0),FontSize=13});
         DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
         var box=new ListBox{FontSize=13,HorizontalContentAlignment=HorizontalAlignment.Stretch};AutomationProperties.SetName(box,"復旧に使う控え");
         foreach(var c in candidates)box.Items.Add(new ListBoxItem{Content=new TextBlock{Text=Describe(c),Margin=new Thickness(6)}});
