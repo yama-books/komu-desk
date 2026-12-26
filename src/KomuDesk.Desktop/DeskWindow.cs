@@ -56,15 +56,12 @@ internal sealed partial class DeskWindow : Window
         Background=Paper; Foreground=Ink; MinWidth=280; MinHeight=260;
         Width=Math.Clamp(data.Display.Width,280,800); Height=Math.Clamp(data.Display.Height,260,1000);
         Topmost=data.Display.Topmost;
-        var work=SystemParameters.WorkArea;
-        WindowStartupLocation=WindowStartupLocation.Manual;
-        Width=Math.Min(Width,work.Width); Height=Math.Min(Height,work.Height);
-        Left=data.Display.Left<0?work.Right-Width-12:Math.Clamp(data.Display.Left,work.Left,Math.Max(work.Left,work.Right-Width));
-        Top=data.Display.Top<0?work.Top+12:Math.Clamp(data.Display.Top,work.Top,Math.Max(work.Top,work.Bottom-Height));
+        if(data.Display.Mini)Height=MiniHeight;
+        RestorePlacement();
         BuildWidget();
         if(data.Display.Mini)Height=260;
         timer.Tick+=(_,_)=>Tick(); timer.Start();
-        Closing+=OnClosing; Closed+=(_,_)=>DisposeTray(); InitFocus(); InitGoogle(); RefreshAutomaticAcademicContext(); InitUpdates(); Render(); Tick(); InitTray();
+        Closing+=OnClosing; Closed+=(_,_)=>{WatchDisplays(false);DisposeTray();}; InitFocus(); InitGoogle(); RefreshAutomaticAcademicContext(); InitUpdates(); Render(); Tick(); InitTray(); WatchDisplays(true);
     }
     private void Error(Exception e) => MessageBox.Show(this, e is InvalidDataException or ArgumentException or InvalidOperationException or FormatException ? e.Message : "処理に失敗しました。元データは維持されています。", "KOMU DESK");
     private bool Commit(SchoolData candidate,bool renderWidget=true,bool syncTasks=false)
@@ -84,12 +81,12 @@ internal sealed partial class DeskWindow : Window
         if(updateOperation!=null){CancelInlineUpdate();e.Cancel=true;return;}
         if(!ConfirmCalendarDraftClose()){e.Cancel=true;return;}
         timer.Stop(); if(demo||closing){ShutdownFocus();return;}
-        var d=data.Clone(); d.Display.Left=Left; d.Display.Top=Top; d.Display.Width=Width; if(!data.Display.Mini)d.Display.Height=Height;
+        var d=data.Clone(); CapturePlacement(d.Display);
         try { store.Save(d); closing=true; ShutdownFocus(); }
         catch(Exception ex) { Error(ex); e.Cancel=true; timer.Start(); }
     }
     private void ToggleTop() { var d=data.Clone(); d.Display.Topmost=!Topmost; if(Commit(d)) Topmost=d.Display.Topmost; }
-    private void ToggleMini() { var d=data.Clone(); if(!d.Display.Mini)d.Display.Height=Height; d.Display.Mini=!d.Display.Mini; if(Commit(d)) Height=d.Display.Mini?260:Math.Min(SystemParameters.WorkArea.Height,Math.Max(540,d.Display.Height)); }
+    internal void ToggleMini() { var d=data.Clone(); if(!d.Display.Mini)d.Display.Height=Height; d.Display.Mini=!d.Display.Mini; if(Commit(d)){if(!d.Display.Mini)Height=Math.Min(SystemParameters.WorkArea.Height,Math.Max(540,d.Display.Height));UpdateLayout();KeepOnScreen();} }
     private void Tick()
     {
         var now=DateTime.Now;

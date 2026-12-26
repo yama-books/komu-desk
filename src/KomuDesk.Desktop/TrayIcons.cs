@@ -57,6 +57,7 @@ internal sealed partial class DeskWindow
     {
         if(!IsVisible)Show();
         if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
+        KeepOnScreen();
         Activate();
     }
     private void InitTray()
