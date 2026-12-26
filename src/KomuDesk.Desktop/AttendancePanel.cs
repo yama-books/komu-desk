@@ -359,7 +359,7 @@ internal sealed partial class DeskWindow
             var draft=data.Clone();var list=new System.Collections.ObjectModel.ObservableCollection<SchoolTerm>(draft.Terms);var panel=new DockPanel{Margin=new Thickness(12)};
             var hint=Text("学校の実際の学期開始・終了日を登録してください。空欄のままでも年度全体・任意期間を使用できます。",12,false,Muted);DockPanel.SetDock(hint,Dock.Top);panel.Children.Add(hint);
             var table=Table();table.ItemsSource=list;table.CanUserAddRows=false;table.Columns.Add(Col("学期名","Name"));table.Columns.Add(Col("開始 yyyy-MM-dd","From"));table.Columns.Add(Col("終了 yyyy-MM-dd","To"));
-            var buttons=new WrapPanel();Add(buttons,Btn("追加",()=>list.Add(new SchoolTerm{Name="学期"+(list.Count+1),From=data.YearFrom,To=data.YearTo})),Btn("削除",()=>{if(table.SelectedItem is SchoolTerm t)list.Remove(t);}),Btn("保存",()=>{if(!table.CommitEdit(DataGridEditingUnit.Cell,true)||!table.CommitEdit(DataGridEditingUnit.Row,true))return;draft.Terms=list.ToList();if(Commit(draft))editor.Close();}),Btn("取消",editor.Close));DockPanel.SetDock(buttons,Dock.Bottom);panel.Children.Add(buttons);panel.Children.Add(table);editor.Content=panel;editor.ShowDialog();
+            var buttons=new WrapPanel();Add(buttons,Btn("追加",()=>list.Add(new SchoolTerm{Name="学期"+(list.Count+1),From=data.YearFrom,To=data.YearTo})),Btn("削除",()=>{if(table.SelectedItem is SchoolTerm t)list.Remove(t);}),Btn("保存",()=>{if(!table.CommitEdit(DataGridEditingUnit.Cell,true)||!table.CommitEdit(DataGridEditingUnit.Row,true))return;draft.Terms=list.ToList();if(Commit(draft))editor.Close();}),Btn("キャンセル",editor.Close));DockPanel.SetDock(buttons,Dock.Bottom);panel.Children.Add(buttons);panel.Children.Add(table);editor.Content=panel;editor.ShowDialog();
             refreshing=true;try{LoadTerms();term.SelectedIndex=term.Items.Count-1;}finally{refreshing=false;}
         }
         void Move(int delta)
@@ -439,7 +439,7 @@ internal sealed partial class DeskWindow
         Add(bar,group,Tool("classes","名列取り込み",()=>{if(!NoPending())return;GenericRosterPreview(owner);try{roster=ReadRoster();Reload(Current()?.Key);}catch{status.Text="名列を再読込できませんでした。";}}),term,from,Text("～"),to,Btn("期間を適用",()=>{if(!NoPending())return;refreshing=true;term.SelectedIndex=term.Items.Count-1;refreshing=false;Reload(Current()?.Key);}),previousButton,nextButton);
         Add(top,Text("出欠簿",23,true),bar,dateLabel,Text("生徒検索 · 漢字・かな・出席番号",12,false,Muted),search,candidates);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
-        var footer=new StackPanel();var buttons=new WrapPanel();var undoButton=Btn("直前の取消",Undo);AutomationProperties.SetName(undoButton,"出欠取消");Add(buttons,Primary("check","出欠確認完了",ConfirmAll),undoButton,Tool("spreadsheet","Excel出力",Export),Tool("close","閉じる",owner.Close));
+        var footer=new StackPanel();var buttons=new WrapPanel();var undoButton=Btn("元に戻す",Undo);AutomationProperties.SetName(undoButton,"元に戻す");Add(buttons,Primary("check","出欠確認完了",ConfirmAll),undoButton,Tool("spreadsheet","Excel出力",Export),Tool("close","閉じる",owner.Close));
         var advanced=new WrapPanel();Add(advanced,Tool("printer","印刷",PrintAttendance),Tool("calendar","学期設定",ConfigureTerms));
         Add(footer,Text("0 出席   1 欠席   2 特殊欠席   3 遅刻   4 早退  /  灰色：未入力・対象外",12,false,Muted),lessonSummary,periodSummary,status,buttons,new Expander{Header="詳細",Content=advanced});
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);root.Children.Add(grid);
@@ -495,7 +495,7 @@ internal sealed partial class DeskWindow
         if(grid.CurrentCell.Column.DisplayIndex!=before)throw new Exception("attendance previous lesson follows selected cell");
         var selectedRow=grid.Items.Cast<AttendanceRow>().Single(x=>x.Student.Id==p3);grid.CurrentCell=new DataGridCellInfo(selectedRow,grid.Columns[2]);UpdateLayout();
         Press(grid,Key.Delete);if(demoAttendance.Single(s=>s.Key==key).Entries.Any(e=>e.StudentId==p3))throw new Exception("attendance delete unknown");
-        var undoButton=Find<Button>("出欠取消");undoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+        var undoButton=Find<Button>("元に戻す");undoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
         if(Code(p3)!=4)throw new Exception("attendance undo restore");
         var lesson=LessonEngine.Day(data,SchoolData.ParseDate(key.Date),DateTime.Now).Lessons.Single(l=>l.GroupId==key.GroupId&&l.Period==key.Period);
         if(AttendanceStatus(lesson)!="出欠確認済み")throw new Exception("attendance confirmation cache");

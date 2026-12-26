@@ -23,7 +23,7 @@ internal sealed partial class DeskWindow
         try
         {
             var existing=ReadRoster();var w=Dialog("生徒名列",880,690);
-            var tabs=new TabControl{Margin=new Thickness(12)};var roster=new TabItem{Header="名列"};var paste=new TabItem{Header="従来の貼り付け"};tabs.Items.Add(roster);tabs.Items.Add(paste);
+            var tabs=new TabControl{Margin=new Thickness(12)};var roster=new TabItem{Header="名列"};var paste=new TabItem{Header="表を貼り付け"};tabs.Items.Add(roster);tabs.Items.Add(paste);
             var list=new DockPanel();var top=new StackPanel();
             var filter=new ComboBox{ItemsSource=new[]{new Choice("","全クラス")}.Concat(data.Classes.Select(c=>new Choice(c.Id,(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=data.Classes.Any(c=>c.Id==initialClass)?initialClass:"",MinWidth=160};
             var query=new TextBox{MinWidth=200,MinHeight=30};var currentOnly=new CheckBox{Content="本日在籍中のみ",Margin=new Thickness(4)};

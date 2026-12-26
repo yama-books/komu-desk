@@ -44,9 +44,9 @@ internal sealed partial class DeskWindow
                     var dir=Path.GetDirectoryName(RosterVault.PathName)!;PrivateVaultLocation.VerifyDirectory(dir);
                     PrivateRecovery.Archive(data,dir);
                     // Explicit year migration only. Old year is archived before the single ordinary-store replacement.
-                    store.Save(next);data=next;RefreshAutomaticAcademicContext();countFrom=countTo=null;lessonGroupFilter="";rosterClassFilter="";day=agendaDate=a.Date;agendaFrom=a.Date;agendaTo=a.Date.AddDays(30);Render();w.Close();
+                    store.Save(next);data=next;RefreshAutomaticAcademicContext();countFrom=countTo=null;lessonGroupFilter="";day=agendaDate=a.Date;agendaFrom=a.Date;agendaTo=a.Date.AddDays(30);Render();w.Close();
                 }catch{note.Text="年度切替を完了できませんでした。元年度の記録を確認してください。作成済みの保全ファイルは残します。";}
-            });var actions=new WrapPanel();Add(actions,apply,ImportAction("取消",w.Close,false));flow.Put(flow.Third,actions,note);
+            });var actions=new WrapPanel();Add(actions,apply,ImportAction("キャンセル",w.Close,false));flow.Put(flow.Third,actions,note);
             void Preview(){try{if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime b)throw new InvalidDataException();var next=YearTransition.Next(data,a,b);summary.Text=next.YearFrom+" ～ "+next.YearTo;apply.IsEnabled=true;flow.Stage(2);}catch{summary.Text="現在の年度より後の期間を指定してください。";apply.IsEnabled=false;flow.Stage(1);}note.Text="";}
             from.SelectedDateChanged+=(_,_)=>Preview();to.SelectedDateChanged+=(_,_)=>Preview();Preview();w.Content=flow.View();w.ShowDialog();
         }finally{privateRosterOpen=previous;}
@@ -79,7 +79,7 @@ internal sealed partial class DeskWindow
                     var records=ReadAttendance().Where(x=>x.Key.Year==d.YearFrom).OrderBy(x=>x.Key.Date).ThenBy(x=>x.Key.Period).ThenBy(x=>x.Key.GroupId).ToArray();
                     var labels=new[]{"出席","欠席","特殊欠席","遅刻","早退"};
                     attendance.ItemsSource=records.SelectMany(x=>x.Entries.Select(e=>new{Date=x.Key.Date,Period=x.Key.Period,Group=d.GroupName(x.Key.GroupId),Number=byId.TryGetValue(e.StudentId,out var student)?student.Number:0,Name=student?.Name??"名列参照不可",Status=labels[e.Code]})).ToArray();
-                    summary.Text=d.YearFrom+" ～ "+d.YearTo+" · 確定実績 "+d.Actuals.Count+"件 / 名列 "+roster.Length+"件 / 出欠実施単位 "+records.Length+"件";
+                    summary.Text=d.YearFrom+" ～ "+d.YearTo+" · 実施済みの授業 "+d.Actuals.Count+"件 / 名列 "+roster.Length+"件 / 出欠実施単位 "+records.Length+"件";
                 }catch{actual.ItemsSource=rosterGrid.ItemsSource=attendance.ItemsSource=null;summary.Text="保全ファイルまたは個人データを読み込めません。";}
             }
             picker.SelectionChanged+=(_,_)=>Load();Load();p.Children.Add(tabs);w.Content=p;w.ShowDialog();

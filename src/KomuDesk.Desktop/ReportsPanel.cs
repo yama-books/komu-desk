@@ -18,14 +18,14 @@ internal sealed partial class DeskWindow
         var p=new DockPanel{Margin=new Thickness(8)};
         var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);
         var bar=new WrapPanel();var start=new DatePicker{SelectedDate=countFrom??SchoolData.ParseDate(data.YearFrom)};var end=new DatePicker{SelectedDate=countTo??SchoolData.ParseDate(data.YearTo)};
-        var groups=new ComboBox{ItemsSource=new[]{new Choice("","すべて")}.Concat(GroupChoices()).ToArray(),SelectedValuePath="Id",DisplayMemberPath="Label",SelectedValue=ValidLessonGroup(),MinWidth=160};
+        var groups=new ComboBox{ItemsSource=new[]{new Choice("","すべての授業")}.Concat(GroupChoices()).ToArray(),SelectedValuePath="Id",DisplayMemberPath="Label",SelectedValue=ValidLessonGroup(),MinWidth=160};
         System.Windows.Automation.AutomationProperties.SetName(groups,"帳票対象授業");
         var grid=Table();grid.IsReadOnly=true;
         var summary=Text("",13,true);Button? exportButton=null,printButton=null;
         foreach(var (label,key) in new[]{("日付","Date"),("時限","Period"),("授業","Group"),("種別","Kind"),("状態","State"),("回次","Number"),("メモ・理由","Note")})grid.Columns.Add(Col(label,key));
         string? Group()=>groups.SelectedValue is string id&&id!=""?id:null;
         (DateTime,DateTime) Range()=>(start.SelectedDate??throw new InvalidOperationException("開始日を選択してください。"),end.SelectedDate??throw new InvalidOperationException("終了日を選択してください。"));
-        void Refresh(){try{var(a,b)=Range();var rows=LessonReports.Lines(data,a,b,DateTime.Now,Group());grid.ItemsSource=rows;countFrom=a;countTo=b;lessonGroupFilter=Group()??"";summary.Text=rows.Count==0?"該当する授業がありません。":$"{rows.Count}件 · 確定 {rows.Count(r=>r.State=="確定")} / 推定 {rows.Count(r=>r.State=="推定")} / 予定 {rows.Count(r=>r.State=="予定")}";if(exportButton!=null)exportButton.IsEnabled=rows.Count>0;if(printButton!=null)printButton.IsEnabled=rows.Count>0;}catch(Exception ex){grid.ItemsSource=null;summary.Text=ex is InvalidOperationException or ArgumentException?ex.Message:"期間を確認してください。";if(exportButton!=null)exportButton.IsEnabled=false;if(printButton!=null)printButton.IsEnabled=false;}}
+        void Refresh(){try{var(a,b)=Range();var rows=LessonReports.Lines(data,a,b,DateTime.Now,Group());grid.ItemsSource=rows;countFrom=a;countTo=b;lessonGroupFilter=Group()??"";summary.Text=rows.Count==0?"該当する授業がありません。":$"{rows.Count}件 · 実施済み {rows.Count(r=>r.State==LessonStateText("confirmed"))} / 未記録 {rows.Count(r=>r.State==LessonStateText("estimated"))} / 残り {rows.Count(r=>r.State==LessonStateText("remaining"))}";if(exportButton!=null)exportButton.IsEnabled=rows.Count>0;if(printButton!=null)printButton.IsEnabled=rows.Count>0;}catch(Exception ex){grid.ItemsSource=null;summary.Text=ex is InvalidOperationException or ArgumentException?ex.Message:"期間を確認してください。";if(exportButton!=null)exportButton.IsEnabled=false;if(printButton!=null)printButton.IsEnabled=false;}}
         void Export()
         {
             try
@@ -44,7 +44,7 @@ internal sealed partial class DeskWindow
                 var dlg=new PrintDialog();if(dlg.ShowDialog()!=true)return;
                 var doc=new FlowDocument{FontFamily=FontFamily,FontSize=10,PageWidth=dlg.PrintableAreaWidth,PageHeight=dlg.PrintableAreaHeight,PagePadding=new Thickness(28),ColumnWidth=Math.Max(100,dlg.PrintableAreaWidth-56)};
                 doc.Blocks.Add(new Paragraph(new Run("KOMU DESK 授業帳票")){FontSize=17,FontWeight=FontWeights.Bold});
-                doc.Blocks.Add(new Paragraph(new Run($"{a:yyyy-MM-dd} ～ {b:yyyy-MM-dd} / 推定は未確定")));
+                doc.Blocks.Add(new Paragraph(new Run($"{a:yyyy-MM-dd} ～ {b:yyyy-MM-dd} / 未記録は、時刻が過ぎてまだ記録していない授業")));
                 foreach(var t in tables)
                 {
                     doc.Blocks.Add(new Paragraph(new Run(t.Name)){FontWeight=FontWeights.Bold});
@@ -60,8 +60,7 @@ internal sealed partial class DeskWindow
                 dlg.PrintDocument(((IDocumentPaginatorSource)doc).DocumentPaginator,"KOMU DESK 授業帳票");
             }catch(Exception ex){Error(ex);}
         }
-        var presets=new WrapPanel();void SetRange(DateTime a,DateTime b){start.SelectedDate=a;end.SelectedDate=b;Refresh();}Add(presets,Tool("calendar","今月",()=>SetRange(DateTime.Today.AddDays(1-DateTime.Today.Day),DateTime.Today.AddDays(1-DateTime.Today.Day).AddMonths(1).AddDays(-1))),Tool("calendar","年度全体",()=>SetRange(SchoolData.ParseDate(data.YearFrom),SchoolData.ParseDate(data.YearTo))));
-        Add(bar,Text("開始"),start,Text("終了"),end,Text("授業"),groups);Add(top,Text("帳票",24,true),presets,bar);
+        Add(bar,start,Text("～"),end,PeriodPresets((a,b)=>{start.SelectedDate=a;end.SelectedDate=b;}),groups);Add(top,Text("帳票",24,true),bar);
         var footer=new WrapPanel{Margin=new Thickness(0,8,0,0)};exportButton=ImportAction("Excelに保存",Export);printButton=ImportAction("印刷・PDF",Print,false);summary.VerticalAlignment=VerticalAlignment.Center;summary.Margin=new Thickness(8,0,0,0);
         Add(footer,exportButton,printButton,summary);DockPanel.SetDock(footer,Dock.Bottom);Add(p,top,footer,grid);start.SelectedDateChanged+=(_,_)=>Refresh();end.SelectedDateChanged+=(_,_)=>Refresh();groups.SelectionChanged+=(_,_)=>Refresh();Refresh();return p;
     }
@@ -81,7 +80,7 @@ internal sealed partial class DeskWindow
         var list=new ListBox{FontSize=13,HorizontalContentAlignment=HorizontalAlignment.Stretch,BorderBrush=Line};System.Windows.Automation.AutomationProperties.SetName(list,"戻す控え");
         foreach(var c in candidates)list.Items.Add(new ListBoxItem{Content=new TextBlock{Text=StartupRecovery.Describe(c),Margin=new Thickness(6)}});
         list.SelectedIndex=0;var bar=new WrapPanel{Margin=new Thickness(0,10,0,0)};
-        Add(bar,Primary("restore","内容を確認",()=>{if(list.SelectedIndex<0)return;var path=candidates[list.SelectedIndex].Path;w.Close();RestoreFrom(path);}),Tool("close","取消",w.Close));
+        Add(bar,Primary("restore","内容を確認",()=>{if(list.SelectedIndex<0)return;var path=candidates[list.SelectedIndex].Path;w.Close();RestoreFrom(path);}),Tool("close","キャンセル",w.Close));
         DockPanel.SetDock(bar,Dock.Bottom);root.Children.Add(bar);root.Children.Add(list);w.Content=root;w.ShowDialog();
     }
     private void RestoreFrom(string file)
@@ -99,7 +98,7 @@ internal sealed partial class DeskWindow
             var comparison=new StackPanel();Add(comparison,Text("年度："+data.YearFrom+" ～ "+data.YearTo+" → "+candidate.YearFrom+" ～ "+candidate.YearTo,13,true));
             foreach(var (label,before,after) in new[]{("担当授業",data.Groups.Count,candidate.Groups.Count),("授業実績",data.Actuals.Count,candidate.Actuals.Count),("予定",data.Events.Count,candidate.Events.Count),("タスク",data.Tasks.Count,candidate.Tasks.Count)})Add(comparison,Text(label+"："+before+" → "+after,14));
             flow.Put(flow.Second,comparison);var note=Text("",12,false,Muted);
-            var actions=new WrapPanel();Add(actions,ImportAction("確認して復元",()=>{try{if(original!=System.Text.Json.JsonSerializer.Serialize(data))throw new InvalidDataException("編集中にデータが変更されました。開き直してください。");if(MessageBox.Show(w,"現在の校務データを置き換えます。よろしいですか？","復元の最終確認",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;candidate.Display.Placed=data.Display.Placed;candidate.Display.Left=data.Display.Left;candidate.Display.Top=data.Display.Top;StoreRecovery.PreserveBeforeRestore(store.PathOnDisk,DateTime.Now);if(Commit(candidate)){Topmost=candidate.Display.Topmost;day=DateTime.Today;Render();w.Close();}}catch(Exception ex){note.Text=ex is InvalidDataException?ex.Message:"復元できませんでした。";}}),ImportAction("取消",w.Close,false));flow.Put(flow.Third,actions,note);flow.Stage(2);w.Content=flow.View();w.ShowDialog();
+            var actions=new WrapPanel();Add(actions,ImportAction("確認して復元",()=>{try{if(original!=System.Text.Json.JsonSerializer.Serialize(data))throw new InvalidDataException("編集中にデータが変更されました。開き直してください。");if(MessageBox.Show(w,"現在の校務データを置き換えます。よろしいですか？","復元の最終確認",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;candidate.Display.Placed=data.Display.Placed;candidate.Display.Left=data.Display.Left;candidate.Display.Top=data.Display.Top;StoreRecovery.PreserveBeforeRestore(store.PathOnDisk,DateTime.Now);if(Commit(candidate)){Topmost=candidate.Display.Topmost;day=DateTime.Today;Render();w.Close();}}catch(Exception ex){note.Text=ex is InvalidDataException?ex.Message:"復元できませんでした。";}}),ImportAction("キャンセル",w.Close,false));flow.Put(flow.Third,actions,note);flow.Stage(2);w.Content=flow.View();w.ShowDialog();
         }catch(Exception ex){Error(ex);}
     }
 }

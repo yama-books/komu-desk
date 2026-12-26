@@ -439,7 +439,7 @@ internal sealed partial class DeskWindow
                 if(existing==null&&focusBook.Active!=null&&MessageBox.Show(w,"現在の作業を記録し、新しいタイマーを開始しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
                 SyncFocus();focusRunning=false;if(existing==null)focusBook.Archive(DateTimeOffset.UtcNow);focusBook.Active=result;focusUndo=null;focusResumeAfterEdit=existing==null||focusResumeAfterEdit;SaveFocus();if(!focusEditing)SetFocusRunning(true);w.Close();
             }catch(Exception ex){error.Text=ex.Message;}
-        }),Tool("close","取消",w.Close));p.Children.Add(actions);RenderStages();DisplayMode();w.Content=PageScroll(p);return w;
+        }),Tool("close","キャンセル",w.Close));p.Children.Add(actions);RenderStages();DisplayMode();w.Content=PageScroll(p);return w;
     }
     private void ShowFocusHistory()
     {

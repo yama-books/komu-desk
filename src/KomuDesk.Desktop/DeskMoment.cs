@@ -30,7 +30,7 @@ internal sealed partial class DeskWindow
             At(lessons[^1].End,5);string bulk=$"今日の{lessons.Count}コマを実施済みにする";
             Press(Try<Button>(bulk)??throw new InvalidOperationException("record button"));Need(data.Actuals.Count(a=>a.Date==SchoolData.Iso(date)&&a.Held)==lessons.Count,"record today");Need(Try<Button>(bulk)==null,"record button stays");
             Press(Try<Button>("元に戻す")??throw new InvalidOperationException("undo"));Need(data.Actuals.Count==original.Actuals.Count&&Try<Button>("元に戻す")==null,"undo records");
-            var name=lessons[0].Period+"限 実施済み切替";var box=Try<CheckBox>(name)!;box.IsChecked=true;Press(box);Need(data.Actuals.Count==original.Actuals.Count+1&&Try<CheckBox>(name)!.IsChecked==true,"lesson check");
+            var name=lessons[0].Period+"限 実施済み切替";var box=Try<CheckBox>(name)!;box.IsChecked=true;Press(box);Need(data.Actuals.Count==original.Actuals.Count+1&&Try<CheckBox>(name)!.IsChecked==true,"lesson check");Need(Try<Button>("元に戻す")!=null&&Try<Button>($"今日の{lessons.Count-1}コマを実施済みにする")!=null,"undo next to the remaining lessons");
             box=Try<CheckBox>(name)!;box.IsChecked=false;Press(box);Need(data.Actuals.Count==original.Actuals.Count&&Try<CheckBox>(name)!.IsChecked==false,"lesson uncheck");
             var many=data.Clone();for(int i=0;i<12;i++)many.Tasks.Add(new Todo{Title="架空の後日タスク"+i,Due=SchoolData.Iso(date.AddDays(20+i))});Need(Commit(many),"add tasks");UpdateLayout();
             Need(Try<CheckBox>("架空の後日タスク5 完了切替")==null,"later tasks folded");Press(Try<Button>("急がないタスクの表示切替")!);Need(Try<CheckBox>("架空の後日タスク5 完了切替")!=null,"later tasks open");Press(Try<Button>("急がないタスクの表示切替")!);
@@ -89,7 +89,7 @@ internal sealed partial class DeskWindow
         {
             var record=Primary("check",$"今日の{moment.Unconfirmed}コマを実施済みにする",()=>RecordHeld(LessonRecords.Pending(data,now,now,now)));record.HorizontalAlignment=HorizontalAlignment.Stretch;record.Margin=new Thickness(2,6,2,0);content.Children.Add(record);
         }
-        else if(UndoBar() is {} undo)content.Children.Add(undo);
+        if(UndoBar() is {} undo)content.Children.Add(undo);
         return new Border{Background=moment.Current!=null?tone!.Fill:White,BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=new Thickness(8,7,8,8),Child=content};
     }
     private void RecordHeld(IReadOnlyList<Lesson> lessons)
@@ -113,7 +113,7 @@ internal sealed partial class DeskWindow
     {
         if(!CanUndoRecords())return null;
         var row=new DockPanel{Margin=new Thickness(4,5,2,0)};var undo=Tool("restore","元に戻す",UndoRecords);DockPanel.SetDock(undo,Dock.Right);row.Children.Add(undo);
-        var label=GlyphText("check",recordedActuals.Length+"コマを記録しました",14);label.VerticalAlignment=VerticalAlignment.Center;row.Children.Add(label);return row;
+        var label=GlyphText("check",recordedActuals.Length+"コマを実施済みにしました",14);label.VerticalAlignment=VerticalAlignment.Center;row.Children.Add(label);return row;
     }
     private void UndoRecords()
     {
@@ -131,7 +131,7 @@ internal sealed partial class DeskWindow
             bool same=returned!=null&&returned.GroupId==lesson.GroupId&&returned.Start==lesson.Start&&returned.End==lesson.End&&returned.Kind==lesson.Kind;
             if(ask||!same||!string.IsNullOrWhiteSpace(lesson.Note)&&returned?.Note!=lesson.Note)
             {
-                var message=(same?"記録を取り消して、未確定に戻しますか？":returned==null?"記録を取り消すと、この時限の授業はなくなります。":"記録を取り消すと、今の時間割の授業に変わります。\n→ "+data.GroupName(returned.GroupId)+"  "+returned.Start+"–"+returned.End)+(string.IsNullOrWhiteSpace(lesson.Note)?"":"\nメモも消えます。");
+                var message=(same?"記録を取り消しますか？":returned==null?"記録を取り消すと、この時限の授業はなくなります。":"記録を取り消すと、今の時間割の授業に変わります。\n→ "+data.GroupName(returned.GroupId)+"  "+returned.Start+"–"+returned.End)+(string.IsNullOrWhiteSpace(lesson.Note)?"":"\nメモも消えます。");
                 if(MessageBox.Show(owner,message,"記録の取り消し",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return false;
             }
         }
@@ -144,7 +144,7 @@ internal sealed partial class DeskWindow
     private CheckBox LessonCheck(Lesson lesson)
     {
         bool done=lesson.State=="confirmed";
-        var box=new CheckBox{IsChecked=done,Margin=new Thickness(4,3,6,3),VerticalAlignment=VerticalAlignment.Center,ToolTip=done?"実施済み · 押すと未確定に戻す":"実施済みにする"};
+        var box=new CheckBox{IsChecked=done,Margin=new Thickness(4,3,6,3),VerticalAlignment=VerticalAlignment.Center,ToolTip=done?"実施済み · 押すと記録を取り消す":"実施済みにする"};
         AutomationProperties.SetName(box,lesson.Period+"限 実施済み切替");
         OnToggled(box,()=>
         {
@@ -171,14 +171,12 @@ internal sealed partial class DeskWindow
         {
             bool held=actual?.Held??true;var note=new TextBox{Text=actual?.Note??l.Note,AcceptsReturn=true,Height=84,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,4,0,0)};AutomationProperties.SetName(note,"授業メモ");
             bool initialHeld=held;string initialNote=note.Text;
-            Button yes=null!,no=null!;
-            void Paint(){foreach(var (b,on) in new[]{(yes,held),(no,!held)}){b.Background=on?Soft:White;b.BorderBrush=on?Ink:Line;AutomationProperties.SetItemStatus(b,on?"選択中":"");}}
-            yes=Tool("check","実施した",()=>{held=true;Paint();});no=Tool("close","実施しなかった",()=>{held=false;Paint();});Paint();
-            var choice=new WrapPanel{Margin=new Thickness(-2,12,0,0)};Add(choice,yes,no);Add(p,choice,Text("メモ",12,false,Muted),note);
+            var choice=Segments(held?"held":"cancelled",id=>held=id=="held",("held","check","実施した"),("cancelled","close","休講"));choice.Margin=new Thickness(-2,12,0,0);Add(p,choice,Text("メモ",12,false,Muted),note);
             var finish=ProtectDraft(w,()=>held!=initialHeld||note.Text!=initialNote);
             actions.Children.Add(Primary("save","保存",()=>{var d=data.Clone();try{if(actual!=null)LessonRecords.Correct(d,l.Date,l.Period,held,note.Text);else LessonEngine.Confirm(d,l,held,note.Text);}catch(Exception e){Error(e);return;}if(Commit(d))finish();}));
-            if(actual!=null)actions.Children.Add(Tool("restore","未確定に戻す",()=>{if(WithdrawRecord(l,w,true))finish();}));
+            if(actual!=null)actions.Children.Add(Tool("restore","記録を取り消す",()=>{if(WithdrawRecord(l,w,true))finish();}));
         }
+        if(actual==null)actions.Children.Add(Tool("edit",SlotEditorTitle,()=>{w.Close();if(!w.IsVisible)EditLedgerSlot(SchoolData.ParseDate(l.Date),l.Period);}));
         if(l.State is "confirmed" or "estimated" or "remaining")actions.Children.Add(Tool("spreadsheet","出欠簿",()=>{w.Close();if(!w.IsVisible)OpenAttendance(l);}));
         p.Children.Add(actions);w.Content=PageScroll(p);w.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;w.Close();}};w.ShowDialog();
     }

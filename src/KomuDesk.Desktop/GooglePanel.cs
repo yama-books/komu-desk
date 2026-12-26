@@ -105,7 +105,7 @@ internal sealed partial class DeskWindow
             try{configStatus.Text=GoogleClientConfig.Resolve(googleState?.Session)==null?"共有用OAuth設定がまだありません。管理者が一度準備してください。":"ブラウザで認証できます。";}
             catch{configStatus.Text="認証設定を読み込めません。詳細設定から再登録してください。";}
         }
-        var editAuth=new CheckBox{Content=ValidationProfile.PreviewSync?"ローカル予定をGoogleにも保存できるようにする（試用）":"所有カレンダーの限定編集権限を追加する（検証用）",IsChecked=false,Visibility=GoogleEditBuildEnabled?Visibility.Visible:Visibility.Collapsed};
+        var editAuth=new CheckBox{Content=ValidationProfile.PreviewSync?"このPCの予定をGoogleにも保存できるようにする（試用）":"所有カレンダーの限定編集権限を追加する（検証用）",IsChecked=false,Visibility=GoogleEditBuildEnabled?Visibility.Visible:Visibility.Collapsed};
         var login=ActionButton(googleState==null?"Googleカレンダーと連携する":"Googleで再認証する",async ()=>
         {
             DesktopCredential? credential;

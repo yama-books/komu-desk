@@ -161,7 +161,7 @@ public static class SchoolSetup
             string iso=SchoolData.Iso(date);
             string block=date<today.Date?"過去の日程は変更候補としてのみ表示":
                 date<SchoolData.ParseDate(d.YearFrom)||date>SchoolData.ParseDate(d.YearTo)?"年度外":
-                d.Actuals.Any(x=>x.Date==iso)?"確定済み授業あり":
+                d.Actuals.Any(x=>x.Date==iso)?"実施済みの授業あり":
                 d.Days.Any(x=>x.Date==iso)||d.Changes.Any(x=>x.Date==iso)?"既存の日別・個別変更あり":
                 weekdays.Length>1||limits.Length>1||profiles2.Length>1||closed&&(weekdays.Length+limits.Length+profiles2.Length>0)?"変更候補が競合しています。":"";
             if(result.Any(r=>r.Date==date&&r.Block!="")&&block=="")block="同日に未解決の行事があります。";

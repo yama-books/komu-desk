@@ -115,7 +115,7 @@ internal static class Program
                         if(args.Contains("--search-interaction"))window.CheckGlobalSearch();
                         if(args.Contains("--ledger-interaction"))window.CheckLedgerAndWidget();
                         if(args.Contains("--update-interaction"))window.CheckInlineUpdatePage();
-                        if(args.Contains("--desk-interaction"))window.CheckDeskReview();
+                        if(args.Contains("--desk-interaction")){window.CheckDeskReview();window.CheckDirectEditing(Array.IndexOf(args,"--smoke")+1<args.Length?args[Array.IndexOf(args,"--smoke")+1]:null);}
                         if(args.Contains("--m9-interaction"))window.CheckM9Visuals();
                         if(args.Contains("--m10-interaction"))window.CheckM10PracticalUi();
                         if(args.Contains("--m13-interaction"))window.CheckFocusUi(Array.IndexOf(args,"--smoke")+1<args.Length?args[Array.IndexOf(args,"--smoke")+1]:null);

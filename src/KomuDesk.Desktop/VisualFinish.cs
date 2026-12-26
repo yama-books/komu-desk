@@ -142,7 +142,7 @@ internal sealed partial class DeskWindow
         labeled.IsDropDownOpen=true;Pump(150);if(labeled.ItemContainerGenerator.ContainerFromIndex(0) is not ComboBoxItem option||!Walk(option).OfType<TextBlock>().Any(t=>t.Text=="全クラス"))throw new InvalidOperationException("dropdown item label regression");
         labeled.IsDropDownOpen=false;Pump(80);
         Content=BuildManagementContent("roster");UpdateLayout();Pump(120);
-        var roster=Find<ComboBox>("名列対象クラス");if(!Walk(roster).OfType<TextBlock>().Any(t=>t.Text=="全クラス")||!Equals(roster.SelectedValue,""))throw new InvalidOperationException("roster hub label regression");
+        if(data.Classes.Count!=1&&!Walk(Find<Button>("名列を開く 全クラス")).OfType<TextBlock>().Any(t=>t.Text=="全クラス"))throw new InvalidOperationException("roster hub label regression");
         Content=BuildManagementContent("calendar");UpdateLayout();
         if(Walk(this).OfType<Button>().Count(b=>b.MinHeight>=112&&b.Content is StackPanel)<42)throw new InvalidOperationException("month cell size");
         Content=original;UpdateLayout();

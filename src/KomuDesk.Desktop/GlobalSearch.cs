@@ -35,7 +35,7 @@ internal sealed partial class DeskWindow
         searchEntries=entries;searchData=data;searchGoogle=googleState;searchDay=DateTime.Today;
         return searchEntries;
     }
-    private static string SearchKind(SearchEntry e)=>e.Kind switch{"date"=>"日付","day"=>"日別変更","lesson"=>"授業","task"=>"タスク","google"=>"Google予定",_=>"ローカル予定"};
+    private static string SearchKind(SearchEntry e)=>e.Kind switch{"date"=>"日付","day"=>"1日だけ変更","lesson"=>"授業","task"=>"タスク","google"=>"Google予定",_=>"予定"};
     private string SearchMeta(SearchEntry e)
     {
         var date=e.Date.HasValue?DayText(e.Date.Value):"期限なし";

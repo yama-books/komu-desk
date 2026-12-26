@@ -15,7 +15,7 @@ internal sealed partial class DeskWindow
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
         var back=Tool("chevron-left","戻る",()=>{});
         var next=ImportAction("次へ",()=>{});
-        Add(actions,Tool("close","取消",w.Close),back,next);DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);
+        Add(actions,Tool("close","キャンセル",w.Close),back,next);DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);
         var host=new ContentControl();root.Children.Add(host);
         var grade=new ComboBox{IsEditable=true,ItemsSource=data.Grades.Select(g=>g.Name).Distinct().ToArray()};
         var classes=new TextBox{AcceptsReturn=true,MinHeight=90,TextWrapping=TextWrapping.Wrap};

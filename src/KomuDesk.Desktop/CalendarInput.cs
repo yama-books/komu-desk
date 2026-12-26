@@ -66,7 +66,7 @@ internal sealed partial class DeskWindow
         MenuAction(menu,"この日の予定とタスクを開く",()=>OpenDayDetail(date));
         MenuAction(menu,"この日に予定を追加",()=>StartCalendarDraft(false,date));
         MenuAction(menu,"この日にタスクを追加",()=>StartCalendarDraft(true,date));
-        MenuAction(menu,"日別時間割の変更",()=>modal(()=>EditDay(date)));MenuAction(menu,"授業なし日を一括設定",()=>modal(BulkClosedDays));return menu;
+        MenuAction(menu,"この日の時間割を変更",()=>modal(()=>EditDay(date)));MenuAction(menu,"授業なし日をまとめて設定",()=>modal(BulkClosedDays));return menu;
     }
     private ContextMenu AgendaContextMenu(AgendaRow row,Action<Action> modal)
     {
@@ -82,9 +82,9 @@ internal sealed partial class DeskWindow
             if(task)MenuAction(menu,row.State=="done"?"未完了に戻す":"完了にする",()=>modal(()=>{var d=data.Clone();var item=d.Tasks.FirstOrDefault(t=>t.Id==row.Key);if(item==null)return;item.Done=!item.Done;Commit(d,syncTasks:true);}));
             menu.Items.Add(new Separator());
             MenuAction(menu,task?"タスクを削除":"予定を削除",()=>modal(()=>{
-                if(!task&&activeLocalSyncId==row.Key){MessageBox.Show(management??this,"この予定の同期中です。");return;}
-                if(MessageBox.Show(management??this,row.Title+" を削除しますか？"+(!task&&localGoogleSync?.Links.ContainsKey(row.Key)==true?"\nGoogle側の予定は削除しません。":""),"削除の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-                var d=data.Clone();if(task)d.Tasks.RemoveAll(t=>t.Id==row.Key);else d.Events.RemoveAll(e=>e.Id==row.Key);Commit(d);
+                if(!task){DeleteEvent(row.Key);return;}
+                if(MessageBox.Show(management??this,"「"+row.Title+"」を削除しますか？","タスクの削除",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                var d=data.Clone();d.Tasks.RemoveAll(t=>t.Id==row.Key);Commit(d);
             }));
         }
         else if(row.Source=="google")
@@ -93,11 +93,11 @@ internal sealed partial class DeskWindow
         }
         else if(row.Lesson is Lesson lesson)
         {
-            MenuAction(menu,"授業詳細・実績確認",()=>modal(()=>LessonDetail(lesson)));
-            MenuAction(menu,"時限の変更",()=>modal(()=>EditLedgerSlot(row.Day,lesson.Period)));
+            MenuAction(menu,"授業を開く",()=>modal(()=>LessonDetail(lesson)));
+            MenuAction(menu,SlotEditorTitle,()=>modal(()=>EditLedgerSlot(row.Day,lesson.Period)));
             if(lesson.State is "confirmed" or "estimated" or "remaining")MenuAction(menu,"この授業の出欠簿を開く",()=>modal(()=>OpenAttendance(lesson)));
         }
         if(row.StartMinute.HasValue&&row.Source!="task")MenuAction(menu,"この時刻までのタイマー",()=>OpenFocusForRow(row));
-        menu.Items.Add(new Separator());MenuAction(menu,"この日に予定を追加",()=>{OpenManagement("calendar",row.Day);StartCalendarDraft(false,row.Day);});MenuAction(menu,"日別時間割の変更",()=>modal(()=>EditDay(row.Day)));return menu;
+        menu.Items.Add(new Separator());MenuAction(menu,"この日に予定を追加",()=>{OpenManagement("calendar",row.Day);StartCalendarDraft(false,row.Day);});MenuAction(menu,"この日の時間割を変更",()=>modal(()=>EditDay(row.Day)));return menu;
     }
 }

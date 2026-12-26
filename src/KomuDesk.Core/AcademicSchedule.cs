@@ -25,7 +25,7 @@ public static class AcademicSchedule
     public static AcademicPreview? Derive(SchoolData d)=>AutomaticAcademic.Combine(d,Confirmed(d));
     public static void Validate(SchoolData d)
     {
-        Need(d.Days.All(x=>!x.ForceNormalLessons||!x.Closed),"通常実施と全休を同時に指定できません。");
+        Need(d.Days.All(x=>!x.ForceNormalLessons||!x.Closed),"「考査中も授業」と「授業なし」を同時に指定できません。");
         if(d.Academic==null)return;
         Need(d.Schema>=5,"学期自動判定の保存形式を確認してください。");
         var plan=d.Academic;
@@ -47,7 +47,7 @@ public static class AcademicSchedule
             var manual=d.Days.SingleOrDefault(x=>x.Date==row.Date);
             Need(manual==null||!manual.Closed&&!manual.ForceNormalLessons&&!manual.UseNormalBells&&(manual.ProfileId==""||manual.ProfileId==profile.Id)&&(!manual.MaxPeriod.HasValue||row.Period<=manual.MaxPeriod),"考査割当と日別変更が競合しています。");
             Need(!d.Changes.Any(c=>c.Date==row.Date&&c.Period==row.Period),"考査割当と個別時限変更が競合しています。");
-            Need(!d.Actuals.Any(x=>x.Date==row.Date&&x.Period==row.Period&&(x.GroupId!=row.GroupId||x.Kind!="exam")),"考査割当と確定実績が競合しています。");
+            Need(!d.Actuals.Any(x=>x.Date==row.Date&&x.Period==row.Period&&(x.GroupId!=row.GroupId||x.Kind!="exam")),"考査の割当と実施済みの授業が競合しています。");
         }
         foreach(var group in plan.Exams.GroupBy(x=>(x.ExamId,x.GroupId)))
             Need(group.All(x=>x.Status=="scheduled")||group.Count()==1,"考査の有無と実施日が競合しています。");
@@ -103,7 +103,7 @@ public static class AcademicSchedule
         foreach(var a in old.Actuals)
         {
             var n=next.Actuals.SingleOrDefault(x=>x.Date==a.Date&&x.Period==a.Period);
-            Need(n!=null&&System.Text.Json.JsonSerializer.Serialize(n)==System.Text.Json.JsonSerializer.Serialize(a),"確定実績の変更は別操作で行ってください。");
+            Need(n!=null&&System.Text.Json.JsonSerializer.Serialize(n)==System.Text.Json.JsonSerializer.Serialize(a),"実施済みの授業は、授業の画面から変更してください。");
         }
         foreach(var s in saved.Where(s=>s.Key.Year==old.YearFrom))
         {

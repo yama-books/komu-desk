@@ -86,8 +86,8 @@ public static class LessonEngine
     }
     public static void Confirm(SchoolData data, Lesson lesson, bool held, string note)
     {
-        if (lesson.State is "cancelled" or "unresolved" or "confirmed") throw new InvalidOperationException("確定可能な授業ではありません。");
-        if (data.Actuals.Any(a => a.Date == lesson.Date && a.Period == lesson.Period)) throw new InvalidOperationException("既に確定済みです。");
+        if (lesson.State is "cancelled" or "unresolved" or "confirmed") throw new InvalidOperationException("この授業は記録できません。");
+        if (data.Actuals.Any(a => a.Date == lesson.Date && a.Period == lesson.Period)) throw new InvalidOperationException("この時限は記録済みです。");
         data.Actuals.Add(new ActualLesson { Date=lesson.Date, Period=lesson.Period, GroupId=lesson.GroupId, Start=lesson.Start, End=lesson.End, Kind=lesson.Kind, Held=held, Countable=lesson.Countable, EffectiveCount=CountsLesson(data,lesson), Note=note });
     }
 }

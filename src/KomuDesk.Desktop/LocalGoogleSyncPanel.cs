@@ -145,7 +145,7 @@ internal sealed partial class DeskWindow
         var initial=googleState!;
         try
         {
-            googleStatus="ローカル予定を同期中";using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            googleStatus="予定を同期中";using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(90));
             using var auth=new GoogleCalendarClient();using var client=new OwnedCalendarEditClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
             var access=await auth.EditAccessAsync(initial.Session,ct.Token);
             // Recheck immediately before write, after asynchronous credential refresh.
@@ -161,7 +161,7 @@ internal sealed partial class DeskWindow
             bool changed=latest.Enabled&&DraftForSyncKey(localId,latest)!=draft;
             state.Links[localId]=latest with{Status=!latest.Enabled?"disabled":result.State=="conflict"?"conflict":ok&&!changed?"synced":"pending",Last=ok?result.Observed:link.Last};
             LocalGoogleSyncVault.Save(state);localGoogleSync=state;
-            googleStatus=ok?"ローカル予定をGoogleに同期しました":result.State=="conflict"?"Google側の変更と競合しました。上書きしていません。":"ローカル保存済み・同期待ち。一括同期の「同期待ちだけ」で確認・再送できます。";
+            googleStatus=ok?"予定をGoogleに同期しました":result.State=="conflict"?"Google側の変更と競合しました。上書きしていません。":"ローカル保存済み・同期待ち。一括同期の「同期待ちだけ」で確認・再送できます。";
             if(ok&&result.Observed is {} observed&&googleState==initial&&initial.Snapshot is {} cache)
             {
                 var events=cache.Events.Where(e=>e.CalendarId!=link.CalendarId||e.Id!=link.EventId).ToList();

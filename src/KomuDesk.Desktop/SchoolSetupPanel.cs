@@ -18,7 +18,7 @@ internal sealed partial class DeskWindow
         void ShowClasses(){choices.Children.Clear();foreach(var c in data.Classes.Where(c=>data.Grades.Any(g=>g.Id==c.GradeId&&g.Name==grade.Text)))choices.Children.Add(WidgetButton(c.Name,c.Name,()=>{classes.Text+=(classes.Text.Trim()==""?"":"、")+c.Name;}));}
         grade.SelectionChanged+=(_,_)=>Dispatcher.BeginInvoke(new Action(ShowClasses));grade.LostKeyboardFocus+=(_,_)=>ShowClasses();
         Field(p,"学年（既存または新規）",grade);Field(p,"科目（既存または新規）",subject);Field(p,"クラス名",classes,"読点・カンマ・改行で区切ります。特別講座は任意のクラス名で登録できます。");Add(p,choices,preview);
-        var actions=new WrapPanel();Add(actions,Primary("save","一括登録",()=>{try{var draft=data.Clone();int n=SchoolSetup.Register(draft,grade.Text,subject.Text,classes.Text.Split(new[]{'、',',','，','\r','\n','\t'},StringSplitOptions.RemoveEmptyEntries));if(Commit(draft)){preview.Text=n+"授業を追加しました。既存授業は維持しました。";w.Close();}}catch(Exception ex){Error(ex);}}),Tool("close","取消",w.Close));
+        var actions=new WrapPanel();Add(actions,Primary("save","一括登録",()=>{try{var draft=data.Clone();int n=SchoolSetup.Register(draft,grade.Text,subject.Text,classes.Text.Split(new[]{'、',',','，','\r','\n','\t'},StringSplitOptions.RemoveEmptyEntries));if(Commit(draft)){preview.Text=n+"授業を追加しました。既存授業は維持しました。";w.Close();}}catch(Exception ex){Error(ex);}}),Tool("close","キャンセル",w.Close));
         w.Content=FormLayout("担当授業を一括登録","同じ学年・クラス・科目は重複登録しません。",p,actions);w.ShowDialog();
     }
     private void ImportWeeklyFile()
@@ -35,7 +35,7 @@ internal sealed partial class DeskWindow
         var flow=new GuidedFlow("Excel時間割取り込み","原本は変更せず、単一学年・全42枠の週間配置だけを置き換えます。",
             ("元データを確認","読み込んだExcelの授業名を確認します。空欄は空きとして扱います。"),
             ("登録先を指定","学年と対象版を明示選択してください。別学年や6時限外の授業を含む版は置換できません。"),
-            ("確認して取り込む","全42枠の差分、空きに変わる授業、確定実績の保全を確認します。"));
+            ("確認して取り込む","全42枠の差分、空きに変わる授業、実施済みの授業の保全を確認します。"));
         var top=new StackPanel();var grade=new ComboBox{IsEditable=true,ItemsSource=data.Grades.Select(x=>x.Name).Distinct().ToArray(),Text=data.Grades.Count==1?data.Grades[0].Name:""};
         var version=new ComboBox{ItemsSource=data.Timetables.Select(t=>new Choice(t.Id,t.Name+" "+t.From+" ～ "+t.To)).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=-1};
         var status=Text("学年と対象版を指定してください。",12,false,Muted);status.TextWrapping=TextWrapping.Wrap;
@@ -65,7 +65,7 @@ internal sealed partial class DeskWindow
                 var candidate=WeeklyImport.Prepare(data,selectedVersion,selectedGrade,cells);
                 comparison=WeeklyImport.Compare(data,selectedVersion,candidate);Filter();
                 reviewedData=EventImport.ReviewStamp(data);plan=candidate;
-                status.Text=$"置換前 {candidate.ReplacedSlots}コマ → 置換後 {cells.Count}コマ / 追加 {comparison.Count(x=>x.Change=="追加")} / 授業変更 {comparison.Count(x=>x.Change=="授業変更")} / 空きに変更 {comparison.Count(x=>x.Change=="空きに変更")} / 新規担当授業 {candidate.AddedGroups}。確定実績は保持します。";
+                status.Text=$"置換前 {candidate.ReplacedSlots}コマ → 置換後 {cells.Count}コマ / 追加 {comparison.Count(x=>x.Change=="追加")} / 授業変更 {comparison.Count(x=>x.Change=="授業変更")} / 空きに変更 {comparison.Count(x=>x.Change=="空きに変更")} / 新規担当授業 {candidate.AddedGroups}。実施済みの授業は保持します。";
                 Stage();flow.Reveal(flow.Third);
             }
             catch(Exception ex){Invalidate(ex is InvalidDataException?ex.Message:"時間割または登録先を確認してください。");}
@@ -74,10 +74,10 @@ internal sealed partial class DeskWindow
         Field(top,"学年",grade);Field(top,"置き換える時間割の版",version);previewAction=ImportAction("取り込み内容を確認",Preview);Add(top,previewAction);flow.Put(flow.Second,top);
         var footer=new WrapPanel();apply=ImportAction("時間割を取り込む",()=>{
             if(!Current()||consent.IsChecked!=true){Invalidate("元の予定・設定または登録先が変更されました。再確認してください。");return;}
-            if(MessageBox.Show(w,"選択した版の週間配置を全置換します。確定実績は維持します。","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            if(MessageBox.Show(w,"選択した版の週間配置を全置換します。実施済みの授業は維持します。","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             if(!Current()||consent.IsChecked!=true){Invalidate("確認中に変更がありました。再確認してください。");return;}
             if(Commit(plan!.Data))w.Close();
-        });Add(footer,apply,ImportAction("取消",w.Close,false));flow.Put(flow.Third,status,onlyChanges,diff,consent,footer);
+        });Add(footer,apply,ImportAction("キャンセル",w.Close,false));flow.Put(flow.Third,status,onlyChanges,diff,consent,footer);
         grade.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>Invalidate()));grade.SelectionChanged+=(_,_)=>Invalidate();version.SelectionChanged+=(_,_)=>Invalidate();
         consent.Checked+=(_,_)=>Stage();consent.Unchecked+=(_,_)=>Stage();onlyChanges.Checked+=(_,_)=>Filter();onlyChanges.Unchecked+=(_,_)=>Filter();
         Stage();w.Content=flow.View();w.ShowDialog();
@@ -130,7 +130,7 @@ internal sealed partial class DeskWindow
         var actions=new WrapPanel();var done=ProtectDraft(w,Dirty);
         Add(actions,ImportAction("保存",()=>{if(version==null)return;var draft=data.Clone();draft.Timetables.Single(t=>t.Id==version).Slots=slots.Select(k=>new Slot{Day=k.Key.Day,Period=k.Key.Period,GroupId=k.Value}).ToList();if(Commit(draft))done();}),
             Tool("spreadsheet","Excelのマスを貼り付け",()=>{try{var parsed=SchoolSetup.PasteSlots(data,System.Windows.Clipboard.GetText(),periods);if(MessageBox.Show(w,"貼り付け内容で選択中の週間配置を置換します。保存前に確認できます。","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;slots=parsed.ToDictionary(x=>(x.Day,x.Period),x=>x.GroupId);Draw();}catch(Exception ex){Error(ex);}}),
-            Tool("close","取消",w.Close));
+            Tool("close","キャンセル",w.Close));
         Add(top,Text("週間時間割",20,true),Text("1　対象の版を選ぶ",14,true),select,Text("2　授業を選んでマスをクリック",14,true),palette,hint);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);var saveArea=new StackPanel();Add(saveArea,Text("3　配置を確認して保存",14,true),actions);DockPanel.SetDock(saveArea,Dock.Bottom);root.Children.Add(saveArea);
         root.Children.Add(new ScrollViewer{Content=grid,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
@@ -162,7 +162,7 @@ internal sealed partial class DeskWindow
         void Stage(){int step=rows!=null?3:string.IsNullOrWhiteSpace(input.Text)?1:2;flow.Stage(step);if(previewAction!=null){previewAction.IsEnabled=step>1;FlowActionEmphasis(previewAction,step==2);}if(apply!=null){apply.IsEnabled=rows?.Any(r=>r.Status=="追加")==true;FlowActionEmphasis(apply,step==3);}grid.Visibility=rows==null?Visibility.Collapsed:Visibility.Visible;}
         void Preview(){try{rows=EventImport.Paste(data,input.Text);reviewedData=EventImport.ReviewStamp(data);grid.ItemsSource=rows;status.Text=EventImport.ReviewSummary(rows);}catch(Exception ex){rows=null;grid.ItemsSource=null;status.Text="再プレビューしてください。";Error(ex);}finally{Stage();if(rows!=null)flow.Reveal(flow.Third);}}
         input.TextChanged+=(_,_)=>{rows=null;reviewedData="";grid.ItemsSource=null;status.Text="プレビューしてください。";Stage();};previewAction=ImportAction("プレビュー",Preview);flow.Put(flow.Second,previewAction);
-        var bar=new WrapPanel();apply=ImportAction("追加のみ取り込む",()=>{if(rows==null)return;if(reviewedData!=EventImport.ReviewStamp(data)){rows=null;grid.ItemsSource=null;status.Text="元の予定・設定が変更されました。再プレビューしてください。";Stage();return;}var draft=data.Clone();int n=EventImport.Add(draft,rows);int automatic=ApplyAutomatic(draft);if(MessageBox.Show(w,EventImport.ReviewSummary(rows)+$"\n自動ルール適用 {automatic}日。追加以外の行は取り込みません。よろしいですか？","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;if(reviewedData!=EventImport.ReviewStamp(data)){rows=null;grid.ItemsSource=null;status.Text="確認中にデータが変更されました。再プレビューしてください。";Stage();return;}if(Commit(draft)){w.Close();ScheduleReview();}});apply.IsEnabled=false;Add(bar,apply,ImportAction("取消",w.Close,false));grid.Height=240;flow.Put(flow.Third,status,grid,bar);Stage();w.Content=flow.View();w.ShowDialog();
+        var bar=new WrapPanel();apply=ImportAction("追加のみ取り込む",()=>{if(rows==null)return;if(reviewedData!=EventImport.ReviewStamp(data)){rows=null;grid.ItemsSource=null;status.Text="元の予定・設定が変更されました。再プレビューしてください。";Stage();return;}var draft=data.Clone();int n=EventImport.Add(draft,rows);int automatic=ApplyAutomatic(draft);if(MessageBox.Show(w,EventImport.ReviewSummary(rows)+$"\n自動ルール適用 {automatic}日。追加以外の行は取り込みません。よろしいですか？","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;if(reviewedData!=EventImport.ReviewStamp(data)){rows=null;grid.ItemsSource=null;status.Text="確認中にデータが変更されました。再プレビューしてください。";Stage();return;}if(Commit(draft)){w.Close();ScheduleReview();}});apply.IsEnabled=false;Add(bar,apply,ImportAction("キャンセル",w.Close,false));grid.Height=240;flow.Put(flow.Third,status,grid,bar);Stage();w.Content=flow.View();w.ShowDialog();
     }
     private void ImportEventsFile(string path)
     {
@@ -189,7 +189,7 @@ internal sealed partial class DeskWindow
             sheet.SelectionChanged+=(_,_)=>{LoadSource();Invalidate();};foreach(var input in new[]{date,title,time})input.SelectionChanged+=(_,_)=>{if(!loadingSource)Invalidate();};start.TextChanged+=(_,_)=>Invalidate();
             flow.Put(flow.First,sheet,Text("非表示のシート・行・列は対象外です。名列は選択しないでください。",12,false,Muted),sampleNote,sampleGrid,ImportAction("元のExcelを再読込",ReloadSource,false));previewAction=ImportAction("プレビュー",Preview);flow.Put(flow.Second,columns,Text("時刻列は任意です。",12,false,Muted),previewAction);
             var footer=new WrapPanel();
-            apply=ImportAction("追加のみ取り込む",()=>{if(rows==null)return;if(reviewedData!=EventImport.ReviewStamp(data)){Invalidate();status.Text="元の予定・設定が変更されました。再プレビューしてください。";return;}var draft=data.Clone();int n=EventImport.Add(draft,rows);int automatic=ApplyAutomatic(draft);if(MessageBox.Show(w,EventImport.ReviewSummary(rows)+$"\n登録済み自動ルールの適用 {automatic}日。追加以外の行は取り込みません。既存予定や確定授業は変更しません。","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;if(reviewedData!=EventImport.ReviewStamp(data)){Invalidate();status.Text="確認中にデータが変更されました。再プレビューしてください。";return;}if(Commit(draft)){w.Close();ScheduleReview();}});apply.IsEnabled=false;Add(footer,apply,ImportAction("取消",w.Close,false));grid.Height=260;flow.Put(flow.Third,status,reviewOnly,grid,Text("表示の絞り込みは確認用です。確定時は全プレビューの「追加」行が対象です。",12,false,Muted),footer);LoadSource();Stage();w.Content=flow.View();w.ShowDialog();
+            apply=ImportAction("追加のみ取り込む",()=>{if(rows==null)return;if(reviewedData!=EventImport.ReviewStamp(data)){Invalidate();status.Text="元の予定・設定が変更されました。再プレビューしてください。";return;}var draft=data.Clone();int n=EventImport.Add(draft,rows);int automatic=ApplyAutomatic(draft);if(MessageBox.Show(w,EventImport.ReviewSummary(rows)+$"\n登録済み自動ルールの適用 {automatic}日。追加以外の行は取り込みません。既存予定や実施済みの授業は変更しません。","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;if(reviewedData!=EventImport.ReviewStamp(data)){Invalidate();status.Text="確認中にデータが変更されました。再プレビューしてください。";return;}if(Commit(draft)){w.Close();ScheduleReview();}});apply.IsEnabled=false;Add(footer,apply,ImportAction("キャンセル",w.Close,false));grid.Height=260;flow.Put(flow.Third,status,reviewOnly,grid,Text("表示の絞り込みは確認用です。確定時は全プレビューの「追加」行が対象です。",12,false,Muted),footer);LoadSource();Stage();w.Content=flow.View();w.ShowDialog();
         }
         catch(Exception ex){Error(ex);}
     }
@@ -202,13 +202,13 @@ internal sealed partial class DeskWindow
         selector.SelectionChanged+=(_,_)=>{if(selector.SelectedItem is BellProfile p)Load(p);};
         void New(){selector.SelectedIndex=-1;Load(new BellProfile{Name="",Bells=data.Bells.Select(b=>new Bell{Number=b.Number,Start=b.Start,End=b.End,Countable=b.Countable}).ToList()});}
         var top=new StackPanel();Add(top,Text("特別時程テンプレート",20,true),Text("通常時程を複製し、開始・終了時刻を変更。不要な時限は削除します。実際の時刻を確認して保存してください。",12,false,Muted),selector,Tool("add","通常時程から新規",New));Field(top,"時程名（例：短縮4限）",name);top.Children.Add(examOnly);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
-        var actions=new WrapPanel();Add(actions,Tool("trash","選択時限を除く",()=>{foreach(var b in grid.SelectedItems.Cast<Bell>().ToArray())rows.Remove(b);}),Primary("save","この時程を保存",()=>{if(item==null)return;if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true))return;var d=data.Clone();if(d.Days.Any(x=>x.ProfileId==item.Id)||d.WeekdayProfiles.Values.Contains(item.Id)){MessageBox.Show(w,"使用中の時程は変更できません。新規時程として登録してください。");return;}foreach(var b in rows){b.Start=Agenda.NormalizeTime(b.Start)??b.Start;b.End=Agenda.NormalizeTime(b.End)??b.End;}d.BellProfiles.RemoveAll(p=>p.Id==item.Id);d.BellProfiles.Add(new BellProfile{Id=item.Id,Name=name.Text.Trim(),ExamOnly=examOnly.IsChecked==true,Bells=rows.ToList()});if(Commit(d))w.Close();}),Tool("close","取消",w.Close));
+        var actions=new WrapPanel();Add(actions,Tool("trash","この時程を削除",()=>{if(item==null||!data.BellProfiles.Any(x=>x.Id==item.Id))return;if(data.Days.Any(x=>x.ProfileId==item.Id)||data.WeekdayProfiles.Values.Contains(item.Id)||data.ScheduleRules.Any(x=>x.ProfileId==item.Id)){MessageBox.Show(w,"使っている日があるため、削除できません。");return;}if(MessageBox.Show(w,"「"+item.Name+"」を削除しますか？","時程の削除",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var d=data.Clone();d.BellProfiles.RemoveAll(x=>x.Id==item.Id);if(Commit(d))w.Close();}),Tool("close","選んだ時限を外す",()=>{foreach(var b in grid.SelectedItems.Cast<Bell>().ToArray())rows.Remove(b);}),Primary("save","この時程を保存",()=>{if(item==null)return;if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true))return;var d=data.Clone();if(d.Days.Any(x=>x.ProfileId==item.Id)||d.WeekdayProfiles.Values.Contains(item.Id)){MessageBox.Show(w,"使っている日があるため、変更できません。別の名前で新しく登録してください。");return;}foreach(var b in rows){b.Start=Agenda.NormalizeTime(b.Start)??b.Start;b.End=Agenda.NormalizeTime(b.End)??b.End;}d.BellProfiles.RemoveAll(p=>p.Id==item.Id);d.BellProfiles.Add(new BellProfile{Id=item.Id,Name=name.Text.Trim(),ExamOnly=examOnly.IsChecked==true,Bells=rows.ToList()});if(Commit(d))w.Close();}),Tool("close","キャンセル",w.Close));
         DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);root.Children.Add(grid);New();w.Content=root;w.ShowDialog();
     }
     private void RuleSettings()
     {
         var profiles=new[]{new Choice("","通常時程")}.Concat(data.BellProfiles.Select(p=>new Choice(p.Id,p.Name))).ToArray();
-        Edit<ScheduleRule>("予定連動ルール","一致する予定名と予定の出所を選び、適用する曜日・時程などを指定します。既存変更・過去・実績は保護されます。",d=>d.ScheduleRules,(d,l)=>d.ScheduleRules=l,Col("予定名","Title"),ComboCol("出所","Source",new[]{new Choice("local","このアプリ"),new Choice("google","Google")},"Id","Label"),ComboCol("曜日","Weekday",WeekdayChoices(),"Id","Label"),Col("上限時限","MaxPeriod"),ComboCol("時程","ProfileId",profiles,"Id","Label"),CheckCol("全休","Closed"),CheckCol("自動","Automatic"));
+        Edit<ScheduleRule>("予定連動ルール","一致する予定名と予定の出所を選び、適用する曜日・時程などを指定します。既存変更・過去・実績は保護されます。",d=>d.ScheduleRules,(d,l)=>d.ScheduleRules=l,Col("予定名","Title"),ComboCol("出所","Source",new[]{new Choice("local","このアプリ"),new Choice("google","Google")},"Id","Label"),ComboCol("曜日","Weekday",WeekdayChoices(),"Id","Label"),Col("上限時限","MaxPeriod"),ComboCol("時程","ProfileId",profiles,"Id","Label"),CheckCol("授業なし","Closed"),CheckCol("自動","Automatic"));
     }
     private IEnumerable<ScheduleInput> ScheduleInputs(SchoolData d)
     {
@@ -229,7 +229,7 @@ internal sealed partial class DeskWindow
     private void ScheduleReview()
     {
         var w=Dialog("予定から時間割変更",800,620);var root=new DockPanel{Margin=new Thickness(12)};
-        var top=new StackPanel();Add(top,Text("時間割変更候補",22,true),Text("既存変更・確定授業・過去・競合は自動処理しません。短縮時程は登録後に候補になります。",12,false,Muted));DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
+        var top=new StackPanel();Add(top,Text("時間割変更候補",22,true),Text("既存変更・実施済みの授業・過去・競合は自動処理しません。短縮時程は登録後に候補になります。",12,false,Muted));DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var list=new StackPanel();var choices=new List<(ScheduleSuggestion Suggestion,CheckBox Check)>();
         foreach(var s in SchoolSetup.Suggest(data,ScheduleInputs(data),DateTime.Today).Where(x=>x.Date>=DateTime.Today.AddDays(-30)))
         {
@@ -341,6 +341,6 @@ internal sealed partial class DeskWindow
     {
         var change=data.Days.Find(x=>x.Date==SchoolData.Iso(d));var academic=AcademicSchedule.Derive(data)?.Days.FirstOrDefault(x=>x.Date==SchoolData.Iso(d));
         var derived=change?.Closed==true||change?.ForceNormalLessons==true?"":academic?.State switch{"closed"=>academic.Reason.StartsWith(AutomaticAcademic.Prefix)?(academic.AutomaticGradeIds==null?"授業休止（自動）":"一部学年・授業休止（自動）"):"授業休止","exam"=>academic.Reason.StartsWith(AutomaticAcademic.Prefix)?(academic.AutomaticGradeIds==null?"考査期間・通常授業なし（自動）":"一部学年・考査期間（自動）"):"考査期間","unresolved"=>"学期未判定（暫定）",_=>""};
-        return string.Join(" / ",new[]{change?.Closed==true?"全休":change?.ForceNormalLessons==true?"通常授業指定":"",change?.Weekday is int weekday?new[]{"日","月","火","水","木","金","土"}[weekday]+"曜時間割":"",data.BellProfiles.Find(p=>p.Id==change?.ProfileId)?.Name??"",change?.MaxPeriod is int max?max+"限まで":"",derived}.Where(x=>x!=""));
+        return string.Join(" / ",new[]{change?.Closed==true?"授業なし":change?.ForceNormalLessons==true?"通常授業指定":"",change?.Weekday is int weekday?new[]{"日","月","火","水","木","金","土"}[weekday]+"曜時間割":"",data.BellProfiles.Find(p=>p.Id==change?.ProfileId)?.Name??"",change?.MaxPeriod is int max?max+"限まで":"",derived}.Where(x=>x!=""));
     }
 }

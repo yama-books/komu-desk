@@ -360,7 +360,7 @@ internal sealed partial class DeskWindow
                 if(confirm.IsChecked!=true||g.SelectedValue is not string gid||c.SelectedValue is not string cid||!int.TryParse(RosterImport.NormalizeCode(number.Text),out int n)||n is <1 or >9999||string.IsNullOrWhiteSpace(name.Text)||name.Text.Length>100||reading.Text.Length>200||code.Text.Length>80){note.Text="所属・必須項目・確認チェックを確認してください。";return;}
                 var revised=row with{GradeId=gid,ClassId=cid,Number=n,Name=name.Text,Reading=reading.Text,StudentCode=code.Text,SurnameKana=reading.Text==row.Reading?row.SurnameKana:"",GivenKana=reading.Text==row.Reading?row.GivenKana:"",Status="candidate",Reason="手動確認済み"};
                 overrides[Key(row)]=revised;decisions.Remove(Key(row));editor.Close();Analyze(false);
-            }),Btn("取消",editor.Close),note);editor.Content=PageScroll(p);editor.ShowDialog();
+            }),Btn("キャンセル",editor.Close),note);editor.Content=PageScroll(p);editor.ShowDialog();
         }
         void Master()
         {

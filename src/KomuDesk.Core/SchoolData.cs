@@ -142,7 +142,7 @@ public class SchoolData
         }
         foreach (var e in Events) { ParseDate(e.Date); if (e.Time != "") ParseTime(e.Time); if(e.EndTime!=""){Require(e.Time!=""&&ParseTime(e.EndTime)>ParseTime(e.Time),"終了時刻は開始時刻より後にしてください。");} Require(Name(e.Title), "予定名が必要です。"); Require(e.Memo!=null&&e.Memo.Length<=4000,"予定メモは4000文字までです。"); Require(e.ScheduleChanges!=null&&e.ScheduleChanges.Count<=1000&&e.ScheduleChanges.All(x=>x!=null),"予定変更記録が不正です。"); Require(e.ActualCompletedAtUtc==null||e.ActualStartAtUtc.HasValue&&e.ActualCompletedAtUtc>=e.ActualStartAtUtc,"実完了時刻が実開始より前です。"); Require(e.PlannedStartWhenStartedUtc==null||e.ActualStartAtUtc.HasValue,"実開始時の予定記録が不正です。"); }
         foreach (var t in Tasks) { if (t.Due != "") ParseDate(t.Due); Require(Name(t.Title), "タスク名が必要です。"); Require(t.Memo!=null&&t.Memo.Length<=4000,"タスクメモは4000文字までです。"); }
-        Unique(Days.Select(x => x.Date), "日別変更");
+        Unique(Days.Select(x => x.Date), "1日の変更");
         foreach (var x in Days) { var d = ParseDate(x.Date); Require(d >= from && d <= to && (x.Weekday == null || x.Weekday is >= 0 and <= 6) && (x.MaxPeriod==null||x.MaxPeriod is >=1 and <=20) && (x.ProfileId==""||BellProfiles.Any(p=>p.Id==x.ProfileId))&&(!x.UseNormalBells||x.ProfileId==""), "日別変更の日付・曜日を確認してください。"); }
         Unique(Changes.Select(x => (x.Date, x.Period)), "個別変更");
         foreach (var x in Changes)
@@ -152,11 +152,11 @@ public class SchoolData
             if (x.Action == "replace") Require(Groups.Any(g => g.Id == x.GroupId) && x.Kind is "normal" or "exam", "置換授業を確認してください。");
         }
         AcademicSchedule.Validate(this);
-        Unique(Actuals.Select(x => (x.Date, x.Period)), "確定実績");
+        Unique(Actuals.Select(x => (x.Date, x.Period)), "授業の記録");
         foreach (var a in Actuals)
         {
             var d = ParseDate(a.Date); var start = ParseTime(a.Start); var end = ParseTime(a.End);
-            Require(d >= from && d <= to && a.Period >= 1 && Groups.Any(g => g.Id == a.GroupId) && start < end && a.Kind is "normal" or "exam", "確定実績が不正です。");
+            Require(d >= from && d <= to && a.Period >= 1 && Groups.Any(g => g.Id == a.GroupId) && start < end && a.Kind is "normal" or "exam", "授業の実施記録が不正です。");
         }
     }
 }

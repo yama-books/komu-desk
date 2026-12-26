@@ -122,7 +122,7 @@ internal sealed partial class DeskWindow
             flow.Put(flow.First,source);var preview=Text("",13,true);flow.Put(flow.Second,preview);
             var apply=ImportAction("確認して引き継ぐ",()=>{try{if(current==null||source.SelectedValue is not string id)throw new InvalidDataException();var next=ExamAttendance.ReuseExceptions(current,sources.Single(x=>x.Id==id));if(MessageBox.Show(w,"選択した考査の欠番・対象外を引き継ぎますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes&&Persist(next))w.Close();}catch{error.Text="欠番・対象外が現在の名列と一致しません。変更していません。";}});
             void Preview(){try{if(current==null||source.SelectedValue is not string id)throw new InvalidDataException();var next=ExamAttendance.ReuseExceptions(current,sources.Single(x=>x.Id==id));var changed=next.Seats.Where(s=>s.Status is ExamStatus.Vacant or ExamStatus.Exempt).Where(s=>!current.Seats.Any(t=>t.Number==s.Number&&t.Status==s.Status&&t.Reason==s.Reason)).ToArray();preview.Text=changed.Length==0?"新たに引き継ぐ項目はありません。":string.Join("\n",changed.Select(s=>s.Number+"番："+(s.Status==ExamStatus.Vacant?"欠番":"対象外")));apply.IsEnabled=changed.Length>0;flow.Stage(2);}catch{preview.Text="参照先または現在の名列を確認してください。競合時は変更しません。";apply.IsEnabled=false;flow.Stage(1);}error.Text="";}
-            var actions=new WrapPanel();Add(actions,apply,ImportAction("取消",w.Close,false));flow.Put(flow.Third,actions,error);source.SelectionChanged+=(_,_)=>Preview();Preview();w.Content=flow.View();w.ShowDialog();
+            var actions=new WrapPanel();Add(actions,apply,ImportAction("キャンセル",w.Close,false));flow.Put(flow.Third,actions,error);source.SelectionChanged+=(_,_)=>Preview();Preview();w.Content=flow.View();w.ShowDialog();
         }
         void RenameOrDiscard()
         {
@@ -183,7 +183,7 @@ internal sealed partial class DeskWindow
         Add(top,Text("考査出欠",24,true),bar,summary,Text("欠席者検索（漢字・かな・番号／↑↓で選択、Enterで登録）",12,false,Muted),searchBar,candidates);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         confirm=Primary("check","出欠確認完了",Confirm);export=Tool("spreadsheet","採点ナビ向けExcel出力",Export);
-        var actions=new WrapPanel();Add(actions,confirm,export,Tool("edit","状態を修正",StatusEdit),Btn("直前の取消",Undo),Tool("close","閉じる",owner.Close));
+        var actions=new WrapPanel();Add(actions,confirm,export,Tool("edit","状態を修正",StatusEdit),Btn("元に戻す",Undo),Tool("close","閉じる",owner.Close));
         var details=new WrapPanel();Add(details,Tool("add","欠番を追加",Vacant),Tool("spreadsheet","欠番・対象外を引き継ぐ",Reuse),Tool("edit","考査情報を修正",RenameOrDiscard));
         Add(footer,note,actions,new Expander{Header="詳細・欠番",Content=details});DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);root.Children.Add(grid);
         List(saved.OrderByDescending(s=>s.Date).FirstOrDefault()?.Id);return root;
@@ -205,7 +205,7 @@ internal sealed partial class DeskWindow
         q.Text="かくう";Press(Key.Enter);if(demoExams[0].Seats.Any(x=>x.Status==ExamStatus.Absent)||c.Items.Count!=2)throw new Exception("exam ambiguous search");
         q.Text="かくはな";Press(Key.Enter);if(demoExams[0].Seats[0].Status!=ExamStatus.Absent||q.Text!="")throw new Exception("exam enter absence");
         q.Text="架空花";Press(Key.Enter);if(demoExams[0].Seats[0].Status!=ExamStatus.Absent)throw new Exception("exam repeat absence");
-        Find<Button>("直前の取消").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));if(demoExams[0].Seats[0].Status!=ExamStatus.Unknown)throw new Exception("exam undo");
+        Find<Button>("元に戻す").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));if(demoExams[0].Seats[0].Status!=ExamStatus.Unknown)throw new Exception("exam undo");
         var dir=Path.Combine(Path.GetTempPath(),"komu-exam-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         try{var path=Path.Combine(dir,"exam-attendance.bin");ExamVault.Save(path,demoExams);if(ExamVault.Load(path).Single().Seats.Length!=3||System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains("架空"))throw new Exception("exam vault");ExamVault.Save(path,demoExams);if(!File.Exists(path+".previous"))throw new Exception("exam previous");File.WriteAllBytes(path,new byte[]{1,2,3});bool failed=false;try{ExamVault.Save(path,demoExams);}catch{failed=true;}if(!failed||!File.ReadAllBytes(path).SequenceEqual(new byte[]{1,2,3}))throw new Exception("exam corrupt protection");}
         finally{Directory.Delete(dir,true);}

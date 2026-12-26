@@ -1,3 +1,4 @@
+using System.Windows.Automation;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
@@ -31,7 +32,7 @@ internal sealed partial class DeskWindow : Window
     { Text=value, FontSize=size, FontWeight=strong?FontWeights.SemiBold:FontWeights.Normal, Foreground=color??Ink, TextWrapping=TextWrapping.Wrap, VerticalAlignment=VerticalAlignment.Center };
     private static Button Btn(string label, Action action)
     {
-        string? icon=label.StartsWith("追加")?"add":label.StartsWith("削除")?"trash":label.Contains("保存")?"save":label=="取消"||label=="閉じる"?"close":label.StartsWith("編集")?"edit":label.Contains("確定")?"check":label.Contains("集計")?"lesson-count":null;
+        string? icon=label.StartsWith("追加")?"add":label.StartsWith("削除")?"trash":label.Contains("保存")?"save":label=="キャンセル"||label=="閉じる"?"close":label.StartsWith("編集")?"edit":label.Contains("確定")?"check":label.Contains("集計")?"lesson-count":null;
         var b=WidgetButton(icon==null?(object)label:GlyphText(icon,label),label,action); b.Margin=new Thickness(2); b.Padding=new Thickness(10,5,10,5); b.MinHeight=30;
         return b;
     }
@@ -106,7 +107,25 @@ internal sealed partial class DeskWindow : Window
     { Header=title, Binding=new Binding(property){UpdateSourceTrigger=UpdateSourceTrigger.LostFocus}, Width=new DataGridLength(1,DataGridLengthUnitType.Star), ElementStyle=CellText(false) };
     // Same inset as the column header, so values sit under their titles.
     private static Style CellText(bool wrap){var s=new Style(typeof(TextBlock));s.Setters.Add(new Setter(FrameworkElement.MarginProperty,new Thickness(9,4,9,4)));s.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center));if(wrap)s.Setters.Add(new Setter(TextBlock.TextWrappingProperty,TextWrapping.Wrap));return s;}
-    private static DataGridCheckBoxColumn CheckCol(string title,string property)=>new(){Header=title,Binding=new Binding(property),Width=100};
+    // One click ticks the box; the stock column needs a click to select the cell first.
+    private static DataGridTemplateColumn CheckCol(string title,string property,string? enabled=null)
+    {
+        var box=new FrameworkElementFactory(typeof(CheckBox));box.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty,new Binding(property){Mode=BindingMode.TwoWay,UpdateSourceTrigger=UpdateSourceTrigger.PropertyChanged});
+        if(enabled!=null)box.SetBinding(UIElement.IsEnabledProperty,new Binding(enabled));
+        box.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);box.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);box.SetValue(AutomationProperties.NameProperty,title);
+        return new(){Header=title,Width=100,SortMemberPath=property,CellTemplate=new DataTemplate{VisualTree=box}};
+    }
+    private sealed class IsoDate:IValueConverter
+    {
+        public object? Convert(object value,Type target,object parameter,System.Globalization.CultureInfo culture)=>DateTime.TryParseExact(value as string,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var d)?d:null;
+        public object ConvertBack(object? value,Type target,object parameter,System.Globalization.CultureInfo culture)=>value is DateTime d?SchoolData.Iso(d):"";
+    }
+    private static DataGridTemplateColumn DateCol(string title,string property)
+    {
+        var picker=new FrameworkElementFactory(typeof(DatePicker));picker.SetBinding(DatePicker.SelectedDateProperty,new Binding(property){Converter=new IsoDate(),Mode=BindingMode.TwoWay,UpdateSourceTrigger=UpdateSourceTrigger.PropertyChanged});
+        picker.SetValue(FrameworkElement.MarginProperty,new Thickness(3));picker.SetValue(AutomationProperties.NameProperty,title);
+        return new(){Header=title,Width=150,SortMemberPath=property,CellTemplate=new DataTemplate{VisualTree=picker}};
+    }
     private static DataGridComboBoxColumn ComboCol(string title,string property,System.Collections.IEnumerable values,string value,string display)=>new()
     { Header=title, ItemsSource=values, SelectedValuePath=value, DisplayMemberPath=display, SelectedValueBinding=new Binding(property), Width=new DataGridLength(1,DataGridLengthUnitType.Star) };
     private void Edit<T>(string title, string hint, Func<SchoolData,List<T>> get, Action<SchoolData,List<T>> set, params DataGridColumn[] columns) where T:class,new()
@@ -119,7 +138,7 @@ internal sealed partial class DeskWindow : Window
         var finish=ProtectDraft(w,()=>{grid.CommitEdit(DataGridEditingUnit.Cell,true);grid.CommitEdit(DataGridEditingUnit.Row,true);return initial!=System.Text.Json.JsonSerializer.Serialize(rows);});
         var bar=new WrapPanel(); DockPanel.SetDock(bar,Dock.Bottom);
         Add(bar,Btn("追加",()=>{rows.Add(new T());grid.ScrollIntoView(rows.Last());}),Btn("削除",()=>{ if(grid.SelectedItems.Count==0||MessageBox.Show(w,"選択行を削除しますか？（保存で確定）","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;foreach(var row in grid.SelectedItems.Cast<T>().ToList()) rows.Remove(row); }),
-            Btn("保存",()=>{ if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true)) return; try{set(d,rows.ToList()); if(Commit(d,syncTasks:typeof(T)==typeof(Todo))) finish();}catch(Exception ex){Error(ex);} }),Btn("取消",w.Close));
+            Btn("保存",()=>{ if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true)) return; try{set(d,rows.ToList()); if(Commit(d,syncTasks:typeof(T)==typeof(Todo))) finish();}catch(Exception ex){Error(ex);} }),Btn("キャンセル",w.Close));
         p.Children.Add(bar);p.Children.Add(grid);w.Content=p;w.ShowDialog();
     }
     private record Choice(string Id,string Label){public override string ToString()=>Label;}
@@ -130,69 +149,21 @@ internal sealed partial class DeskWindow : Window
     private void Classes()=>SchoolMasterSettings();
     private void Subjects()=>Edit<Subject>("科目","科目名を登録します。",d=>d.Subjects,(d,l)=>d.Subjects=l,Col("科目","Name"));
     private void Groups()=>Edit<TeachingGroup>("担当授業","クラスと科目を選択。補足名は任意です。",d=>d.Groups,(d,l)=>d.Groups=l,ComboCol("クラス","ClassId",data.Classes.Select(c=>new Choice(c.Id,(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name)).ToArray(),"Id","Label"),ComboCol("科目","SubjectId",data.Subjects,"Id","Name"),Col("補足名","Name"));
-    private void Bells()=>Edit<Bell>("時程","時刻は HH:mm。時限は重複不可です。",d=>d.Bells,(d,l)=>{foreach(var b in l){b.Start=Agenda.NormalizeTime(b.Start)??b.Start;b.End=Agenda.NormalizeTime(b.End)??b.End;}d.Bells=l;},Col("時限","Number"),Col("開始","Start"),Col("終了","End"),CheckCol("時数算入","Countable"));
+    private void Bells()=>Edit<Bell>("時程","時刻は 8:40 のように入力します。同じ時限は1つだけ登録できます。",d=>d.Bells,(d,l)=>{foreach(var b in l){b.Start=Agenda.NormalizeTime(b.Start)??b.Start;b.End=Agenda.NormalizeTime(b.End)??b.End;}d.Bells=l;},Col("時限","Number"),Col("開始","Start"),Col("終了","End"),CheckCol("時数算入","Countable"));
     private void ApplyStandardSchedule()
     {
-        if(MessageBox.Show(management??this,"通常1〜6限の開始・終了と木曜の自動時程を変更し、考査テンプレートを登録します。既存の個別変更・確定実績は維持します。適用しますか？","時程設定",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if(MessageBox.Show(management??this,"通常1〜6限の開始・終了と木曜の自動時程を変更し、考査テンプレートを登録します。既存の個別変更・実施済みの授業は維持します。適用しますか？","時程設定",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         try{var d=data.Clone();SchedulePresets.Apply(d);Commit(d);}catch{MessageBox.Show(management??this,"現在の時間割・時程と競合しました。既存設定は変更していません。");}
     }
-    private void Versions()=>Edit<Timetable>("時間割の版","有効期間は yyyy-MM-dd。既存版と重複しないように設定します。",d=>d.Timetables,(d,l)=>d.Timetables=l,Col("名称","Name"),Col("開始日","From"),Col("終了日","To"));
-    private void Events()=>Edit<LocalEvent>("予定","日付 yyyy-MM-dd、時刻 HH:mm（空欄は終日）。",d=>d.Events,(d,l)=>{foreach(var e in l){e.Time=Agenda.NormalizeTime(e.Time)??e.Time;e.EndTime=Agenda.NormalizeTime(e.EndTime)??e.EndTime;var prior=data.Events.Find(old=>old.Id==e.Id);if(prior==null)EventTiming.Register(e,DateTimeOffset.Now,TimeZoneInfo.Local);else{e.ScheduleChanges=new(prior.ScheduleChanges);EventTiming.RecordScheduleChange(prior,e,DateTimeOffset.Now,TimeZoneInfo.Local);}}d.Events=l;},Col("日付","Date"),Col("開始","Time"),Col("終了","EndTime"),Col("予定名","Title"),Col("メモ","Memo"));
-    private void Tasks()=>Edit<Todo>("タスク","期限は yyyy-MM-dd または空欄。",d=>d.Tasks,(d,l)=>d.Tasks=l,Col("タスク","Title"),Col("期限","Due"),CheckCol("完了","Done"));
+    private void Versions()=>Edit<Timetable>("時間割の版","使う期間が重ならないように設定します。",d=>d.Timetables,(d,l)=>d.Timetables=l,Col("名称","Name"),DateCol("開始日","From"),DateCol("終了日","To"));
+    private void Events()=>Edit<LocalEvent>("予定の一括編集","時刻を空にすると終日になります。時刻は 9:30 のように入力します。",d=>d.Events,(d,l)=>{foreach(var e in l){e.Time=Agenda.NormalizeTime(e.Time)??e.Time;e.EndTime=Agenda.NormalizeTime(e.EndTime)??e.EndTime;var prior=data.Events.Find(old=>old.Id==e.Id);if(prior==null)EventTiming.Register(e,DateTimeOffset.Now,TimeZoneInfo.Local);else{e.ScheduleChanges=new(prior.ScheduleChanges);EventTiming.RecordScheduleChange(prior,e,DateTimeOffset.Now,TimeZoneInfo.Local);}}d.Events=l;},DateCol("日付","Date"),Col("開始","Time"),Col("終了","EndTime"),Col("予定名","Title"),Col("メモ","Memo"));
+    private void Tasks()=>Edit<Todo>("タスクの一括編集","期限がないタスクは、期限を空にします。",d=>d.Tasks,(d,l)=>d.Tasks=l,Col("タスク","Title"),DateCol("期限","Due"),CheckCol("完了","Done"));
     private void DayChanges()
     {
-        var w=Dialog("日別変更",400,220);var p=new StackPanel{Margin=new Thickness(14)};
-        Add(p,Btn("一日単位・曜日変更",()=>{w.Close();Edit<DayChange>("日別変更","曜日を指定しない場合は元の曜日。全休を選ぶと休講。",d=>d.Days,(d,l)=>d.Days=l,Col("日付","Date"),CheckCol("全休","Closed"),CheckCol("通常指定","ForceNormalLessons"),ComboCol("曜日","Weekday",WeekdayChoices(),"Id","Label"),Col("理由","Reason"));}),
-            Btn("個別の時限変更",()=>{w.Close();Edit<LessonChange>("個別変更","時限ごとの変更内容と授業の種類を選択します。",d=>d.Changes,(d,l)=>d.Changes=l,Col("日付","Date"),Col("時限","Period"),ComboCol("処理","Action",new[]{new Choice("cancel","休講"),new Choice("replace","置換・追加")},"Id","Label"),ComboCol("授業","GroupId",GroupChoices(),"Id","Label"),ComboCol("種別","Kind",new[]{new Choice("normal","通常授業"),new Choice("exam","考査")},"Id","Label"),Col("理由","Reason"));}));
+        var w=Dialog("これまでの変更",400,220);var p=new StackPanel{Margin=new Thickness(14)};
+        Add(p,Btn("1日の変更",()=>{w.Close();Edit<DayChange>("1日の変更","まとめて見直すための一覧です。1日ずつ変えるときは「1日だけ変更」を使います。",d=>d.Days,(d,l)=>d.Days=l,DateCol("日付","Date"),CheckCol("授業なし","Closed"),CheckCol("考査中も授業","ForceNormalLessons"),ComboCol("時間割の曜日","Weekday",WeekdayChoices(),"Id","Label"),Col("理由","Reason"));}),
+            Btn("時限の変更",()=>{w.Close();Edit<LessonChange>("時限の変更","まとめて見直すための一覧です。",d=>d.Changes,(d,l)=>d.Changes=l,DateCol("日付","Date"),Col("時限","Period"),ComboCol("変更","Action",new[]{new Choice("cancel","休講"),new Choice("replace","ほかの授業")},"Id","Label"),ComboCol("授業","GroupId",GroupChoices(),"Id","Label"),ComboCol("種別","Kind",new[]{new Choice("normal","通常授業"),new Choice("exam","考査")},"Id","Label"),Col("理由","Reason"));}));
         w.Content=p;w.ShowDialog();
-    }
-    private void Weekly()
-    {
-        if(data.Timetables.Count==0){MessageBox.Show(this,"先に時間割の版を登録してください。");return;}
-        var w=Dialog("週間時間割",920,530); var p=new DockPanel{Margin=new Thickness(12)};
-        var select=new ComboBox{ItemsSource=data.Timetables.Select(t=>new Choice(t.Id,$"{t.Name}  {t.From} ～ {t.To}")).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",Margin=new Thickness(0,0,0,10)};
-        DockPanel.SetDock(select,Dock.Top);p.Children.Add(select);
-        var panel=new StackPanel(); var footer=Horizontal(); DockPanel.SetDock(footer,Dock.Bottom);p.Children.Add(footer);
-        var area=new ScrollViewer{Content=panel,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};p.Children.Add(area);
-        var choices=new[]{new Choice("","空き")}.Concat(GroupChoices()).ToArray();
-        var boxes=new List<(int day,int period,ComboBox box)>(); string? versionId=null;
-        void Build()
-        {
-            versionId=select.SelectedValue as string;if(versionId==null)return;
-            panel.Children.Clear();boxes.Clear();var t=data.Timetables.Single(x=>x.Id==versionId);
-            var grid=new Grid();grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(58)});
-            for(int i=1;i<=7;i++)grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(113)});
-            var bells=data.Bells.OrderBy(b=>b.Number).ToArray();
-            for(int i=0;i<=bells.Length;i++)grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-            void Put(UIElement x,int r,int c){Grid.SetRow(x,r);Grid.SetColumn(x,c);grid.Children.Add(x);}
-            string[] names={"月","火","水","木","金","土","日"};
-            for(int i=0;i<7;i++)Put(Text(names[i],14,true),0,i+1);
-            for(int i=0;i<bells.Length;i++)
-            {
-                int n=bells[i].Number;Put(Text($"{n}限",13),i+1,0);
-                for(int j=0;j<7;j++)
-                {
-                    int weekday=(j+1)%7;
-                    var cb=new ComboBox{ItemsSource=choices,DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=t.Slots.FirstOrDefault(x=>x.Day==weekday&&x.Period==n)?.GroupId??"",Margin=new Thickness(2),MinHeight=38};
-                    boxes.Add((weekday,n,cb));Put(cb,i+1,j+1);
-                }
-            }
-            panel.Children.Add(grid);
-        }
-        bool restoring=false;
-        bool Dirty()
-        {
-            if(versionId==null)return false;var original=data.Timetables.Single(t=>t.Id==versionId);
-            return boxes.Any(x=>(x.box.SelectedValue as string??"")!=(original.Slots.FirstOrDefault(s=>s.Day==x.day&&s.Period==x.period)?.GroupId??""));
-        }
-        select.SelectionChanged+=(_,_)=>{
-            if(restoring)return;
-            if(Dirty()&&MessageBox.Show(w,"未保存の時間割変更があります。破棄して版を切り替えますか？","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)
-            {restoring=true;select.SelectedValue=versionId;restoring=false;return;}
-            Build();
-        };select.SelectedValue=data.Timetables.FirstOrDefault(t=>SchoolData.ParseDate(t.From)<=day&&SchoolData.ParseDate(t.To)>=day)?.Id??data.Timetables[0].Id;
-        Add(footer,Btn("選択した版を保存",()=>{if(versionId==null)return;var d=data.Clone();d.Timetables.Single(x=>x.Id==versionId).Slots=boxes.Where(x=>(x.box.SelectedValue as string)!="").Select(x=>new Slot{Day=x.day,Period=x.period,GroupId=(string)x.box.SelectedValue}).ToList();if(Commit(d))w.Close();}),Btn("取消",w.Close));
-        panel.Children.Add(Text("版を切り替える際は未保存の変更を確認します。",12,false,Muted));w.Content=p;w.ShowDialog();
     }
     private void Year()
     {
@@ -200,20 +171,9 @@ internal sealed partial class DeskWindow : Window
         var from=new DatePicker{SelectedDate=SchoolData.ParseDate(data.YearFrom)};var to=new DatePicker{SelectedDate=SchoolData.ParseDate(data.YearTo)};
         var exam=new CheckBox{Content="考査を授業数に含める",IsChecked=data.CountExams,Margin=new Thickness(0,10,0,0)};
         var free=new CheckBox{Content="空き時間を表示",IsChecked=data.Display.ShowFree};
-        Add(p,Text("年度開始 (yyyy-MM-dd)"),from,Text("年度終了"),to,exam,free,Text("時間割の有効期間も年度内に設定してください。",12,false,Muted),
-            Btn("保存",()=>{var d=data.Clone();if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime z)return;d.YearFrom=SchoolData.Iso(a);d.YearTo=SchoolData.Iso(z);d.CountExams=exam.IsChecked==true;d.Display.ShowFree=free.IsChecked==true;if(Commit(d))w.Close();}));
+        Add(p,Text("年度の開始日"),from,Text("年度の終了日"),to,exam,free,Text("時間割の有効期間も年度内に設定してください。",12,false,Muted),
+            Btn("保存",()=>{var d=data.Clone();if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime z)return;d.YearFrom=SchoolData.Iso(a);d.YearTo=SchoolData.Iso(z);d.CountExams=exam.IsChecked==true;d.Display.ShowFree=free.IsChecked==true;if(Commit(d))w.Close();}),Btn("キャンセル",w.Close));
         w.Content=PageScroll(p);w.ShowDialog();
-    }
-    private void Counts()
-    {
-        var w=Dialog("授業数集計",840,450);var p=new DockPanel{Margin=new Thickness(14)};
-        var bar=Horizontal();DockPanel.SetDock(bar,Dock.Top);
-        var start=new DatePicker{SelectedDate=SchoolData.ParseDate(data.YearFrom)};var end=new DatePicker{SelectedDate=SchoolData.ParseDate(data.YearTo)};
-        var summary=Text("",12,false,Muted);DockPanel.SetDock(summary,Dock.Bottom);
-        var grid=Table();grid.IsReadOnly=true;
-        foreach(var (label,key) in new[]{("担当授業","Name"),("確定","Confirmed"),("推定","Estimated"),("残予定","Remaining"),("見込み","Forecast"),("休講","Cancelled"),("要確認","Unresolved")})grid.Columns.Add(Col(label,key));
-        void Refresh(){try{if(start.SelectedDate==null||end.SelectedDate==null)return;var a=start.SelectedDate.Value;var b=end.SelectedDate.Value;var now=DateTime.Now;var counts=LessonEngine.Count(data,a,b,now);grid.ItemsSource=counts.Select(c=>new{Name=data.GroupName(c.GroupId),c.Confirmed,c.Estimated,c.Remaining,c.Forecast,c.Cancelled,c.Unresolved}).ToList();int missing=0;for(var d=a;d<=b;d=d.AddDays(1))if(!LessonEngine.Day(data,d,now).Configured)missing++;summary.Text=$"考査 {(data.CountExams?"含む":"除く")} / 未設定日 {missing}日 / 推定は未確定";}catch(Exception e){Error(e);}}
-        Add(bar,Text("期間 "),start,Text(" ～ "),end,Btn("集計",Refresh));Add(p,bar,summary,grid);w.Content=p;Refresh();w.ShowDialog();
     }
     private void ImportExcel()
     {
@@ -228,7 +188,7 @@ internal sealed partial class DeskWindow : Window
         void Invalidate(){plan=null;apply.IsEnabled=false;preview.Text="設定が変わりました。再プレビューしてください。";}
         grade.TextChanged+=(_,_)=>Invalidate();exam.Checked+=(_,_)=>Invalidate();exam.Unchecked+=(_,_)=>Invalidate();
         Add(p,Text("授業数管理Excelの既定形式（3シートのみ）",16,true),Text("仮の学年名"),grade,exam,
-            Btn("読み込み・プレビュー",()=>{try{plan=LegacyImport.Prepare(dlg.FileName,grade.Text,exam.IsChecked==true);var t=plan.Data.Timetables[0];var counts=LessonEngine.Count(plan.Data,SchoolData.ParseDate(t.From),SchoolData.ParseDate(t.To),SchoolData.ParseDate(t.To).AddDays(1));preview.Text=$"対象期間：{t.From} ～ {t.To}\n日別表 {plan.DailyRows}日 / 年間予定 {plan.EventRows}件 / 担当授業 {plan.GroupCount}件 / 考査 {plan.ExamDays}日\n元の保存値 {plan.TotalCached} / 自動判定前の再計算 {plan.TotalRecalculated}（一致） / 現在の判定込み {counts.Sum(c=>c.Forecast)}\n"+string.Join("\n",counts.Select(c=>plan.Data.GroupName(c.GroupId)+"  "+c.Forecast+"回"))+"\n\n"+string.Join("\n",plan.Warnings);apply.IsEnabled=true;}catch(Exception e){plan=null;apply.IsEnabled=false;Error(e);}}),preview,apply,Btn("取消",w.Close));
+            Btn("読み込み・プレビュー",()=>{try{plan=LegacyImport.Prepare(dlg.FileName,grade.Text,exam.IsChecked==true);var t=plan.Data.Timetables[0];var counts=LessonEngine.Count(plan.Data,SchoolData.ParseDate(t.From),SchoolData.ParseDate(t.To),SchoolData.ParseDate(t.To).AddDays(1));preview.Text=$"対象期間：{t.From} ～ {t.To}\n日別表 {plan.DailyRows}日 / 年間予定 {plan.EventRows}件 / 担当授業 {plan.GroupCount}件 / 考査 {plan.ExamDays}日\n元の保存値 {plan.TotalCached} / 自動判定前の再計算 {plan.TotalRecalculated}（一致） / 現在の判定込み {counts.Sum(c=>c.Forecast)}\n"+string.Join("\n",counts.Select(c=>plan.Data.GroupName(c.GroupId)+"  "+c.Forecast+"回"))+"\n\n"+string.Join("\n",plan.Warnings);apply.IsEnabled=true;}catch(Exception e){plan=null;apply.IsEnabled=false;Error(e);}}),preview,apply,Btn("キャンセル",w.Close));
         w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
     }
     private void Backup()

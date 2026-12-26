@@ -15,7 +15,7 @@ internal sealed partial class DeskWindow
         Section("学年・組",data.Grades.Count+"学年 · "+data.Classes.Count+"組 · 番号未設定 "+(data.Grades.Count(g=>g.Number==null)+data.Classes.Count(c=>c.Number==null))+"件",("classes","学年・組をまとめて設定",SchoolMasterSettings));
         Section("担当授業",data.Groups.Count+"件登録",("classes","担当授業を登録",RegisterGroups),("notebook","科目を登録",Subjects),("classes","担当授業詳細",Groups),("classes","クラス登録ウィザード",ClassSetupWizard));
         Section("時間割・時程",data.Timetables.Count+"版",("timetable","週間時間割",PaintWeekly),("bell","特別時程",SpecialProfiles),("spreadsheet","Excel時間割",ImportWeeklyFile),("bell","通常時程",Bells),("bell","標準時程を適用",ApplyStandardSchedule),("timetable","時間割の版",Versions));
-        Section("学期・考査",data.Academic==null?"未設定":"設定済み · 考査判断未設定 "+AcademicSchedule.MissingDecisions(data).Length+"件",("calendar","学期・考査の一括設定",AcademicSettings),("calendar","日別変更",()=>EditDay(agendaDate)),("calendar","予定連動ルール",RuleSettings),("calendar","変更候補",ScheduleReview));
+        Section("学期・考査",data.Academic==null?"未設定":"設定済み · 考査判断未設定 "+AcademicSchedule.MissingDecisions(data).Length+"件",("calendar","学期・考査の一括設定",AcademicSettings),("calendar-day",DayEditorTitle,()=>EditDay(DateTime.Today)),("calendar","予定連動ルール",RuleSettings),("calendar","変更候補",ScheduleReview));
         Section("生徒名列（任意）","",("classes","生徒名列へ",()=>OpenManagement("roster")));
         return PageScroll(p);
     }
@@ -54,7 +54,7 @@ internal sealed partial class DeskWindow
         string Fingerprint()=>System.Text.Json.JsonSerializer.Serialize(Snapshot());var initial=Fingerprint();dirty=()=>{End();return initial!=Fingerprint();};
         void RefreshClasses(){if(gg.SelectedItem is Grade g){selected.Text=g.Name+(g.UseCommonClasses?"（共通設定から生成。個別調整は共通組チェックを外します）":"（個別設定）");cg.ItemsSource=classes.Where(c=>c.GradeId==g.Id).ToArray();cg.IsReadOnly=false;foreach(var col in cg.Columns)col.IsReadOnly=g.UseCommonClasses&&((string?)col.Header)!="色";}else{cg.ItemsSource=Array.Empty<SchoolClass>();cg.IsReadOnly=true;}}
         cg.BeginningEdit+=(_,e)=>{if(gg.SelectedItem is Grade g&&g.UseCommonClasses&&((string?)e.Column.Header)!="色")e.Cancel=true;};
-        gg.SelectionChanged+=(_,_)=>RefreshClasses();gg.CellEditEnding+=(_,_)=>gg.Dispatcher.BeginInvoke(new Action(RefreshClasses));
+        gg.SelectionChanged+=(_,_)=>RefreshClasses();gg.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent,new RoutedEventHandler((_,e)=>{if(e.OriginalSource is CheckBox{DataContext:Grade g}){gg.SelectedItem=g;RefreshClasses();}}));gg.CellEditEnding+=(_,_)=>gg.Dispatcher.BeginInvoke(new Action(RefreshClasses));
         int Next(IEnumerable<int?> numbers){var used=numbers.Where(n=>n.HasValue).Select(n=>n!.Value).ToHashSet();return Enumerable.Range(1,9999).First(n=>!used.Contains(n));}
         void AddDefault(){if(!End())return;try{var s=Snapshot();SchoolMaster.AddDefaultGrades(s);foreach(var g in s.Grades)grades.Add(g);gg.SelectedIndex=0;}catch(Exception ex){output.Text=ex.Message;}}
         void AddGrade(){if(!End())return;int n=Next(grades.Select(g=>g.Number));var g=new Grade{Number=n,Name=n+"年生",UseCommonClasses=true};grades.Add(g);gg.SelectedItem=g;gg.ScrollIntoView(g);}

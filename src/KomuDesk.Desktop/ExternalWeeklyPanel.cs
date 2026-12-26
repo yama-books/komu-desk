@@ -67,11 +67,11 @@ internal sealed partial class DeskWindow
         var footer=new WrapPanel();
         apply=ImportAction("時間割を取り込む",()=>{
             if(!Current()||compare.IsChecked!=true){Invalidate("元の予定・設定または入力が変更されました。再確認してください。");return;}
-            if(MessageBox.Show(w,"選択した版の週間配置を全置換します。確定実績は維持します。","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            if(MessageBox.Show(w,"選択した版の週間配置を全置換します。実施済みの授業は維持します。","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             if(!Current()||compare.IsChecked!=true){Invalidate("確認中に変更がありました。再確認してください。");return;}
             if(Commit(plan!.Data))w.Close();
         });
-        Add(footer,apply,ImportAction("取消",w.Close,false));flow.Put(flow.Third,status,grid,compare,footer);
+        Add(footer,apply,ImportAction("キャンセル",w.Close,false));flow.Put(flow.Third,status,grid,compare,footer);
         input.TextChanged+=(_,_)=>Invalidate();grade.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>Invalidate()));grade.SelectionChanged+=(_,_)=>Invalidate();version.SelectionChanged+=(_,_)=>Invalidate();
         compare.Checked+=(_,_)=>Stage();compare.Unchecked+=(_,_)=>Stage();
         Stage();w.Content=flow.View();w.ShowDialog();

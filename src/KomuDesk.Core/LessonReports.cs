@@ -20,16 +20,18 @@ public static class LessonReports
             int? n=null;
             if(LessonEngine.CountsLesson(data,l)&&l.State is "confirmed" or "estimated" or "remaining")
             {n=counts.GetValueOrDefault(l.GroupId)+1;counts[l.GroupId]=n.Value;}
-            rows.Add(new(l.Date,l.Period,data.GroupName(l.GroupId),l.Kind=="exam"?"考査":"通常",l.State switch{"confirmed"=>"確定","estimated"=>"推定","remaining"=>"予定","cancelled"=>"休講・不実施",_=>"要確認"},l.Start,l.End,l.Note,n));
+            rows.Add(new(l.Date,l.Period,data.GroupName(l.GroupId),l.Kind=="exam"?"考査":"通常",StateLabel(l.State),l.Start,l.End,l.Note,n));
         }
         return rows;
     }
+    // Held lessons are records. "未記録" has only passed by the clock; it is never counted as held.
+    public static string StateLabel(string state)=>state switch{"confirmed"=>"実施済み","estimated"=>"未記録","remaining"=>"予定","cancelled"=>"休講",_=>"要確認"};
     public static IReadOnlyList<ReportTable> Tables(SchoolData data,DateTime from,DateTime to,DateTime now,string? groupId=null)
     {
         var lines=Lines(data,from,to,now,groupId);
         var summary=LessonEngine.Count(data,from,to,now).Where(x=>groupId==null||x.GroupId==groupId).Select(x=>new object?[]{data.GroupName(x.GroupId),x.Confirmed,x.Estimated,x.Remaining,x.Forecast,x.Cancelled,x.Unresolved}).ToList();
         return new[]{
-            new ReportTable("授業数",new[]{"担当授業","確定","推定","残予定","見込み","休講","要確認"},summary),
+            new ReportTable("授業数",new[]{"担当授業","実施済み","未記録","残り","見込み","休講","要確認"},summary),
             new ReportTable("授業日・進度",new[]{"日付","時限","担当授業","種別","状態","開始","終了","期間内回次","記録・理由"},lines.Select(x=>new object?[]{x.Date,x.Period,x.Group,x.Kind,x.State,x.Start,x.End,x.Number,x.Note}).ToList())
         };
     }

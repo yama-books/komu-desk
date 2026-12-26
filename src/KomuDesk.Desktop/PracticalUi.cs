@@ -94,16 +94,16 @@ internal sealed partial class DeskWindow
         Click("授業管理");Click("授業数");
         var rangeStart=SchoolData.ParseDate(data.YearFrom);var rangeEnd=rangeStart.AddDays(60);
         var pickers=Walk(this).OfType<DatePicker>().ToArray();
-        pickers[0].SelectedDate=rangeStart;pickers[1].SelectedDate=rangeEnd;Click("集計");
+        pickers[0].SelectedDate=rangeStart;pickers[1].SelectedDate=rangeEnd;UpdateLayout();
         var countsGrid=Walk(this).OfType<DataGrid>().Single();
         var chosen=countsGrid.Items.OfType<CountEntry>().First();countsGrid.SelectedItem=chosen;UpdateLayout();
         Click("授業日を確認");
         if(managementPage!="lesson-days"||countFrom!=rangeStart||countTo!=rangeEnd||(string?)Find<ComboBox>("授業日対象授業").SelectedValue!=chosen.Id)throw new InvalidOperationException("lesson workspace context");
-        Find<Button>("授業詳細");Click("帳票へ");
+        Click("帳票へ");
         if(managementPage!="reports"||countFrom!=rangeStart||countTo!=rangeEnd||(string?)Find<ComboBox>("帳票対象授業").SelectedValue!=chosen.Id)throw new InvalidOperationException("report workspace context");
         Find<Button>("Excelに保存");
         Find<ComboBox>("帳票対象授業").SelectedValue="";UpdateLayout();
-        Click("授業日・進度");if((string?)Find<ComboBox>("授業日対象授業").SelectedValue!="")throw new InvalidOperationException("clear shared group filter");
+        Click("授業日");if((string?)Find<ComboBox>("授業日対象授業").SelectedValue!="")throw new InvalidOperationException("clear shared group filter");
         Click("カレンダー");AddFromMenu("新しい予定");UpdateLayout();
     }
 }

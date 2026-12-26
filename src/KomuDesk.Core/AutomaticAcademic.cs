@@ -83,7 +83,7 @@ public static class AutomaticAcademic
                     var explicitEnd=today.Where(m=>m.Kind=="mid-start").Select(m=>m.EndDate).OfType<string>().OrderBy(s=>s,StringComparer.Ordinal).LastOrDefault();
                     var nextBoundary=relevant.Where(m=>string.CompareOrdinal(m.Date,iso)>0&&m.Kind is "mid-end" or "mid-start" or "final-start" or "term-start" or "first-start").OrderBy(m=>m.Date,StringComparer.Ordinal).FirstOrDefault();
                     midEnd=explicitEnd??(Has("mid-end")?iso:nextBoundary?.Kind=="mid-end"?nextBoundary.Date:iso);
-                    if(explicitEnd==null&&!Has("mid-end")&&nextBoundary?.Kind!="mid-end")issues.Add(iso+"：中間考査終了未確認。開始日のみ休止します。");
+                    if(explicitEnd==null&&!Has("mid-end")&&nextBoundary?.Kind!="mid-end")issues.Add(iso+"：中間考査の終わりの日が分からないため、開始日だけを授業なしにします。");
                 }
                 if(final||midEnd!=null)
                 {
@@ -93,7 +93,7 @@ public static class AutomaticAcademic
                 if(final&&Has("final-end"))ended=true;
                 if(Has("mid-end")){midEnd=null;midStart=null;}
             }
-            if(final)issues.Add("期末考査開始後の授業再開が未確認です。次の始業式・授業開始まで休止扱い（年度内）。");
+            if(final)issues.Add("期末考査のあとの授業再開日が分からないため、次の始業式か授業開始の予定まで（なければ年度末まで）授業なしにします。");
         }
         var days=new List<AcademicDay>();
         for(var date=from;date<=to;date=date.AddDays(1))

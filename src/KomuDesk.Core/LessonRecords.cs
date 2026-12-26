@@ -16,11 +16,11 @@ public static class LessonRecords
     // Finished lessons only. Existing records, cancellations and unresolved lessons are left as they are.
     public static int ConfirmHeld(SchoolData data,IReadOnlyList<Lesson> lessons)
     {
-        if(lessons.Any(l=>l.State!="estimated"))throw new InvalidOperationException("終了した未確定の授業だけをまとめて確定できます。");
+        if(lessons.Any(l=>l.State!="estimated"))throw new InvalidOperationException("終わった未記録の授業だけをまとめて記録できます。");
         foreach(var lesson in lessons)LessonEngine.Confirm(data,lesson,true,lesson.Note);
         return lessons.Count;
     }
-    private static ActualLesson Find(SchoolData data,string date,int period)=>data.Actuals.SingleOrDefault(a=>a.Date==date&&a.Period==period)??throw new InvalidOperationException("確定した授業が見つかりません。");
+    private static ActualLesson Find(SchoolData data,string date,int period)=>data.Actuals.SingleOrDefault(a=>a.Date==date&&a.Period==period)??throw new InvalidOperationException("授業の記録が見つかりません。");
     public static void Correct(SchoolData data,string date,int period,bool held,string note)
     {
         var actual=Find(data,date,period);actual.Held=held;actual.Note=note;

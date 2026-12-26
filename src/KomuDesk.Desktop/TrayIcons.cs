@@ -78,7 +78,9 @@ internal sealed partial class DeskWindow
                 }));
             }
             Item("表示する",()=>{});
-            Item("設定・管理",Menu);
+            Item("予定を追加",()=>EditAgendaEvent(DateTime.Today));
+            Item("タスクを追加",()=>EditAgendaTask(null));
+            Item("管理を開く",Menu);
             Item("タイマー",OpenFocus);
             Item("アイコンを選ぶ",TraySettings);
             Item("アップデート",Updates);
@@ -138,7 +140,7 @@ internal sealed partial class DeskWindow
             if(!Commit(d))return;
             try{ApplyTrayIcon(selected);close();}
             catch(Exception ex){Error(ex);}
-        }),Btn("取消",close));
+        }),Btn("キャンセル",close));
         Highlight();Add(p,title,detail,cards,footer);
         return new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
     }
