@@ -17,6 +17,7 @@ public sealed class LegacyWorkbook : IDisposable
     private readonly HashSet<string> hiddenSheets = new(StringComparer.Ordinal);
     private readonly bool date1904;
     private readonly List<string> displayFormats=new();
+    private readonly List<bool> shadedStyles=new();
     private static readonly XNamespace M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     public LegacyWorkbook(string path)
@@ -46,8 +47,10 @@ public sealed class LegacyWorkbook : IDisposable
             {
                 var styles=Read("xl/styles.xml");
                 var formats=styles.Descendants(M+"numFmt").ToDictionary(x=>(int)x.Attribute("numFmtId")!,x=>(string?)x.Attribute("formatCode")??"");
+                var fills=styles.Root?.Element(M+"fills")?.Elements(M+"fill").Select(Shaded).ToArray()??Array.Empty<bool>();
                 foreach(var xf in styles.Root?.Element(M+"cellXfs")?.Elements(M+"xf")??Enumerable.Empty<XElement>())
                 {
+                    int fill=(int?)xf.Attribute("fillId")??0;shadedStyles.Add(fill>=0&&fill<fills.Length&&fills[fill]);
                     int id=(int?)xf.Attribute("numFmtId")??0;string format=formats.GetValueOrDefault(id,"");
                     displayFormats.Add(format!=""?format:id switch{1=>"0",2=>"0.00",3=>"#,##0",4=>"#,##0.00",9=>"0%",10=>"0.00%",14=>"yyyy/m/d",15=>"d-mmm-yy",16=>"d-mmm",17=>"mmm-yy",18=>"h:mm AM/PM",19=>"h:mm:ss AM/PM",20=>"h:mm",21=>"h:mm:ss",22=>"m/d/yy h:mm",45=>"mm:ss",46=>"[h]:mm:ss",47=>"mmss.0",49=>"@",0=>"",_=>"[unsupported]"});
                 }
@@ -71,6 +74,31 @@ public sealed class LegacyWorkbook : IDisposable
     {
         public string ValueType {get;init;}="";
         public string NumberFormat {get;init;}="";
+    }
+    // A colour a person can see. No fill, plain white and the two reserved entries do not count.
+    private static bool Shaded(XElement fill)
+    {
+        var pattern=fill.Element(M+"patternFill");var type=(string?)pattern?.Attribute("patternType")??"none";
+        if(type is "none" or "gray125")return fill.Element(M+"gradientFill")!=null;
+        if(type!="solid")return true;
+        var color=pattern!.Element(M+"fgColor");if(color==null)return false;
+        double tint=(double?)color.Attribute("tint")??0;
+        if((string?)color.Attribute("rgb") is string rgb)return !rgb.EndsWith("FFFFFF",StringComparison.OrdinalIgnoreCase)||tint!=0;
+        if((string?)color.Attribute("theme") is string theme)return theme!="0"||tint!=0;
+        return (string?)color.Attribute("indexed") is not (null or "1" or "9" or "65");
+    }
+    // Only the colour set on the cell itself. Conditional formatting is not evaluated.
+    public HashSet<(int Row,int Column)> ShadedCells(string sheet)
+    {
+        if(!sheets.TryGetValue(sheet,out var target))throw new InvalidDataException("シートが見つかりません。");
+        var result=new HashSet<(int,int)>();
+        foreach(var c in Read(target).Descendants(M+"c"))
+        {
+            if((int?)c.Attribute("s") is not int style||style<0||style>=shadedStyles.Count||!shadedStyles[style])continue;
+            var match=Regex.Match((string?)c.Attribute("r")??"",@"^([A-Z]{1,3})([0-9]{1,6})$");
+            if(match.Success)result.Add((int.Parse(match.Groups[2].Value,CultureInfo.InvariantCulture),GenericRoster.ColumnNumber(match.Groups[1].Value)));
+        }
+        return result;
     }
     public sealed record Visibility(bool Hidden,int[] HiddenRows,int[] HiddenColumns,string[] Merges);
     public Visibility SheetVisibility(string sheet)
