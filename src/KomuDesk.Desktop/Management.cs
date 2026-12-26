@@ -449,8 +449,8 @@ internal sealed partial class DeskWindow
     {
         var now=Clock();var p=new StackPanel{MaxWidth=1100,HorizontalAlignment=HorizontalAlignment.Stretch};
         p.Children.Add(Text(DayText(now),24,true));
-        var moment=(FrameworkElement)MomentView(now);moment.Margin=new Thickness(3,8,3,3);p.Children.Add(moment);
-        var daily=new UniformGrid{Columns=3};void Fit(){int n=daily.ActualWidth<560?1:daily.ActualWidth<860?2:3;if(daily.Columns!=n)daily.Columns=n;}daily.SizeChanged+=(_,_)=>Fit();
+        var moment=MomentView(now,DayFocus.At(data,now));moment.Margin=new Thickness(3,8,3,3);p.Children.Add(moment);
+        var daily=new UniformGrid{Columns=3};void Fit(){int n=daily.ActualWidth<560?1:daily.ActualWidth<760?2:3;if(daily.Columns!=n)daily.Columns=n;}daily.SizeChanged+=(_,_)=>Fit();
         StackPanel Section(string title,string page){var card=new StackPanel();var open=Tool("chevron-right",title+"を開く",()=>select(page),false);card.Children.Add(Heading(title,open));daily.Children.Add(CardBox(card));return card;}
         foreach(var (title,page,sources) in new[]{("授業","timetable",new[]{"lesson"}),("予定","calendar",new[]{"local","google"})})
         {

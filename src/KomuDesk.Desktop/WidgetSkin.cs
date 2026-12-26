@@ -130,7 +130,7 @@ internal sealed partial class DeskWindow
         dateLabel.Text=DayText(now);dateLabel.ToolTip=now.ToString("yyyy年M月d日");
         clock.Text=now.ToString("HH:mm");
         bool focused=momentHost.IsKeyboardFocusWithin;
-        momentHost.Content=MomentView(now);UpdateCat(DayFocus.At(data,now).Phase);
+        var moment=DayFocus.At(data,now);momentHost.Content=MomentView(now,moment);UpdateCat(moment.Phase);
         if(focused)momentHost.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First));
     }
     private void RenderWidget()
@@ -139,6 +139,7 @@ internal sealed partial class DeskWindow
         widgetLessonSignature=WidgetLessonSignature(now);
         body.Children.Clear();body.Visibility=data.Display.Mini?Visibility.Collapsed:Visibility.Visible;
         if(SizeToContent==SizeToContent.Height!=data.Display.Mini)FitMini(data.Display.Mini);
+        momentHost.Margin=new Thickness(0,6,data.Display.Mini?0:12,4); // same right edge as the scrolled cards below
         footerStatus.Text=demo?"デモ · 保存なし":"";
         UpdateGoogleBadge();
         RefreshUpdateNotice();

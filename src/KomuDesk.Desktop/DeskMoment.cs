@@ -52,9 +52,9 @@ internal sealed partial class DeskWindow
         if(widgetCat==null)return;int id=CatFor(phase);
         if(Equals(widgetCat.Tag,id))return;widgetCat.Tag=id;widgetCat.Source=id==0?AssetIcon("cat",48).Source:TrayWindowImage(id,128);
     }
-    private FrameworkElement MomentView(DateTime now)
+    private FrameworkElement MomentView(DateTime now,DayMoment moment)
     {
-        var moment=DayFocus.At(data,now);var lesson=moment.Focus;
+        var lesson=moment.Focus;
         DateTime Time(string value)=>now.Date.Add(SchoolData.ParseTime(value));
         var (caption,big)=moment.Phase switch
         {
