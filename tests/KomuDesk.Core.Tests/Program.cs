@@ -148,6 +148,7 @@ Equal(pasted.Single().GroupId,groupId,"setup pasted slot");
 Equal(SchoolSetup.PasteSlots(setup,"\"A\n科目A\"\t\t\t\t\r\n",new[]{1}).Single().GroupId,groupId,"pasted slot on two lines in one cell");
 Reject(()=>SchoolSetup.PasteSlots(setup,"存在しない科目\t\t\t\t",new[]{1}),"unknown pasted lesson rejected");
 Equal(string.Join("|",PastedTable.Read("a\t\"b\r\n\"\"c\"\r\n\"d\t\r\n").Select(r=>string.Join(",",r))),"a,b\r\n\"c|\"d,","pasted quotes");
+Equal(string.Join("|",PastedTable.Read("架空　会議\t\t\"第1室\n第2室\"\r\n\t\"\"\"仮\"\"\"\t\r\n").Select(r=>string.Join(",",r))),"架空　会議,,第1室\n第2室|,\"仮\",","cells as Excel copies them: merged, line break, quotes, blank end");
 Equal(PastedTable.Read("").Length,0,"empty paste");Equal(PastedTable.Read("a\r\n\r\nb\r\n").Length,3,"blank line inside a paste is kept");
 var autoDate=date.AddDays(2);
 setup.ScheduleRules.Add(new ScheduleRule{Title="特例",Source="local",Weekday=1,Automatic=true});

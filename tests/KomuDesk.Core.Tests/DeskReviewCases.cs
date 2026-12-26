@@ -127,6 +127,7 @@ internal static class DeskReviewCases
         Equal(WindowPlacement.Restore(new Preferences(),370,740,primary,both),new WindowArea(1538,12,370,740),"first placement");
         Equal(WindowPlacement.Restore(new Preferences{Placed=true,Left=-900,Top=40},370,740,primary,both),new WindowArea(-900,40,370,740),"secondary monitor position is restored");
         Equal(WindowPlacement.Restore(new Preferences{Placed=true,Left=-900,Top=40},370,740,primary,new[]{primary}),new WindowArea(0,40,370,740),"disconnected monitor returns to a visible area");
+        var above=new WindowArea(200,-864,1536,824);Equal(WindowPlacement.Restore(new Preferences{Placed=true,Left=500,Top=-700},370,740,primary,new[]{primary,above}),new WindowArea(500,-780,370,740),"monitor above, enlarged differently");
         Equal(WindowPlacement.Restore(new Preferences{Left=300,Top=20},370,740,primary,both),new WindowArea(300,20,370,740),"older release position is kept");
         Equal(WindowPlacement.Fit(new(1900,1000,370,740),both),new WindowArea(1550,300,370,740),"window is moved fully inside");
         Equal(WindowPlacement.Fit(new(100,100,370,740),new[]{new WindowArea(0,0,1366,680)}),new WindowArea(100,0,370,680),"window shrinks to a small screen");
