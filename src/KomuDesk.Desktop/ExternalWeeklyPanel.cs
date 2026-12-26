@@ -30,7 +30,7 @@ internal sealed partial class DeskWindow
         var version=new ComboBox{ItemsSource=data.Timetables.Select(t=>new Choice(t.Id,t.Name+" "+t.From+" ～ "+t.To)).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=-1};
         Field(top,"学年",grade);Field(top,"置き換える時間割の版",version);
         var grid=Table();grid.IsReadOnly=true;grid.Height=250;
-        foreach(var (label,key) in new[]{("曜日","Weekday"),("時限","Period"),("現在","Before"),("取り込み案","After")})grid.Columns.Add(Col(label,key));
+        foreach(var (label,key) in new[]{("曜日","Weekday"),("時限","Period"),("現在","Before"),("取り込み案","After"),("変更","Change")})grid.Columns.Add(Col(label,key));
         var compare=new CheckBox{Content="元資料と全42枠、対象版を照合しました",IsEnabled=false};
         WeeklyPlan? plan=null;string reviewed="",selectedGrade="",selectedVersion="",reviewedInput="";
         Button? preview=null;Button? apply=null;
@@ -54,16 +54,10 @@ internal sealed partial class DeskWindow
                 selectedGrade=grade.Text;selectedVersion=(string)version.SelectedValue;
                 var cells=ExternalWeeklyDraft.Read(input.Text);
                 var candidate=ExternalWeeklyDraft.Prepare(data,selectedVersion,selectedGrade,input.Text);
-                var current=data.Timetables.Single(t=>t.Id==selectedVersion).Slots.ToDictionary(x=>(x.Day,x.Period),x=>data.GroupName(x.GroupId));
-                var proposed=cells.ToDictionary(x=>(x.Day,x.Period),x=>x.Label);
-                // The fixed six-period contract must not silently clear additional local periods.
-                if(current.Keys.Any(k=>k.Period<1||k.Period>6))throw new InvalidDataException("対象版に6時限外の授業があります。通常の時間割編集を使用してください。");
-                grid.ItemsSource=Enumerable.Range(1,6).SelectMany(period=>Enumerable.Range(1,7).Select(day=>new{
-                    Weekday=new[]{"日","月","火","水","木","金","土"}[day%7],Period=period,
-                    Before=current.GetValueOrDefault((day%7,period),"空き"),After=proposed.GetValueOrDefault((day%7,period),"空き")
-                })).ToArray();
+                var comparison=WeeklyImport.Compare(data,selectedVersion,candidate);
+                grid.ItemsSource=comparison;
                 reviewed=EventImport.ReviewStamp(data);reviewedInput=input.Text;plan=candidate;
-                int removed=current.Keys.Count(k=>!proposed.ContainsKey(k));
+                int removed=comparison.Count(x=>x.Change=="空きに変更");
                 status.Text=$"置換前 {candidate.ReplacedSlots}コマ → 置換後 {cells.Count}コマ / 空き {42-cells.Count}枠 / 空きに変わる {removed}枠 / 新規担当授業 {candidate.AddedGroups}。";
                 Stage();flow.Reveal(flow.Third);
             }
