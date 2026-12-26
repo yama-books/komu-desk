@@ -17,10 +17,11 @@ public class Todo { public string Memo {get;set;}=""; public string Id { get; se
 public class DayChange { public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public bool Closed { get; set; } public bool ForceNormalLessons { get; set; } public bool UseNormalBells { get; set; } public string ProfileId { get; set; } = ""; public int? MaxPeriod { get; set; } public int? Weekday { get; set; } public string Reason { get; set; } = ""; }
 public class LessonChange { public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public int Period { get; set; } = 1; public string Action { get; set; } = "cancel"; public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Reason { get; set; } = ""; }
 public class ActualLesson { public string Date { get; set; } = ""; public int Period { get; set; } public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Start { get; set; } = ""; public string End { get; set; } = ""; public bool Held { get; set; } public bool Countable { get; set; } = true; public bool? EffectiveCount { get; set; } public string Note { get; set; } = ""; }
-public class Preferences { public int UpdateKeepPrevious { get; set; } = 1; public int TrayIcon { get; set; } = 2; public bool Topmost { get; set; } public bool Mini { get; set; } public bool ShowFree { get; set; } = true; public double Left { get; set; } = -1; public double Top { get; set; } = -1; public double Width { get; set; } = 370; public double Height { get; set; } = 740; }
+public class Preferences { public int UpdateKeepPrevious { get; set; } = 1; public int TrayIcon { get; set; } = 2; public bool Topmost { get; set; } public bool Mini { get; set; } public bool ShowFree { get; set; } = true; public bool Placed { get; set; } public double Left { get; set; } = -1; public double Top { get; set; } = -1; public double Width { get; set; } = 370; public double Height { get; set; } = 740; }
 public class SchoolTerm { public string Name { get; set; } = ""; public string From { get; set; } = ""; public string To { get; set; } = ""; }
 public class SchoolData
 {
+    public const int LatestSchema=5;
     public int Schema { get; set; } = 1;
     public string YearFrom { get; set; } = "";
     public string YearTo { get; set; } = "";

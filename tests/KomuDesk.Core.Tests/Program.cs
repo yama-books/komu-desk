@@ -394,4 +394,5 @@ passed+=EventPasteCases.Run();
 passed+=ExternalImportCases.Run();
 passed+=RosterCommitCases.Run();
 passed+=PrivacyCases.Run();
+passed+=DeskReviewCases.Run();
 Console.WriteLine($"TOTAL {passed} PASS");
