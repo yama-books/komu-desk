@@ -129,11 +129,10 @@ internal sealed partial class DeskWindow
     {
         dateLabel.Text=DayText(now);dateLabel.ToolTip=now.ToString("yyyy年M月d日");
         clock.Text=now.ToString("HH:mm");
-        bool focused=momentHost.IsKeyboardFocusWithin;
-        var moment=DayFocus.At(data,now);momentHost.Content=MomentView(now,moment);UpdateCat(moment.Phase);
-        if(focused)momentHost.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First));
+        var moment=DayFocus.At(data,now);KeepFocus(momentHost,()=>momentHost.Content=MomentView(now,moment));UpdateCat(moment.Phase);
     }
-    private void RenderWidget()
+    private void RenderWidget()=>KeepFocus(this,DrawWidget);
+    private void DrawWidget()
     {
         var now=Clock();var today=now.Date;
         widgetLessonSignature=WidgetLessonSignature(now);

@@ -15,7 +15,7 @@ internal sealed partial class DeskWindow
     private bool ConfirmCalendarDraftClose()
     {
         if(calendarDraftDirty?.Invoke()!=true)return true;
-        if(MessageBox.Show(management??this,"入力途中の予定・タスクがあります。保存せず閉じますか？","入力の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return false;
+        if(MessageBox.Show(Front(),"入力途中の予定・タスクがあります。保存せず閉じますか？","入力の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return false;
         ClearCalendarDraft();return true;
     }
     private void StartCalendarDraft(bool task,DateTime date)

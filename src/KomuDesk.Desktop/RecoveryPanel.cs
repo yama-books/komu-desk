@@ -21,13 +21,13 @@ internal sealed partial class DeskWindow
     }
     private void NextYear()
     {
-        if(demo){MessageBox.Show(management??this,"年度切替は通常起動時のみ利用できます。");return;}
+        if(demo){MessageBox.Show(Front(),"年度切替は通常起動時のみ利用できます。");return;}
         if(updateBusy||localGoogleBusy||privateRosterOpen)return;
         if(!ConfirmCalendarDraftClose())return;
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try
         {
-            var w=Dialog("新年度を開始",610,650);var flow=new GuidedFlow("新年度を開始","旧年度は保全し、自動進級は行いません。",("新年度の期間を指定","現在の年度と重ならない期間を選びます。"),("引き継ぐ内容を確認","新年度で維持するものと新規設定するものを確認します。"),("保全して開始","旧年度を保全した後、新年度に切り替えます。"));var p=new StackPanel();
+            var w=Dialog("新年度を開始",610,650,false);var flow=new GuidedFlow("新年度を開始","旧年度は保全し、自動進級は行いません。",("新年度の期間を指定","現在の年度と重ならない期間を選びます。"),("引き継ぐ内容を確認","新年度で維持するものと新規設定するものを確認します。"),("保全して開始","旧年度を保全した後、新年度に切り替えます。"));var p=new StackPanel();
             var start=SchoolData.ParseDate(data.YearTo).AddDays(1);var from=new DatePicker{SelectedDate=start};var to=new DatePicker{SelectedDate=start.AddYears(1).AddDays(-1)};
             var note=Text("",12,false,Muted);
             Add(p,Text("現在の年度 "+data.YearFrom+" ～ "+data.YearTo,14,true));
@@ -83,16 +83,16 @@ internal sealed partial class DeskWindow
                 }catch{actual.ItemsSource=rosterGrid.ItemsSource=attendance.ItemsSource=null;summary.Text="保全ファイルまたは個人データを読み込めません。";}
             }
             picker.SelectionChanged+=(_,_)=>Load();Load();p.Children.Add(tabs);w.Content=p;w.ShowDialog();
-                }catch{MessageBox.Show(management??this,"過年度の記録を読み込めません。既存記録は変更していません。");}finally{privateRosterOpen=previous;}
+                }catch{MessageBox.Show(Front(),"過年度の記録を読み込めません。既存記録は変更していません。");}finally{privateRosterOpen=previous;}
     }
     private void PrivateDataRecovery()
     {
-        if(demo){MessageBox.Show(management??this,"通常起動時に利用できます。");return;}
+        if(demo){MessageBox.Show(Front(),"通常起動時に利用できます。");return;}
         if(updateBusy||localGoogleBusy||privateRosterOpen)return;
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try
         {
-            var w=Dialog("暗号化データの保全・復元",560,510);var p=new StackPanel{Margin=new Thickness(12)};
+            var w=Dialog("暗号化データの保全・復元",560,510,false);var p=new StackPanel{Margin=new Thickness(12)};
             var type=new ComboBox{ItemsSource=new[]{"生徒名列","授業出欠","考査出欠"},SelectedIndex=0};
             var note=Text("",12,false,Muted);Action? showResult=null;
             string Target()=>type.SelectedIndex switch{0=>RosterVault.PathName,1=>AttendanceVault.PathName,_=>ExamVault.PathName};

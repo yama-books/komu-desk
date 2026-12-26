@@ -62,7 +62,7 @@ internal sealed partial class DeskWindow
             pick.SelectedDateChanged+=(_,_)=>{if(pick.SelectedDate is DateTime next)Go(next);};
             var move=Horizontal();Add(move,previous,pick,following);DockPanel.SetDock(move,Dock.Right);var name=Text(DayText(d),19,true);name.VerticalAlignment=VerticalAlignment.Center;Add(head,move,name);
             DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
-            var fields=new StackPanel();var lessons=new StackPanel();var restore=Tool("restore","時間割どおりに戻す",()=>{working.Days.RemoveAll(x=>x.Date==iso);working.Changes.RemoveAll(x=>x.Date==iso);Draw();});
+            var fields=new StackPanel();var lessons=new StackPanel();var restore=Tool("undo","時間割どおりに戻す",()=>{working.Days.RemoveAll(x=>x.Date==iso);working.Changes.RemoveAll(x=>x.Date==iso);Draw();});
             var details=new StackPanel{IsEnabled=!item.Closed};
             void Changed()
             {
@@ -98,11 +98,11 @@ internal sealed partial class DeskWindow
             void Column(int index,string label,Control input){var box=new StackPanel{Margin=new Thickness(index==0?0:5,0,index==2?0:5,0)};Field(box,label,input);Grid.SetColumn(box,index);columns.Children.Add(box);}
             Column(0,"時間割",weekday);Column(1,"時程",profile);Column(2,"何限まで",limit);Add(details,columns,Text("この日の授業",12,true),lessons);((FrameworkElement)details.Children[1]).Margin=new Thickness(0,12,0,3);
             var reason=new TextBox{Text=item.Reason};reason.TextChanged+=(_,_)=>{Set(x=>x.Reason=reason.Text.Trim());restore.IsEnabled=working.Days.Any(x=>x.Date==iso)||working.Changes.Any(x=>x.Date==iso);};
-            fields.Children.Add(details);Field(fields,"理由（任意）",reason);
+            fields.Children.Add(details);Field(fields,"理由（任意）",reason);SubmitOnEnter(reason,()=>{if(Save())finish();});
             var actions=new WrapPanel{Margin=new Thickness(0,10,0,0)};Add(actions,Primary("save","保存",()=>{if(Save())finish();}),restore,Tool("close","キャンセル",w.Close));
             DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);root.Children.Add(PageScroll(fields));Changed();w.Content=root;
         }
-        Draw();w.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;w.Close();}};w.ShowDialog();
+        Draw();w.ShowDialog();
     }
     private void EditLedgerSlot(DateTime date,int period)
     {
@@ -128,13 +128,15 @@ internal sealed partial class DeskWindow
         p.Children.Add(usual==null?Segments(mode,id=>{mode=id;State();},("replace","add","授業を入れる"),("normal","close","空きのまま")):Segments(mode,id=>{mode=id;State();},("normal","timetable","時間割どおり"),("cancel","close","休講"),("replace","edit","ほかの授業")));
         if(usual!=null)p.Children.Add(usually);p.Children.Add(target);Field(p,"理由（任意）",reason);p.Children.Add(error);State();
         var finish=ProtectDraft(w,()=>mode!=initial||mode=="replace"&&((group.SelectedValue as string)!=startGroup||(exam.IsChecked==true)!=startExam)||reason.Text!=startReason);
-        var actions=new WrapPanel();Add(actions,Primary("save",owner==null?"保存":"決定",()=>{
+        void Save()
+        {
             if(mode=="replace"&&group.SelectedValue is not string){error.Text=choices.Length==0?"先に「担当授業を登録」で授業を登録してください。":"授業を選んでください。";group.Focus();return;}
             var draft=source.Clone();draft.Changes.RemoveAll(c=>c.Date==iso&&c.Period==period);
             if(mode is "cancel" or "replace")draft.Changes.Add(new LessonChange{Date=iso,Period=period,Action=mode,GroupId=mode=="replace"?(string)group.SelectedValue:"",Kind=mode=="replace"&&exam.IsChecked==true?"exam":"normal",Reason=reason.Text.Trim()});
             if(accept(draft))finish();
-        }),Tool("close","キャンセル",w.Close));
-        w.Content=FormLayout(DayText(date)+"  "+period+"限","",p,actions);w.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;w.Close();}};w.ShowDialog();
+        }
+        var actions=new WrapPanel();Add(actions,Primary("save",owner==null?"保存":"決定",Save),Tool("close","キャンセル",w.Close));SubmitOnEnter(p,Save);
+        w.Content=FormLayout(DayText(date)+"  "+period+"限","",p,actions);w.ShowDialog();
     }
     // The same words on the desk, in the lists, in search and on printed reports.
     private static string LessonStateText(string state)=>state==""?"":LessonReports.StateLabel(state);

@@ -52,9 +52,9 @@ internal sealed partial class DeskWindow
         if(date.HasValue){agendaDate=date.Value.Date;EnsureAgendaListContainsSelection();}
         managementPage=CanonicalPage(page);
         if(management!=null){refreshManagement?.Invoke();if(management.WindowState==WindowState.Minimized)management.WindowState=WindowState.Normal;management.Activate();return;}
-        var w=Dialog("KOMU DESK · 管理",1360,900);
+        var w=Dialog("KOMU DESK · 管理",1360,900,false);
         w.MinWidth=Math.Min(720,SystemParameters.WorkArea.Width);w.MinHeight=Math.Min(480,SystemParameters.WorkArea.Height);
-        management=w;w.Closing+=(_,e)=>{if(!ConfirmCalendarDraftClose())e.Cancel=true;};w.Closed+=(_,_)=>{ClearCalendarDraft();management=null;refreshManagement=null;};
+        management=w;w.Closing+=(_,e)=>{if(!ConfirmCalendarDraftClose())e.Cancel=true;};w.Closed+=(_,_)=>{ClearCalendarDraft();management=null;refreshManagement=null;undoHost=null;};
         w.Content=BuildManagementContent(page);
         w.Show();
     }
@@ -75,7 +75,7 @@ internal sealed partial class DeskWindow
         var content=new DockPanel{Margin=new Thickness(8,4,8,4)};
         var commandBar=new StackPanel{Margin=new Thickness(8,4,8,0)};
         var quick=new WrapPanel();quick.Children.Add(MenuButton("add","追加",("新しい予定",()=>{if(managementPage=="calendar")StartCalendarDraft(false,agendaDate);else{EditAgendaEvent(DateTime.Today);refreshManagement?.Invoke();}}),("新しいタスク",()=>{if(managementPage=="calendar")StartCalendarDraft(true,agendaDate);else{EditAgendaTask(null);refreshManagement?.Invoke();}})));
-        var search=BuildGlobalSearch(false);var subnav=new WrapPanel{Margin=new Thickness(0,2,0,3)};var commandRow=new DockPanel();quick.VerticalAlignment=VerticalAlignment.Top;quick.Margin=new Thickness(4,2,0,0);DockPanel.SetDock(quick,Dock.Right);Add(commandRow,quick,search);Add(commandBar,commandRow,subnav);DockPanel.SetDock(commandBar,Dock.Top);content.Children.Add(commandBar);content.Children.Add(workspace);Grid.SetColumn(content,1);root.Children.Add(content);
+        var search=BuildGlobalSearch(false);var subnav=new WrapPanel{Margin=new Thickness(0,2,0,3)};var commandRow=new DockPanel();quick.VerticalAlignment=VerticalAlignment.Top;quick.Margin=new Thickness(4,2,0,0);DockPanel.SetDock(quick,Dock.Right);Add(commandRow,quick,search);undoHost=new ContentControl{HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,0,0,4),Focusable=false};Add(commandBar,commandRow,subnav,undoHost);DockPanel.SetDock(commandBar,Dock.Top);content.Children.Add(commandBar);content.Children.Add(workspace);Grid.SetColumn(content,1);root.Children.Add(content);
         root.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.F&&(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0){FocusSearch(search);e.Handled=true;}};
         bool compact=false;bool? manualCompact=null;
         bool ShouldCompact()=>root.ActualWidth>0&&root.ActualWidth<760||(manualCompact??managementPage=="calendar");
@@ -104,10 +104,11 @@ internal sealed partial class DeskWindow
         }
         void Modal(Action action){action();if(!closing&&PendingUpdate==null)Refresh();}
         string shown="";
-        void Refresh()
+        void Refresh()=>KeepFocus(root,Draw);
+        void Draw()
         {
             double offset=shown==managementPage&&main.Content is DependencyObject before?PageScrollOf(before)?.VerticalOffset??0:0;shown=managementPage;
-            compact=ShouldCompact();Nav();
+            compact=ShouldCompact();Nav();ShowUndo();
             if(management!=null)management.Title="KOMU DESK · "+GroupFor(managementPage).Pages.First(x=>x.Id==managementPage).Label;
             main.Content=managementPage switch{
                 "calendar"=>BuildAgenda(()=>Refresh(),Modal),
@@ -254,7 +255,7 @@ internal sealed partial class DeskWindow
             }));
         return Agenda.Sort(rows.Where(r=>!filtered||agendaSources[Array.IndexOf(SourceIds,r.Source)]));
     }
-    private static string StateText(AgendaRow r)=>r.Source=="lesson"?(r.Lesson?.Kind=="exam"?"考査 · ":"")+LessonStateText(r.State):r.Source=="task"?(r.State=="done"?"完了":"未完了"):r.Source=="google"?"Google · 読取専用":r.State==""?"ローカル":LocalSyncStatus(r.State);
+    private static string StateText(AgendaRow r)=>r.Source=="lesson"?(r.Lesson?.Kind=="exam"?"考査 · ":"")+LessonStateText(r.State):r.Source=="task"?(r.State=="done"?"完了":"未完了"):r.Source=="google"?"Google · 読取専用":r.State==""?"":LocalSyncStatus(r.State);
     private static string SourceIcon(string source)=>source switch{"lesson"=>"timetable","task"=>"tasks","google"=>"connection",_=>"calendar"};
     // Ordinary rows need no words. Name only what differs: overdue, unsent, cancelled, recorded.
     private static string LineState(AgendaRow r)
@@ -316,7 +317,7 @@ internal sealed partial class DeskWindow
     {
         if(dayDetailWindow!=null)return;
         var w=Dialog(DayText(d)+" · 予定とタスク",660,720);dayDetailWindow=w;
-        void Draw()=>w.Content=PageScroll(DayDetail(d,action=>{action();Draw();},true));
+        void Draw(){var page=new StackPanel();if(DeleteUndoBar(Draw) is {} undo)page.Children.Add(undo);page.Children.Add(DayDetail(d,action=>{action();Draw();},true));w.Content=PageScroll(page);}
         try{Draw();w.ShowDialog();}finally{dayDetailWindow=null;refreshManagement?.Invoke();}
     }
     private FrameworkElement BuildAgenda(Action refresh,Action<Action> modal)
@@ -340,7 +341,7 @@ internal sealed partial class DeskWindow
                 else agendaDate=agendaMode=="月"?agendaDate.AddMonths(n):agendaDate.AddDays(n*(agendaMode=="週"?7:1));
                 refresh();
             }
-            catch(ArgumentOutOfRangeException){MessageBox.Show(management??this,"表示できる日付の範囲を超えています。");}
+            catch(ArgumentOutOfRangeException){MessageBox.Show(Front(),"表示できる日付の範囲を超えています。");}
         }
         Add(toolbar,Tool("chevron-left","前へ",()=>Shift(-1),false),Tool("calendar-today","今日",()=>{agendaDate=DateTime.Today;if(agendaMode=="一覧")AnchorAgendaList(agendaDate);refresh();}),Tool("chevron-right","次へ",()=>Shift(1),false));
         var pick=new DatePicker{SelectedDate=agendaDate,Width=135,Margin=new Thickness(3),VerticalAlignment=VerticalAlignment.Center};
@@ -558,11 +559,11 @@ internal sealed partial class DeskWindow
         });
         var record=Primary("check","終わった授業をまとめて実施済みにする",()=>{
             Count();if(!valid||countFrom is not DateTime from||countTo is not DateTime to)return;var now=DateTime.Now;var group=ValidLessonGroup();
-            var pending=LessonRecords.Pending(data,from,to,now).Where(l=>group==""||l.GroupId==group).ToArray();if(pending.Length==0){MessageBox.Show(management??this,"まだ記録していない授業はありません。","授業の記録");return;}
-            if(MessageBox.Show(management??this,$"{DayText(SchoolData.ParseDate(pending[0].Date))} ～ {DayText(SchoolData.ParseDate(pending[^1].Date))}\n終わった授業 {pending.Length}コマを実施済みにします。","授業の記録",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)==MessageBoxResult.OK)RecordHeld(pending);
+            var pending=LessonRecords.Pending(data,from,to,now).Where(l=>group==""||l.GroupId==group).ToArray();if(pending.Length==0){MessageBox.Show(Front(),"まだ記録していない授業はありません。","授業の記録");return;}
+            if(MessageBox.Show(Front(),$"{DayText(SchoolData.ParseDate(pending[0].Date))} ～ {DayText(SchoolData.ParseDate(pending[^1].Date))}\n終わった授業 {pending.Length}コマを実施済みにします。","授業の記録",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)==MessageBoxResult.OK)RecordHeld(pending);
         });Add(actions,record,details,output,attendance);Add(top,bar,summary,actions);if(UndoBar() is FrameworkElement undo){undo.HorizontalAlignment=HorizontalAlignment.Left;top.Children.Add(undo);}DockPanel.SetDock(top,Dock.Top);Add(root,top,grid);
         grid.SelectionChanged+=(_,_)=>{if(grid.SelectedItem is CountEntry item)lessonGroupFilter=item.Id;attendance.IsEnabled=valid&&(grid.SelectedItem is CountEntry||ValidLessonGroup()!="");};
-        grid.MouseDoubleClick+=(_,_)=>Go("lesson-days",true);
+        grid.MouseDoubleClick+=(_,_)=>Go("lesson-days",true);grid.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;Go("lesson-days",true);}};
         filter.SelectionChanged+=(_,_)=>{Count();attendance.IsEnabled=valid&&ValidLessonGroup()!="";};Count();attendance.IsEnabled=valid&&ValidLessonGroup()!="";
         return root;
     }

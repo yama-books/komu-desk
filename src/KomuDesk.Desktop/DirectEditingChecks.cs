@@ -69,6 +69,27 @@ internal sealed partial class DeskWindow
             InDialog("予定の削除",()=>DeleteEvent(made[1].Id),w=>Press(Find<Button>(w,"この日だけ削除")));Need(data.Events.Count==before+3,"one entry deleted");
             InDialog("予定の削除",()=>DeleteEvent(made[2].Id),w=>Press(Find<Button>(w,"この日以降の2件を削除")));Need(data.Events.Count==before+1&&data.Events.Any(e=>e.Id==made[0].Id),"later entries deleted");data=original;
 
+            // Enter saves, a memo keeps its own Enter, Esc leaves, and a list that is open takes Esc first.
+            void Key(UIElement at,System.Windows.Input.Key key){var source=PresentationSource.FromVisual(at)??throw new InvalidOperationException("no source");foreach(var ev in new[]{System.Windows.Input.Keyboard.PreviewKeyDownEvent,System.Windows.Input.Keyboard.KeyDownEvent}){var e=new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,source,0,key){RoutedEvent=ev};at.RaiseEvent(e);if(e.Handled)return;}}
+            before=data.Events.Count;InDialog("予定を追加",()=>EditAgendaEvent(first),w=>{Find<TextBox>(w,"予定名").Text="架空Enter検査";var details=Walk(w).OfType<Expander>().First();details.IsExpanded=true;w.UpdateLayout();Key(Find<TextBox>(w,"メモ"),System.Windows.Input.Key.Enter);Need(w.IsVisible&&data.Events.Count==before,"memo Enter saved");Key(Find<TextBox>(w,"予定名"),System.Windows.Input.Key.Enter);Need(!w.IsVisible,"Enter did not save");});Need(data.Events.Count==before+1,"entry saved by Enter");
+            var entry=data.Events.Single(e=>e.Title=="架空Enter検査");
+            InDialog("予定を編集",()=>EditAgendaEvent(first,entry.Id),w=>{var box=Walk(w).OfType<ComboBox>().First();box.IsDropDownOpen=true;w.UpdateLayout();Key(box,System.Windows.Input.Key.Escape);Need(w.IsVisible,"Esc in a list closed the window");box.IsDropDownOpen=false;Key(Find<TextBox>(w,"予定名"),System.Windows.Input.Key.Escape);Need(!w.IsVisible,"Esc did not close");});
+            InDialog(DayEditorTitle,()=>EditDay(date),w=>{Key(w,System.Windows.Input.Key.Escape);Need(!w.IsVisible,"Esc did not close the day");});
+            // One entry is deleted at once and comes back with one click, until something else changes.
+            Content=BuildManagementContent("calendar");UpdateLayout();Need(Try<Button>(this,"元に戻す")==null,"undo shown too early");Need(DeleteEvent(entry.Id)&&data.Events.Count==before,"entry not deleted");UpdateLayout();Shot(this,"undo");Click("元に戻す");
+            Need(data.Events.Count==before+1&&data.Events.Any(e=>e.Id==entry.Id)&&Try<Button>(this,"元に戻す")==null,"deleted entry not restored");
+            var todo=new Todo{Title="架空削除検査"};var withTask=data.Clone();withTask.Tasks.Add(todo);Need(Commit(withTask)&&DeleteTask(todo.Id)&&data.Tasks.All(t=>t.Id!=todo.Id),"task not deleted");var later=data.Clone();later.Tasks.Add(new Todo{Title="架空の後の変更"});Need(Commit(later)&&!CanUndoDelete(),"undo would discard a later change");data=original;ShowUndo();
+            // A minimized management window never hides a new window.
+            Content=content;UpdateLayout();
+            InDialog("予定を追加",()=>EditAgendaEvent(first),w=>{Need(w.Owner is {IsVisible:true} owner&&owner.WindowState!=WindowState.Minimized&&ReferenceEquals(Front(),w),"front window");Find<Button>(w,"キャンセル");w.Close();});Need(openDialogs.Count==0,"window list");
+            // The focus stays on the same control when a page is rebuilt.
+            Content=BuildManagementContent("tasks");UpdateLayout();Activate();var filter=Find<TextBox>(this,"タスクの絞り込み");
+            if(IsActive&&filter.Focus()&&filter.IsKeyboardFocused){refreshManagement?.Invoke();UpdateLayout();Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);var again=Find<TextBox>(this,"タスクの絞り込み");Need(!ReferenceEquals(again,filter)&&again.IsKeyboardFocused,"focus lost by a rebuild");}
+
+            // On a small or enlarged screen the save button stays inside the window.
+            void Fits(Window w,string name){w.Width=360;w.Height=400;w.UpdateLayout();var button=Find<Button>(w,name);var view=(FrameworkElement)w.Content;var box=button.TransformToAncestor(view).TransformBounds(new Rect(button.RenderSize));Need(button.IsVisible&&box.Left>=0&&box.Top>=0&&box.Right<=view.ActualWidth+1&&box.Bottom<=view.ActualHeight+1,"cut off: "+w.Title+" "+name);}
+            InDialog("予定を追加",()=>EditAgendaEvent(first),w=>{Fits(w,"保存");w.Close();});InDialog("タスクを追加",()=>EditAgendaTask(null),w=>{Fits(w,"保存");w.Close();});InDialog(DayEditorTitle,()=>EditDay(date),w=>{Fits(w,"保存");w.Close();});
+
             // Dates in tables are chosen, not typed.
             InDialog("タスクの一括編集",Tasks,w=>{var picker=Walk(w).OfType<DatePicker>().First();picker.SelectedDate=DateTime.Today.AddDays(9);Shot(w,"tasks");Press(Find<Button>(w,"保存"));});
             Need(data.Tasks.Any(t=>t.Due==SchoolData.Iso(DateTime.Today.AddDays(9))),"picked due date");data=original;

@@ -24,7 +24,7 @@ internal sealed partial class DeskWindow
         if(ValidationProfile.PreviewSync||ValidationProfile.Isolated||localGoogleBusy||!GoogleEditBuildEnabled||demo||privateRosterOpen||updateBusy||googleVault==null||googleState?.Session.EditMode!=true)return;
         var initial=googleState;var session=initial.Session;
         if(!session.SelectedIds.Contains(cached.CalendarId))return;
-        var w=Dialog("Google予定の限定編集（検証用）",580,660);w.Owner=owner;
+        var w=Dialog("Google予定の限定編集（検証用）",580,660,false);w.Owner=owner;
         using var auth=new GoogleCalendarClient();
         using var client=new OwnedCalendarEditClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
         var p=new StackPanel{Margin=new Thickness(14)};

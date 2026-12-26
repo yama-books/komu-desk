@@ -33,7 +33,7 @@ internal sealed partial class DeskWindow
                 var(a,b)=Range();var tables=LessonReports.Tables(data,a,b,DateTime.Now,Group());
                 var dlg=new SaveFileDialog{Filter="Excel (*.xlsx)|*.xlsx",FileName="komu-report-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".xlsx",OverwritePrompt=false};
                 if(dlg.ShowDialog(w)!=true)return;
-                LessonReports.WriteXlsx(dlg.FileName,tables);MessageBox.Show(w,"ローカルにExcel帳票を保存しました。");
+                LessonReports.WriteXlsx(dlg.FileName,tables);MessageBox.Show(w,"Excel帳票を保存しました。");
             }catch(Exception ex){Error(ex);}
         }
         void Print()
@@ -66,15 +66,15 @@ internal sealed partial class DeskWindow
     }
     private void Restore()
     {
-        if(demo){MessageBox.Show(this,"デモでは復元しません。");return;}
+        if(demo){MessageBox.Show(Front(),"デモでは復元しません。");return;}
         var dlg=new OpenFileDialog{Filter="KOMU DESK JSON (*.json)|*.json",CheckFileExists=true};
-        if(dlg.ShowDialog(this)==true)RestoreFrom(dlg.FileName);
+        if(dlg.ShowDialog(Front())==true)RestoreFrom(dlg.FileName);
     }
     private void RestoreLocalCopy()
     {
-        if(demo){MessageBox.Show(this,"デモでは復元しません。");return;}
+        if(demo){MessageBox.Show(Front(),"デモでは復元しません。");return;}
         var candidates=StoreRecovery.Candidates(store.PathOnDisk,DateTime.Now);
-        if(candidates.Count==0){MessageBox.Show(management??this,"このPCに控えはまだありません。最初に変更を保存した日から、1日1つずつ残します。","KOMU DESK");return;}
+        if(candidates.Count==0){MessageBox.Show(Front(),"このPCに控えはまだありません。最初に変更を保存した日から、1日1つずつ残します。","KOMU DESK");return;}
         var w=Dialog("このPCの控えから戻す",560,480);var root=new DockPanel{Margin=new Thickness(14)};
         var head=Text("戻す日を選びます。",12,false,Muted);head.Margin=new Thickness(0,0,0,10);DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
         var list=new ListBox{FontSize=13,HorizontalContentAlignment=HorizontalAlignment.Stretch,BorderBrush=Line};System.Windows.Automation.AutomationProperties.SetName(list,"戻す控え");
@@ -92,7 +92,7 @@ internal sealed partial class DeskWindow
             var candidate=new LocalStore(file).Load(DateTime.Today);
             GuardYearBoundary(candidate);
             var original=System.Text.Json.JsonSerializer.Serialize(data);
-            var w=Dialog("ローカル復元の確認",610,620);w.Owner=management??this;
+            var w=Dialog("復元する内容の確認",610,620,false);w.Owner=Front();
             var flow=new GuidedFlow("バックアップから復元","通常のJSON復元です。名列・出欠・Google認証とキャッシュは別管理です。",("復元ファイルを確認","選択したバックアップを読み込みました。"),("置き換える内容を確認","現在と復元後の件数を比較します。"),("確認して復元","現在の校務データを置き換えます。今の内容は「復元前の保全」として残します。"));
             flow.Put(flow.First,Text(Path.GetFileName(file),14,true));
             var comparison=new StackPanel();Add(comparison,Text("年度："+data.YearFrom+" ～ "+data.YearTo+" → "+candidate.YearFrom+" ～ "+candidate.YearTo,13,true));

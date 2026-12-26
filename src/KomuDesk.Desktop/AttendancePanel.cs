@@ -71,7 +71,7 @@ internal sealed partial class DeskWindow
             return old!=null&&(next==null||old.ClassId!=next.ClassId);
         }))
         {
-            MessageBox.Show(management??this,"出欠履歴のある担当授業の削除・クラス変更はできません。");return false;
+            MessageBox.Show(Front(),"出欠履歴のある担当授業の削除・クラス変更はできません。");return false;
         }
         string Signature(SchoolData school,AttendanceKey k)
         {
@@ -82,11 +82,11 @@ internal sealed partial class DeskWindow
             return l==null?"missing":$"{l.Start}|{l.End}|{l.Kind}|{LessonEngine.CountsLesson(school,l)}|{l.State is "confirmed" or "estimated" or "remaining"}";
         }
         int affected=relevant.Count(s=>Signature(data,s.Key)!=Signature(candidate,s.Key));
-        return affected==0||MessageBox.Show(management??this,$"出欠記録のある授業 {affected}件に時程・授業変更の影響があります。出欠記録は消去せず、変更後の履歴として保持します。適用しますか？","出欠記録との競合",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+        return affected==0||MessageBox.Show(Front(),$"出欠記録のある授業 {affected}件に時程・授業変更の影響があります。出欠記録は消去せず、変更後の履歴として保持します。適用しますか？","出欠記録との競合",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
     }
     private void OpenAttendance(Lesson? initial=null,string? groupId=null,DateTime? rangeFrom=null,DateTime? rangeTo=null)
     {
-        if(updateBusy||localGoogleBusy){MessageBox.Show(management??this,"通信処理中です。終了後に出欠簿を開いてください。");return;}
+        if(updateBusy||localGoogleBusy){MessageBox.Show(Front(),"通信処理中です。終了後に出欠簿を開いてください。");return;}
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try{OpenAttendanceCore(initial,groupId,rangeFrom,rangeTo);}finally{privateRosterOpen=previous;}
     }
@@ -94,12 +94,12 @@ internal sealed partial class DeskWindow
     {
         try
         {
-            var w=Dialog("出欠簿",1180,760);
+            var w=Dialog("出欠簿",1180,760,false);
             var saved=ReadAttendance();CacheAttendanceStatus(saved);
             w.Content=BuildAttendanceContent(w,ReadRoster(),saved,initial,groupId,rangeFrom,rangeTo);
             w.ShowDialog();Render();refreshManagement?.Invoke();
         }
-        catch{MessageBox.Show(management??this,"出欠簿を読み込めません。既存データは上書きしていません。");}
+        catch{MessageBox.Show(Front(),"出欠簿を読み込めません。既存データは上書きしていません。");}
     }
     private FrameworkElement BuildAttendanceContent(Window owner,List<RosterStudent> roster,List<AttendanceSession> saved,Lesson? initial,string? initialGroup,DateTime? rangeFrom=null,DateTime? rangeTo=null)
     {
@@ -338,9 +338,12 @@ internal sealed partial class DeskWindow
             int ci=(grid.CurrentCell.Column?.DisplayIndex??-1)-2;
             int ri=Array.FindIndex(pupils,p=>p.Id==row.Student.Id);
             if(ci<0||ci>=cols.Length||ri<0)return;
+            AttendancePasteCell[] cells;
+            try{cells=AttendanceReports.ParsePaste(System.Windows.Clipboard.GetText(),pupils.Length-ri,cols.Length-ci);}
+            catch(InvalidDataException ex){status.Text=ex.Message+"変更は保存していません。";return;}
+            catch(System.Runtime.InteropServices.ExternalException){status.Text="クリップボードを読めません。もう一度コピーしてください。";return;}
             try
             {
-                var cells=AttendanceReports.ParsePaste(System.Windows.Clipboard.GetText(),pupils.Length-ri,cols.Length-ci);
                 if(cells.Length==0)return;
                 var next=saved;foreach(var cell in cells)
                 {

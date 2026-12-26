@@ -52,10 +52,10 @@ internal sealed partial class DeskWindow
     private void GoogleSettings()=>GoogleSettings(null);
     private void GoogleSettings(Window? owner)
     {
-        if(privateRosterOpen){MessageBox.Show(this,"名列の確認画面を閉じてから同期してください。");return;}
-        if(localGoogleBusy){MessageBox.Show(this,"予定の同期処理中です。");return;}
-        if(demo||googleVault==null){MessageBox.Show(this,"デモモードでは外部通信を行いません。");return;}
-        var w=Dialog(GoogleEditBuildEnabled?"Googleカレンダー・同期設定":"Googleカレンダー・読み取り専用",660,720);
+        if(privateRosterOpen){MessageBox.Show(Front(),"名列の確認画面を閉じてから同期してください。");return;}
+        if(localGoogleBusy){MessageBox.Show(Front(),"予定の同期処理中です。");return;}
+        if(demo||googleVault==null){MessageBox.Show(Front(),"デモモードでは外部通信を行いません。");return;}
+        var w=Dialog(GoogleEditBuildEnabled?"Googleカレンダー・同期設定":"Googleカレンダー・読み取り専用",660,720,false);
         if(owner!=null&&owner!=w)w.Owner=owner;
         var p=new StackPanel{Margin=new Thickness(14)};
         var choices=new StackPanel{Margin=new Thickness(0,6,0,6)};
@@ -86,7 +86,8 @@ internal sealed partial class DeskWindow
             ButtonStates();
             choices.IsEnabled=false;status.Text="処理中…";
             try{await task(cts.Token);status.Text=googleStatus;Build();}
-            catch(OperationCanceledException){googleStatus="処理を中止しました。保存済み予定を維持します。";status.Text=googleStatus;}
+            catch(OperationCanceledException) when(cts.IsCancellationRequested){googleStatus="処理を中止しました。保存済み予定を維持します。";status.Text=googleStatus;}
+            catch(Exception ex) when(ex is OperationCanceledException or System.Net.Http.HttpRequestException){googleStatus="Googleにつながりませんでした。インターネットの接続を確認して、もう一度お試しください。保存済みの予定は維持しています。";status.Text=googleStatus;}
             catch(GoogleAuthException ex){googleStatus=ex.Message+" 保存済みの予定は維持しています。";status.Text=googleStatus;}
             catch(Exception){googleStatus="連携処理に失敗しました。保存済みの予定は維持しています。";status.Text=googleStatus;}
             finally{operation=null;ButtonStates();choices.IsEnabled=true;RefreshAutomaticAcademicGoogle();Render();refreshManagement?.Invoke();}
@@ -173,7 +174,7 @@ internal sealed partial class DeskWindow
                 googleStatus="同期成功 · "+snapshot.Events.Count+"件 · 手動同期";
             });
         });
-        var disconnect=ActionButton("連携解除・ローカルキャッシュ消去",async ()=>
+        var disconnect=ActionButton("連携を解除して、このPCの控えも消す",async ()=>
         {
             if(MessageBox.Show(w,"このPCの認証情報と保存済みGoogle予定を削除します。Google側のアクセス許可の取消はGoogleアカウント設定で行ってください。","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
             await Run(ct=>{googleVault.Clear();googleState=null;googleStatus="連携OFF";return Task.CompletedTask;});

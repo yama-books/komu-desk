@@ -80,8 +80,8 @@ internal sealed partial class DeskWindow
         using var ct=new CancellationTokenSource(TimeSpan.FromMinutes(10));
         updateOperation=ct;updateBusy=true;updateCancelRequested=false;updateGeneration++;updateStatus="";NotifyUpdatePage();
         try{await operation(ct.Token);}
-        catch(OperationCanceledException){updateStatus="更新を中止しました。現在の版は維持されています。";updatePhase="";}
-        catch(Exception e){updateStatus="更新できませんでした。現在の版はそのままです。";updatePhase=e is TimeoutException?"試験起動が時間内に完了しませんでした。":"再試行できます。";}
+        catch(OperationCanceledException){updateStatus=updateCancelRequested?"更新を中止しました。現在の版は維持されています。":"時間がかかりすぎたため、更新を中止しました。現在の版は維持されています。";updatePhase="";}
+        catch(Exception e){updateStatus="更新できませんでした。現在の版はそのままです。";updatePhase=e switch{TimeoutException=>"試験起動が時間内に完了しませんでした。",System.Net.Http.HttpRequestException=>"配布元につながりませんでした。インターネットの接続を確認して、もう一度お試しください。",IOException or UnauthorizedAccessException=>"ファイルを保存できませんでした。空き容量を確認して、もう一度お試しください。",_=>"もう一度お試しください。"};}
         finally{updateOperation=null;updateBusy=false;updateCancelRequested=false;updateIndeterminate=false;updateShowProgress=stagedUpdate!=null;NotifyUpdatePage();RefreshUpdateNotice();}
     }
     private void ApplyStagedUpdate()

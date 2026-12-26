@@ -15,7 +15,7 @@ internal sealed partial class DeskWindow
     {
         if(demo&&!smoke)return;
         if(data.Timetables.Count==0){Versions();if(data.Timetables.Count==0)return;}
-        var w=Dialog("外部作成の時間割",800,650);
+        var w=Dialog("外部作成の時間割",800,650,false);
         var flow=new GuidedFlow("外部作成の時間割","通常のExcel取り込み・手動編集も引き続き使えます。外部への送信は行いません。",
             ("元データを貼り付ける","全42枠の状態を明示したTSVを使用します。非機密資料だけを変換してください。"),
             ("登録先と内容を確認","単一学年の対象版を指定し、既存配置と全42枠を比較します。別学年の授業が含まれる版は置換できません。"),

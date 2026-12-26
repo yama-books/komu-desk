@@ -89,7 +89,7 @@ internal sealed partial class DeskWindow
         {
             var record=Primary("check",$"今日の{moment.Unconfirmed}コマを実施済みにする",()=>RecordHeld(LessonRecords.Pending(data,now,now,now)));record.HorizontalAlignment=HorizontalAlignment.Stretch;record.Margin=new Thickness(2,6,2,0);content.Children.Add(record);
         }
-        if(UndoBar() is {} undo)content.Children.Add(undo);
+        if((DeleteUndoBar()??UndoBar()) is {} undo)content.Children.Add(undo);
         return new Border{Background=moment.Current!=null?tone!.Fill:White,BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=new Thickness(8,7,8,8),Child=content};
     }
     private void RecordHeld(IReadOnlyList<Lesson> lessons)
@@ -112,8 +112,7 @@ internal sealed partial class DeskWindow
     private FrameworkElement? UndoBar()
     {
         if(!CanUndoRecords())return null;
-        var row=new DockPanel{Margin=new Thickness(4,5,2,0)};var undo=Tool("restore","元に戻す",UndoRecords);DockPanel.SetDock(undo,Dock.Right);row.Children.Add(undo);
-        var label=GlyphText("check",recordedActuals.Length+"コマを実施済みにしました",14);label.VerticalAlignment=VerticalAlignment.Center;row.Children.Add(label);return row;
+        return UndoRow("check",recordedActuals.Length+"コマを実施済みにしました",UndoRecords);
     }
     private void UndoRecords()
     {
@@ -174,10 +173,10 @@ internal sealed partial class DeskWindow
             var choice=Segments(held?"held":"cancelled",id=>held=id=="held",("held","check","実施した"),("cancelled","close","休講"));choice.Margin=new Thickness(-2,12,0,0);Add(p,choice,Text("メモ",12,false,Muted),note);
             var finish=ProtectDraft(w,()=>held!=initialHeld||note.Text!=initialNote);
             actions.Children.Add(Primary("save","保存",()=>{var d=data.Clone();try{if(actual!=null)LessonRecords.Correct(d,l.Date,l.Period,held,note.Text);else LessonEngine.Confirm(d,l,held,note.Text);}catch(Exception e){Error(e);return;}if(Commit(d))finish();}));
-            if(actual!=null)actions.Children.Add(Tool("restore","記録を取り消す",()=>{if(WithdrawRecord(l,w,true))finish();}));
+            if(actual!=null)actions.Children.Add(Tool("undo","記録を取り消す",()=>{if(WithdrawRecord(l,w,true))finish();}));
         }
         if(actual==null)actions.Children.Add(Tool("edit",SlotEditorTitle,()=>{w.Close();if(!w.IsVisible)EditLedgerSlot(SchoolData.ParseDate(l.Date),l.Period);}));
         if(l.State is "confirmed" or "estimated" or "remaining")actions.Children.Add(Tool("spreadsheet","出欠簿",()=>{w.Close();if(!w.IsVisible)OpenAttendance(l);}));
-        p.Children.Add(actions);w.Content=PageScroll(p);w.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;w.Close();}};w.ShowDialog();
+        p.Children.Add(actions);w.Content=PageScroll(p);w.ShowDialog();
     }
 }
