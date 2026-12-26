@@ -39,7 +39,19 @@ internal static class ValidationProfile
         }
     }
     internal static string ProductionRoot=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK");
-    internal static string AppRoot=>Isolated?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK M20 VALIDATION"):ProductionRoot;
+    private static string? testRoot;
+    internal static bool TestProfile=>testRoot!=null;
+    // Acceptance testing in an empty folder. It must never point into the ordinary data directory.
+    internal static void UseTestProfile(string path)
+    {
+        if(Isolated||testRoot!=null||!Path.IsPathFullyQualified(path)||path.StartsWith(@"\\",StringComparison.Ordinal))throw new InvalidDataException("試験プロファイルの場所を確認してください。");
+        var full=Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var ordinary=ProductionRoot+Path.DirectorySeparatorChar;
+        if((full+Path.DirectorySeparatorChar).StartsWith(ordinary,StringComparison.OrdinalIgnoreCase)||ordinary.StartsWith(full+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("普段のデータとは別の場所を指定してください。");
+        if(Directory.Exists(full)&&(File.GetAttributes(full)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("試験プロファイルの場所がリンクです。");
+        testRoot=full;
+    }
+    internal static string AppRoot=>testRoot!=null?testRoot:Isolated?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KOMU DESK M20 VALIDATION"):ProductionRoot;
     internal const string TestCalendar="KOMU DESK 検収用";
     internal static bool AllowsCalendar(CalendarChoice c)=>!Isolated||c.AccessRole=="owner"&&c.Name==TestCalendar;
     internal static CalendarSession Filter(CalendarSession s)

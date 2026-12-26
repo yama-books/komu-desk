@@ -11,6 +11,7 @@ internal static class GoogleClientConfig
     // Never persist access/refresh tokens here, or copy these settings to school-data exports.
     internal static DesktopCredential? Resolve(CalendarSession? session)
     {
+        if(ValidationProfile.TestProfile)return null; // The acceptance profile never signs in.
         // Only the desktop OAuth client configuration may be reused; no session/refresh token is read from production.
         var selected=PathName;
         if(ValidationProfile.Isolated&&!File.Exists(selected))selected=Path.Combine(ValidationProfile.ProductionRoot,"oauth-client.bin");

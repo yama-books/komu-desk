@@ -68,21 +68,37 @@ internal sealed partial class DeskWindow
     {
         if(demo){MessageBox.Show(this,"デモでは復元しません。");return;}
         var dlg=new OpenFileDialog{Filter="KOMU DESK JSON (*.json)|*.json",CheckFileExists=true};
-        if(dlg.ShowDialog(this)!=true)return;
+        if(dlg.ShowDialog(this)==true)RestoreFrom(dlg.FileName);
+    }
+    private void RestoreLocalCopy()
+    {
+        if(demo){MessageBox.Show(this,"デモでは復元しません。");return;}
+        var candidates=StoreRecovery.Candidates(store.PathOnDisk,DateTime.Now);
+        if(candidates.Count==0){MessageBox.Show(management??this,"このPCに控えはまだありません。最初に変更を保存した日から、1日1つずつ残します。","KOMU DESK");return;}
+        var w=Dialog("このPCの控えから戻す",560,480);var root=new DockPanel{Margin=new Thickness(14)};
+        var head=Text("その日の最初の変更前の内容を、直近7日分まで残しています。選んだ後に、置き換える件数を確認できます。",12,false,Muted);head.Margin=new Thickness(0,0,0,10);DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
+        var list=new ListBox{FontSize=13,HorizontalContentAlignment=HorizontalAlignment.Stretch,BorderBrush=Line};System.Windows.Automation.AutomationProperties.SetName(list,"戻す控え");
+        foreach(var c in candidates)list.Items.Add(new ListBoxItem{Content=new TextBlock{Text=StartupRecovery.Describe(c),Margin=new Thickness(6)}});
+        list.SelectedIndex=0;var bar=new WrapPanel{Margin=new Thickness(0,10,0,0)};
+        Add(bar,Primary("restore","内容を確認",()=>{if(list.SelectedIndex<0)return;var path=candidates[list.SelectedIndex].Path;w.Close();RestoreFrom(path);}),Tool("close","取消",w.Close));
+        DockPanel.SetDock(bar,Dock.Bottom);root.Children.Add(bar);root.Children.Add(list);w.Content=root;w.ShowDialog();
+    }
+    private void RestoreFrom(string file)
+    {
         try
         {
-            if(new FileInfo(dlg.FileName).Length>20_000_000)throw new InvalidDataException("復元ファイルが大きすぎます。");
-            if(!File.Exists(dlg.FileName))throw new InvalidDataException("復元ファイルが見つかりません。");
-            var candidate=new LocalStore(dlg.FileName).Load(DateTime.Today);
+            if(!File.Exists(file))throw new InvalidDataException("復元ファイルが見つかりません。");
+            if(new FileInfo(file).Length>20_000_000)throw new InvalidDataException("復元ファイルが大きすぎます。");
+            var candidate=new LocalStore(file).Load(DateTime.Today);
             GuardYearBoundary(candidate);
             var original=System.Text.Json.JsonSerializer.Serialize(data);
             var w=Dialog("ローカル復元の確認",610,620);w.Owner=management??this;
-            var flow=new GuidedFlow("バックアップから復元","通常のJSON復元です。名列・出欠・Google認証とキャッシュは別管理です。",("復元ファイルを確認","選択したバックアップを読み込みました。"),("置き換える内容を確認","現在と復元後の件数を比較します。"),("確認して復元","現在の校務データを置き換えます。直前データは保存します。"));
-            flow.Put(flow.First,Text(Path.GetFileName(dlg.FileName),14,true));
+            var flow=new GuidedFlow("バックアップから復元","通常のJSON復元です。名列・出欠・Google認証とキャッシュは別管理です。",("復元ファイルを確認","選択したバックアップを読み込みました。"),("置き換える内容を確認","現在と復元後の件数を比較します。"),("確認して復元","現在の校務データを置き換えます。今の内容は「復元前の保全」として残します。"));
+            flow.Put(flow.First,Text(Path.GetFileName(file),14,true));
             var comparison=new StackPanel();Add(comparison,Text("年度："+data.YearFrom+" ～ "+data.YearTo+" → "+candidate.YearFrom+" ～ "+candidate.YearTo,13,true));
             foreach(var (label,before,after) in new[]{("担当授業",data.Groups.Count,candidate.Groups.Count),("授業実績",data.Actuals.Count,candidate.Actuals.Count),("予定",data.Events.Count,candidate.Events.Count),("タスク",data.Tasks.Count,candidate.Tasks.Count)})Add(comparison,Text(label+"："+before+" → "+after,14));
             flow.Put(flow.Second,comparison);var note=Text("",12,false,Muted);
-            var actions=new WrapPanel();Add(actions,ImportAction("確認して復元",()=>{try{if(original!=System.Text.Json.JsonSerializer.Serialize(data))throw new InvalidDataException("編集中にデータが変更されました。開き直してください。");if(MessageBox.Show(w,"現在の校務データを置き換えます。よろしいですか？","復元の最終確認",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;if(Commit(candidate)){Topmost=candidate.Display.Topmost;day=DateTime.Today;Render();w.Close();}}catch(Exception ex){note.Text=ex is InvalidDataException?ex.Message:"復元できませんでした。";}}),ImportAction("取消",w.Close,false));flow.Put(flow.Third,actions,note);flow.Stage(2);w.Content=flow.View();w.ShowDialog();
+            var actions=new WrapPanel();Add(actions,ImportAction("確認して復元",()=>{try{if(original!=System.Text.Json.JsonSerializer.Serialize(data))throw new InvalidDataException("編集中にデータが変更されました。開き直してください。");if(MessageBox.Show(w,"現在の校務データを置き換えます。よろしいですか？","復元の最終確認",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;candidate.Display.Placed=data.Display.Placed;candidate.Display.Left=data.Display.Left;candidate.Display.Top=data.Display.Top;StoreRecovery.PreserveBeforeRestore(store.PathOnDisk,DateTime.Now);if(Commit(candidate)){Topmost=candidate.Display.Topmost;day=DateTime.Today;Render();w.Close();}}catch(Exception ex){note.Text=ex is InvalidDataException?ex.Message:"復元できませんでした。";}}),ImportAction("取消",w.Close,false));flow.Put(flow.Third,actions,note);flow.Stage(2);w.Content=flow.View();w.ShowDialog();
         }catch(Exception ex){Error(ex);}
     }
 }

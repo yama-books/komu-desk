@@ -66,9 +66,13 @@ internal static class Program
             ValidationProfile.CheckIsolation();
             if(!smoke&&MessageBox.Show("検収専用の別プロファイルで起動します。普段の校務データを読み込みません。\n所有する専用の空カレンダー「KOMU DESK 検収用」を作成し、架空予定だけを入力してください。\n通常版のOAuthクライアント設定だけ再利用する場合があります。端末の利用許可を確認してください。","M20 検収専用",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes)return 2;
         }
+        const string testOption="--test-profile=";
+        if(!smoke&&args.FirstOrDefault(a=>a.StartsWith(testOption,StringComparison.Ordinal)) is string test)
+            try{ValidationProfile.UseTestProfile(test[testOption.Length..]);}catch{MessageBox.Show("試験プロファイルの場所を確認してください。普段のデータとは別のフォルダーを絶対パスで指定します。","KOMU DESK");return 2;}
+        bool ordinary=!ValidationProfile.Isolated&&!ValidationProfile.TestProfile;
         bool updating=args.Length>0&&args[0]=="--update-wait";
-        try{if(!ValidationProfile.Isolated){if(updating)UpdateInstall.WaitForOld(args);else if(UpdateInstall.Redirect(args))return 0;}}catch{MessageBox.Show("更新版の起動に失敗しました。旧版を起動してください。","KOMU DESK");return 1;}
-        using var mutex = new Mutex(true, smoke?@"Local\KomuDesk.Smoke":ValidationProfile.Isolated?@"Local\KomuDesk.M20Validation":@"Local\KomuDesk.Desktop", out bool first);
+        try{if(ordinary){if(updating)UpdateInstall.WaitForOld(args);else if(UpdateInstall.Redirect(args))return 0;}}catch{MessageBox.Show("更新版の起動に失敗しました。旧版を起動してください。","KOMU DESK");return 1;}
+        using var mutex = new Mutex(true, smoke?@"Local\KomuDesk.Smoke":ValidationProfile.TestProfile?@"Local\KomuDesk.TestProfile":ValidationProfile.Isolated?@"Local\KomuDesk.M20Validation":@"Local\KomuDesk.Desktop", out bool first);
         if (!first) { if(!smoke)MessageBox.Show("KOMU DESK は既に起動しています。", "KOMU DESK"); return 1; }
         try
         {
@@ -77,7 +81,11 @@ internal static class Program
             bool demo = smoke || args.Contains("--demo");
             var location = Path.Combine(ValidationProfile.AppRoot,"data.json");
             var store = new LocalStore(location);
-            var data = demo ? DemoData.Create(DateTime.Today) : store.Load(DateTime.Today);
+            // Dialogs before the main window must not end the application when they close.
+            app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
+            var data = demo ? DemoData.Create(DateTime.Today) : StartupRecovery.Load(store,DateTime.Now);
+            if(data==null)return 1;
+            app.ShutdownMode=ShutdownMode.OnMainWindowClose;
             var window=new DeskWindow(store,data,demo);
             if(smoke&&args.Contains("--menu-preview")){window.Width=600;window.Height=780;window.Content=window.BuildSettingsContent(_=>{},()=>{});}
             if(smoke&&args.Contains("--tray-preview")){window.CheckTrayResources();window.Width=530;window.Height=780;window.Content=window.BuildTraySettings(()=>{});}
@@ -130,13 +138,13 @@ internal static class Program
                     catch(Exception ex){WriteSmokeFailure(args,ex);app.Shutdown(1);}
                 }));
             }
-            if(!demo&&!ValidationProfile.Isolated)window.ContentRendered+=(_,_)=>{try{if(args.Contains("--no-update-redirect"))UpdateInstall.ClearPointer();else UpdateInstall.Activate();}catch{}};
+            if(!demo&&ordinary)window.ContentRendered+=(_,_)=>{try{if(args.Contains("--no-update-redirect"))UpdateInstall.ClearPointer();else UpdateInstall.Activate();}catch{}};
             int result=app.Run(window);
-            if(!demo&&!ValidationProfile.Isolated&&result==0&&window.SavedOnClose&&window.PendingUpdate==null&&!args.Contains("--no-update-redirect"))
+            if(!demo&&ordinary&&result==0&&window.SavedOnClose&&window.PendingUpdate==null&&!args.Contains("--no-update-redirect"))
             {
                 try{UpdateRetention.Clean(UpdateInstall.Root,AppContext.BaseDirectory,UpdateInstall.Current,window.KeepPrevious);}catch{}
             }
-            if(!ValidationProfile.Isolated&&window.PendingUpdate!=null)UpdateInstall.Launch(window.PendingUpdate,Environment.ProcessId);
+            if(ordinary&&window.PendingUpdate!=null)UpdateInstall.Launch(window.PendingUpdate,Environment.ProcessId);
             return result;
         }
         catch (Exception ex)
