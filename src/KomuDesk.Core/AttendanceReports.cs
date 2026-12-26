@@ -29,7 +29,7 @@ public static class AttendanceReports
             }
             rows.Add(row.ToArray());
         }
-        return new("出欠簿",headers.ToArray(),rows);
+        return new("出欠簿",headers.ToArray(),rows,2);
     }
     // Blank cells are deliberately no-ops. No formula evaluation, inferred attendance or partial save.
     public static AttendancePasteCell[] ParsePaste(string value,int maxRows,int maxColumns)

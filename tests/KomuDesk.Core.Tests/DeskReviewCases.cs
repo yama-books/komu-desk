@@ -25,7 +25,7 @@ internal static class DeskReviewCases
     }
     public static int Run()
     {
-        passed=0;Focus();Records();Recovery();Placement();return passed;
+        passed=0;Focus();Records();Recovery();Placement();Continuity();return passed;
     }
     private static void Focus()
     {
@@ -81,6 +81,45 @@ internal static class DeskReviewCases
             File.WriteAllText(path,"{\"Schema\":99}");Equal(StoreRecovery.IsNewerFormat(path),true,"newer format is recognized");
         }
         finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+    }
+    private static void Continuity()
+    {
+        // One calculation for many days gives the same days, with an automatic examination period in between.
+        var monday=new DateTime(2026,6,1);var d=School(monday);d.AutoAcademicEnabled=true;d.AutoAcademicContextReady=true;
+        d.Events.Add(new LocalEvent{Title="期末考査開始",Date=SchoolData.Iso(monday.AddDays(28))});d.Events.Add(new LocalEvent{Title="期末考査終了",Date=SchoolData.Iso(monday.AddDays(31))});d.Validate();
+        var now=monday.AddHours(12);var days=new LessonDays(d,now);string Text(DayResult x)=>System.Text.Json.JsonSerializer.Serialize(x);
+        var all=Enumerable.Range(0,90).Select(i=>monday.AddDays(i)).ToArray();Equal(all.Count(x=>LessonEngine.Day(d,x,now).AcademicState=="exam")>=4,true,"examination period in the sample");
+        Equal(all.All(x=>Text(days.Day(x))==Text(LessonEngine.Day(d,x,now))),true,"shared calculation gives the same days");Equal(all.All(x=>Agenda.Local(d,x,now,false,days).SequenceEqual(Agenda.Local(d,x,now))),true,"shared calculation gives the same agenda");
+        var summer=School(monday);for(int i=1;i<=45;i++)summer.Days.Add(new DayChange{Date=SchoolData.Iso(monday.AddDays(i)),Closed=true});
+        Equal(DayFocus.At(summer,monday.AddHours(20)).Following?.Date,monday.AddDays(46),"next lesson after a long holiday");
+        Equal(Agenda.ReadTime("9時半"),"09:30","half past");Equal(Agenda.ReadTime("１３時半"),"13:30","half past in full width");Equal(Agenda.ReadTime("9半"),null,"half without an hour mark");
+
+        var dir=Path.Combine(Path.GetTempPath(),"komu-continuity-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
+        try
+        {
+            Equal(LessonReports.CellText("一\v二\r\n三\u0001四\ud800五😀"),"一\n二\n三四五😀","workbook text");
+            var book=Path.Combine(dir,"report.xlsx");LessonReports.WriteXlsx(book,new[]{new ReportTable("架空",new[]{"番号","氏名","記録"},new[]{new object?[]{1,"架空\u0002太郎","一\v二"}},2)});
+            using(var zip=System.IO.Compression.ZipFile.OpenRead(book))using(var reader=new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open()))
+            {
+                var xml=reader.ReadToEnd();Equal(xml.Contains("xSplit=\"2\" ySplit=\"1\" topLeftCell=\"C2\" activePane=\"bottomRight\" state=\"frozen\""),true,"headings and names stay in view");Equal(xml.IndexOf("<sheetViews",StringComparison.Ordinal)<xml.IndexOf("<cols",StringComparison.Ordinal),true,"sheet parts in order");
+            }
+            using(var read=new LegacyWorkbook(book))Equal(read.Rows("架空")[2]["B"].Value,"架空太郎","control characters do not stop an export");
+
+            var timer=Path.Combine(dir,"focus.json");FocusSession Work(string title)=>new(){Title=title,Mode="elapsed",Stages=new(){new(){Title=title,TargetMinutes=10,OriginalMinutes=10}}};
+            var saved=new FocusBook{Active=Work("架空一")};FocusStore.Save(timer,saved);saved.Archive(DateTimeOffset.Now);FocusStore.Save(timer,saved);File.WriteAllText(timer,"{ broken");
+            Equal(FocusStore.Previous(timer)!.Active!.Title,"架空一","last good timer save");
+            var since=new FocusBook{Active=Work("架空二")};var recovered=FocusStore.Recover(timer,since,DateTimeOffset.Now);
+            Equal(recovered.Active!.Title,"架空二","current timer continues");Equal(recovered.History.Single().Title,"架空一","saved timer becomes a record");Equal(FocusStore.Load(timer).History.Count,1,"recovered timers are saved");
+            Equal(Directory.GetFiles(dir,"focus.json.unreadable-*").Select(File.ReadAllText).Single(),"{ broken","unreadable timers are kept");
+            File.Delete(timer+".previous");File.WriteAllText(timer,"{ broken");Equal(FocusStore.Recover(timer,new FocusBook(),DateTimeOffset.Now).History.Count,0,"timers start anew without a copy");
+            File.WriteAllText(timer,"{ broken");using(new FileStream(timer,FileMode.Open,FileAccess.Read,FileShare.None))Refuse<IOException>(()=>FocusStore.Recover(timer,new FocusBook(),DateTimeOffset.Now),"a file in use is not replaced");Equal(File.ReadAllText(timer),"{ broken","file in use unchanged");
+
+            var path=Path.Combine(dir,"data.json");var store=new LocalStore(path);store.Save(School(monday));var second=School(monday);second.Tasks.Add(new Todo{Title="架空"});store.Save(second);File.Delete(path);
+            var copies=StoreRecovery.Candidates(path,DateTime.Now);Equal(copies.Count>=1,true,"a missing store still has copies");
+            var kept=StoreRecovery.PreservePrevious(path,DateTime.Now)!;store.Save(School(monday));store.Save(second);Equal(File.Exists(kept)&&StoreRecovery.Candidates(path,DateTime.Now).Any(c=>c.Path==kept),true,"old copy survives a fresh start");
+            File.Delete(path);Equal(StoreRecovery.Recover(path,StoreRecovery.Candidates(path,DateTime.Now).First(c=>c.Path==kept),DateTime.Now),null,"nothing unreadable to keep");Equal(store.Load(monday).Groups.Count,2,"missing store recovered");
+        }
+        finally{Directory.Delete(dir,true);}
     }
     private static void Placement()
     {

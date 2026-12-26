@@ -11,7 +11,7 @@ public sealed record TaskFocus(IReadOnlyList<Todo> Urgent,IReadOnlyList<Todo> La
 // What a teacher needs at this minute. Display only; it never changes lessons or confirms them.
 public static class DayFocus
 {
-    public const int SearchDays=21,SoonDays=3,MinimumTasks=3;
+    public const int SearchDays=60,SoonDays=3,MinimumTasks=3;
     private static bool Held(Lesson l)=>l.State is "confirmed" or "estimated" or "remaining";
     private static DateTime At(DateTime day,string time)=>day.Date.Add(SchoolData.ParseTime(time));
     public static DayMoment At(SchoolData data,DateTime now)

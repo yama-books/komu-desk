@@ -39,10 +39,10 @@ public static class DeskSearch
             rows.Add(new("task",t.Title,due,new(due??now.Date,"task",t.Id,t.Title,"期限",4,t.Done?"done":"open"),
                 "タスク "+(t.Done?"完了済み":due.HasValue&&due.Value<now.Date?"期限超過 未完了":"未完了")+" "+(due.HasValue?"期限あり":"期限なし")));
         }
-        var from=SchoolData.ParseDate(data.YearFrom);var to=SchoolData.ParseDate(data.YearTo);
+        var from=SchoolData.ParseDate(data.YearFrom);var to=SchoolData.ParseDate(data.YearTo);var days=new LessonDays(data,now);
         for(var d=from;d<=to;d=d.AddDays(1))
         {
-            foreach(var l in LessonEngine.Day(data,d,now).Lessons)
+            foreach(var l in days.Day(d).Lessons)
             {
                 string title=data.GroupName(l.GroupId);
                 string state=LessonReports.StateLabel(l.State);

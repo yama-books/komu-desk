@@ -12,6 +12,14 @@ public sealed record LessonCount(string GroupId, int Confirmed, int Estimated, i
 {
     public int Forecast => Confirmed + Estimated + Remaining;
 }
+// The academic periods are worked out once and shared by every day of the same data. Make a new one after any change.
+public sealed class LessonDays
+{
+    private readonly SchoolData data;private readonly DateTime now;private readonly AcademicPreview? preview;
+    public LessonDays(SchoolData data,DateTime now){this.data=data;this.now=now;preview=AcademicSchedule.Derive(data);}
+    public DayResult Day(DateTime date)=>LessonEngine.Day(data,date,now,preview);
+    public AcademicDay? Academic(DateTime date){var iso=SchoolData.Iso(date);return preview?.Days.FirstOrDefault(x=>x.Date==iso);}
+}
 public static class LessonEngine
 {
     public static DayResult Day(SchoolData data, DateTime date, DateTime now)

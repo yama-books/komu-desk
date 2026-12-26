@@ -55,6 +55,13 @@ public static class StoreRecovery
         return target;
     }
 
+    // Starting anew writes over ".previous" at the second save, so the old copy gets a name of its own first.
+    public static string? PreservePrevious(string path,DateTime now)
+    {
+        if(!File.Exists(path+".previous"))return null;
+        var target=path+".before-restore-"+Stamp(now);File.Copy(path+".previous",target);return target;
+    }
+
     public static IReadOnlyList<RecoveryCandidate> Candidates(string path,DateTime now)
     {
         path=Path.GetFullPath(path);
