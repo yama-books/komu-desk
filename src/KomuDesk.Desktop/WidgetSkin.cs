@@ -214,6 +214,6 @@ internal sealed partial class DeskWindow
         var row=new DockPanel();DockPanel.SetDock(cb,Dock.Left);row.Children.Add(cb);
         var details=new StackPanel();details.Children.Add(text);if(task.Due!=""&&!task.Done)details.Children.Add(Text(DayFocus.DueLabel(task.Due,today),10,false,tone.Accent));
         var edit=WidgetButton(details,task.Title+" 編集",()=>EditAgendaTask(task.Id),false);edit.HorizontalContentAlignment=HorizontalAlignment.Left;edit.ContextMenu=AgendaContextMenu(new AgendaRow(day,"task",task.Id,task.Title,"期限",4,task.Done?"done":"open"),action=>action());row.Children.Add(edit);
-        var card=TaskVisualCard(row,tone);cb.Click+=(_,_)=>ChangeTaskDone(task.Id,cb,card,true,()=>{Render();if(managementPage is "tasks" or "home")refreshManagement?.Invoke();});return card;
+        var card=TaskVisualCard(row,tone);OnToggled(cb,()=>ChangeTaskDone(task.Id,cb,card,true,()=>{Render();if(managementPage is "tasks" or "home")refreshManagement?.Invoke();}));return card;
     }
 }

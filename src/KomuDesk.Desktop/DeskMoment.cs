@@ -138,13 +138,21 @@ internal sealed partial class DeskWindow
         catch(Exception e){Error(e);return false;}
         return Commit(draft);
     }
+    // Click is not raised by screen readers and other assistive tools; the state change always is.
+    private static void OnToggled(CheckBox box,Action changed){box.Checked+=(_,_)=>changed();box.Unchecked+=(_,_)=>changed();}
     // The same round check as tasks: tick = held, untick = not recorded yet.
     private CheckBox LessonCheck(Lesson lesson)
     {
         bool done=lesson.State=="confirmed";
         var box=new CheckBox{IsChecked=done,Margin=new Thickness(4,3,6,3),VerticalAlignment=VerticalAlignment.Center,ToolTip=done?"実施済み · 押すと未確定に戻す":"実施済みにする"};
         AutomationProperties.SetName(box,lesson.Period+"限 実施済み切替");
-        box.Click+=(_,_)=>{if(done){if(!WithdrawRecord(lesson,this,false))box.IsChecked=true;else refreshManagement?.Invoke();}else{RecordHeld(new[]{lesson});if(!data.Actuals.Any(a=>a.Date==lesson.Date&&a.Period==lesson.Period))box.IsChecked=false;}};
+        OnToggled(box,()=>
+        {
+            bool want=box.IsChecked==true;bool Recorded()=>data.Actuals.Any(a=>a.Date==lesson.Date&&a.Period==lesson.Period);
+            if(want==Recorded())return;
+            if(want)RecordHeld(new[]{lesson});else if(WithdrawRecord(lesson,this,false))refreshManagement?.Invoke();
+            if(want!=Recorded())box.IsChecked=!want;
+        });
         return box;
     }
     private void LessonDetail(Lesson l)
