@@ -12,6 +12,14 @@ public sealed record LessonCount(string GroupId, int Confirmed, int Estimated, i
 {
     public int Forecast => Confirmed + Estimated + Remaining;
 }
+// The academic periods are worked out once and shared by every day of the same data. Make a new one after any change.
+public sealed class LessonDays
+{
+    private readonly SchoolData data;private readonly DateTime now;private readonly AcademicPreview? preview;
+    public LessonDays(SchoolData data,DateTime now){this.data=data;this.now=now;preview=AcademicSchedule.Derive(data);}
+    public DayResult Day(DateTime date)=>LessonEngine.Day(data,date,now,preview);
+    public AcademicDay? Academic(DateTime date){var iso=SchoolData.Iso(date);return preview?.Days.FirstOrDefault(x=>x.Date==iso);}
+}
 public static class LessonEngine
 {
     public static DayResult Day(SchoolData data, DateTime date, DateTime now)
@@ -86,8 +94,8 @@ public static class LessonEngine
     }
     public static void Confirm(SchoolData data, Lesson lesson, bool held, string note)
     {
-        if (lesson.State is "cancelled" or "unresolved" or "confirmed") throw new InvalidOperationException("確定可能な授業ではありません。");
-        if (data.Actuals.Any(a => a.Date == lesson.Date && a.Period == lesson.Period)) throw new InvalidOperationException("既に確定済みです。");
+        if (lesson.State is "cancelled" or "unresolved" or "confirmed") throw new InvalidOperationException("この授業は記録できません。");
+        if (data.Actuals.Any(a => a.Date == lesson.Date && a.Period == lesson.Period)) throw new InvalidOperationException("この時限は記録済みです。");
         data.Actuals.Add(new ActualLesson { Date=lesson.Date, Period=lesson.Period, GroupId=lesson.GroupId, Start=lesson.Start, End=lesson.End, Kind=lesson.Kind, Held=held, Countable=lesson.Countable, EffectiveCount=CountsLesson(data,lesson), Note=note });
     }
 }

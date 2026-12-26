@@ -43,7 +43,7 @@ jobs:
       - name: Verify publish contains no personal data files
         shell: pwsh
         run: |
-          $bad = Get-ChildItem publish -Recurse -File | Where-Object { $_.Name -match "^(roster|attendance|exam-attendance|calendar-state|local-google-sync)\\.bin(\\.previous)?$|^data\\.json(\\.previous)?$" -or $_.FullName -match "[/\\\\]PrivateData[/\\\\]" }
+          $bad = Get-ChildItem publish -Recurse -File | Where-Object { $_.Name -match "^(roster|attendance|exam-attendance|calendar-state|local-google-sync|staff-timetable)\\.bin(\\.previous)?$|^data\\.json(\\.previous)?$" -or $_.FullName -match "[/\\\\]PrivateData[/\\\\]" }
           if ($bad) { throw "Private data path found in publish" }
       - name: Verify executable
         shell: pwsh
@@ -81,7 +81,7 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/interactions.png","--page=calendar","--ui3-interaction") -PassThru
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw "UI3 interaction timed out" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/interactions.png")) { throw "UI3 interaction failed" }
-          $cases = @('home','calendar','timetable','counts','lesson-days','attendance','roster','exams','tasks','timer','reports','master','google','settings','updates')
+          $cases = @('home','calendar','timetable','swap','counts','lesson-days','attendance','roster','exams','tasks','timer','reports','master','google','settings','updates')
           foreach ($page in $cases) {
             $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/$page.png","--page=$page") -PassThru
             if (!$p.WaitForExit(30000)) { $p.Kill(); throw "UI3 $page timed out" }
@@ -163,6 +163,21 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/m10-calendar.png","--m10-interaction") -PassThru
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw "M10 smoke timed out" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/m10-calendar.png")) { throw "M10 smoke failed" }
+      - name: Verify lesson moment, record, undo, task folding and mini widget
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/desk-widget.png","--desk-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Desk smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/desk-widget.png")) { if (Test-Path "ui3-preview/desk-widget.png.error.txt") { Get-Content "ui3-preview/desk-widget.png.error.txt" }; throw "Desk smoke failed" }
+      - name: Verify lesson exchange, converted keys and enlarged screens
+        shell: pwsh
+        run: |
+          foreach ($case in @(@("lesson-exchange","--swap-interaction"),@("input-room","--input-interaction"))) {
+            $file="ui3-preview/$($case[0]).png"
+            $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke",$file,$case[1]) -PassThru
+            if (!$p.WaitForExit(90000)) { $p.Kill(); throw "$($case[0]) smoke timed out" }
+            if ($p.ExitCode -ne 0 -or !(Test-Path $file)) { if (Test-Path "$file.error.txt") { Get-Content "$file.error.txt" }; throw "$($case[0]) smoke failed" }
+          }
       - name: Verify floating timer, overrun, deferred stage, hide and archive
         shell: pwsh
         run: |
@@ -216,7 +231,7 @@ jobs:
           $src = (Resolve-Path release-publish).Path
           $version = [System.Reflection.AssemblyName]::GetAssemblyName((Join-Path $src 'KOMU-DESK.dll')).Version
           if ($version -ne [Version]'0.1.45.0') { throw "Unexpected candidate version $version" }
-          $bad = Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.xlsx','.xls','.csv','.db','.sqlite','.sqlite3','.bin','.ps1','.bat','.cmd' -or $_.Name -match '^(data\.json|roster\.bin|attendance\.bin|exam-attendance\.bin|calendar-state\.bin|local-google-sync\.bin)(\.previous)?$' -or $_.FullName -match '[/\\]PrivateData[/\\]' }
+          $bad = Get-ChildItem $src -Recurse -File | Where-Object { $_.Extension -in '.xlsx','.xls','.csv','.db','.sqlite','.sqlite3','.bin','.ps1','.bat','.cmd' -or $_.Name -match '^(data\.json|roster\.bin|attendance\.bin|exam-attendance\.bin|calendar-state\.bin|local-google-sync\.bin|staff-timetable\.bin)(\.previous)?$' -or $_.FullName -match '[/\\]PrivateData[/\\]' }
           if ($bad) { throw 'Prohibited data or script in update package' }
           New-Item -ItemType Directory -Force dist | Out-Null
           $zip = Join-Path (Resolve-Path dist).Path 'komu-desk-windows-x64-preview.zip'
@@ -287,7 +302,7 @@ jobs:
         run: |
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path dist/komu-desk-windows-x64-preview.zip).Path)
           try {
-            if ($zip.Entries.Count -eq 0 -or ($zip.Entries | Where-Object { $_.FullName -match '(^|[/\\])PrivateData([/\\]|$)|(^|[/\\])(roster|attendance|exam-attendance|calendar-state|local-google-sync)\.bin(\.previous)?$|(^|[/\\])data\.json(\.previous)?$' })) { throw 'Prohibited ZIP content' }
+            if ($zip.Entries.Count -eq 0 -or ($zip.Entries | Where-Object { $_.FullName -match '(^|[/\\])PrivateData([/\\]|$)|(^|[/\\])(roster|attendance|exam-attendance|calendar-state|local-google-sync|staff-timetable)\.bin(\.previous)?$|(^|[/\\])data\.json(\.previous)?$' })) { throw 'Prohibited ZIP content' }
           } finally { $zip.Dispose() }
       - uses: actions/upload-artifact@v4
         with:

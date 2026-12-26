@@ -36,7 +36,7 @@ internal sealed partial class DeskWindow
             if(template.FindName("captionButtons",w) is not StackPanel panel||panel.Children.Count>0)return;
             void AddButton(string id,string label,Action action)
             {
-                var b=Tool(id,label,action,false);b.Margin=new Thickness(1);b.Width=34;b.MinHeight=28;
+                var b=Tool(id,label,action,false);b.Margin=new Thickness(1);b.Width=34;b.MinHeight=28;b.Focusable=false; // Tab starts at the content, like a standard title bar
                 WindowChrome.SetIsHitTestVisibleInChrome(b,true);panel.Children.Add(b);
             }
             AddButton("minimize","最小化",()=>SystemCommands.MinimizeWindow(w));

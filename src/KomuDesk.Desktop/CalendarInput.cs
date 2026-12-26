@@ -7,11 +7,19 @@ using KomuDesk.Core;
 namespace KomuDesk.Desktop;
 internal sealed partial class DeskWindow
 {
-    private static ComboBox TimeField(string text)
+    private static int? ReadMinute(string text)=>Agenda.ReadTime(text) is string time?Agenda.Minute(time):null;
+    private static ComboBox TimeField(string text,Func<int?>? near=null)
     {
         var box=new ComboBox{IsEditable=true,IsTextSearchEnabled=false,StaysOpenOnEdit=true,MaxDropDownHeight=260,MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center,ItemsSource=Enumerable.Range(0,96).Select(i=>FormattableString.Invariant($"{i/4:00}:{i%4*15:00}")).ToArray(),Text=text};
-        box.Loaded+=(_,_)=>{box.ApplyTemplate();if(box.Template.FindName("PART_EditableTextBox",box) is TextBox edit){edit.MaxLength=5;edit.VerticalContentAlignment=VerticalAlignment.Center;}};
-        box.LostKeyboardFocus+=(_,_)=>{if(!box.IsKeyboardFocusWithin&&Agenda.NormalizeTime(box.Text) is string normalized)box.Text=normalized;};
+        box.Loaded+=(_,_)=>{box.ApplyTemplate();if(box.Template.FindName("PART_EditableTextBox",box) is TextBox edit){edit.MaxLength=8;edit.VerticalContentAlignment=VerticalAlignment.Center;}};
+        box.LostKeyboardFocus+=(_,_)=>{if(!box.IsKeyboardFocusWithin&&Agenda.ReadTime(box.Text) is string normalized)box.Text=normalized;};
+        // The list opens at the chosen time, or where a choice is likely, instead of midnight.
+        box.DropDownOpened+=(_,_)=>box.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(()=>
+        {
+            if(!box.IsDropDownOpen||(box.Template.FindName("PART_Popup",box) as Popup)?.Child is not DependencyObject list)return;
+            ScrollViewer? Find(DependencyObject node){if(node is ScrollViewer s)return s;for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)if(Find(VisualTreeHelper.GetChild(node,i)) is {} found)return found;return null;}
+            Find(list)?.ScrollToVerticalOffset(Math.Max(0,(ReadMinute(box.Text)??near?.Invoke()??480)/15));
+        }));
         return box;
     }
     private static void InstallRoundedDatePicker(Application app)
@@ -37,7 +45,9 @@ internal sealed partial class DeskWindow
                   </ControlTemplate>
                 </DatePickerTextBox.Template>
               </DatePickerTextBox>
-              <Button x:Name="PART_Button" Grid.Column="1" Width="32" Height="32" VerticalAlignment="Center" Focusable="False"/>
+              <Button x:Name="PART_Button" Grid.Column="1" Width="32" Height="32" VerticalAlignment="Center" Focusable="False" Background="White" BorderThickness="0" Padding="3">
+                <Viewbox Width="21" Height="21"><Canvas Width="24" Height="24"><Path Data="CALENDAR" Stroke="#202020" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Canvas></Viewbox>
+              </Button>
             </Grid>
             <Popup x:Name="PART_Popup" Placement="Bottom" PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" StaysOpen="False" AllowsTransparency="True" Focusable="False"/>
           </Grid>
@@ -47,7 +57,7 @@ internal sealed partial class DeskWindow
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="PART_Root" Property="Opacity" Value="0.48"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
-        """)));
+        """.Replace("CALENDAR",GlyphPaths["calendar"]))));
         app.Resources[typeof(DatePicker)]=style;
     }
     private static void MenuAction(ContextMenu menu,string label,Action action)
@@ -66,7 +76,7 @@ internal sealed partial class DeskWindow
         MenuAction(menu,"この日の予定とタスクを開く",()=>OpenDayDetail(date));
         MenuAction(menu,"この日に予定を追加",()=>StartCalendarDraft(false,date));
         MenuAction(menu,"この日にタスクを追加",()=>StartCalendarDraft(true,date));
-        MenuAction(menu,"日別時間割の変更",()=>modal(()=>EditDay(date)));MenuAction(menu,"授業なし日を一括設定",()=>modal(BulkClosedDays));return menu;
+        MenuAction(menu,"この日の時間割を変更",()=>modal(()=>EditDay(date)));MenuAction(menu,"授業なし日をまとめて設定",()=>modal(BulkClosedDays));return menu;
     }
     private ContextMenu AgendaContextMenu(AgendaRow row,Action<Action> modal)
     {
@@ -82,9 +92,7 @@ internal sealed partial class DeskWindow
             if(task)MenuAction(menu,row.State=="done"?"未完了に戻す":"完了にする",()=>modal(()=>{var d=data.Clone();var item=d.Tasks.FirstOrDefault(t=>t.Id==row.Key);if(item==null)return;item.Done=!item.Done;Commit(d,syncTasks:true);}));
             menu.Items.Add(new Separator());
             MenuAction(menu,task?"タスクを削除":"予定を削除",()=>modal(()=>{
-                if(!task&&activeLocalSyncId==row.Key){MessageBox.Show(management??this,"この予定の同期中です。");return;}
-                if(MessageBox.Show(management??this,row.Title+" を削除しますか？"+(!task&&localGoogleSync?.Links.ContainsKey(row.Key)==true?"\nGoogle側の予定は削除しません。":""),"削除の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-                var d=data.Clone();if(task)d.Tasks.RemoveAll(t=>t.Id==row.Key);else d.Events.RemoveAll(e=>e.Id==row.Key);Commit(d);
+                if(task)DeleteTask(row.Key);else DeleteEvent(row.Key);
             }));
         }
         else if(row.Source=="google")
@@ -93,11 +101,11 @@ internal sealed partial class DeskWindow
         }
         else if(row.Lesson is Lesson lesson)
         {
-            MenuAction(menu,"授業詳細・実績確認",()=>modal(()=>LessonDetail(lesson)));
-            MenuAction(menu,"時限の変更",()=>modal(()=>EditLedgerSlot(row.Day,lesson.Period)));
+            MenuAction(menu,"授業を開く",()=>modal(()=>LessonDetail(lesson)));
+            MenuAction(menu,SlotEditorTitle,()=>modal(()=>EditLedgerSlot(row.Day,lesson.Period)));
             if(lesson.State is "confirmed" or "estimated" or "remaining")MenuAction(menu,"この授業の出欠簿を開く",()=>modal(()=>OpenAttendance(lesson)));
         }
         if(row.StartMinute.HasValue&&row.Source!="task")MenuAction(menu,"この時刻までのタイマー",()=>OpenFocusForRow(row));
-        menu.Items.Add(new Separator());MenuAction(menu,"この日に予定を追加",()=>{OpenManagement("calendar",row.Day);StartCalendarDraft(false,row.Day);});MenuAction(menu,"日別時間割の変更",()=>modal(()=>EditDay(row.Day)));return menu;
+        menu.Items.Add(new Separator());MenuAction(menu,"この日に予定を追加",()=>{OpenManagement("calendar",row.Day);StartCalendarDraft(false,row.Day);});MenuAction(menu,"この日の時間割を変更",()=>modal(()=>EditDay(row.Day)));return menu;
     }
 }

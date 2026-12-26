@@ -64,7 +64,7 @@ internal sealed partial class DeskWindow
                 _=DrainLocalGoogleQueueAsync();
             }
         }
-        catch{googleStatus="タスクをローカル保存しました。同期設定・通信を確認してください。";}
+        catch{googleStatus="タスクをこのPCに保存しました。同期設定・通信を確認してください。";}
     }
     private void CheckAutoTaskSyncUi()
     {

@@ -18,17 +18,17 @@ internal sealed partial class DeskWindow
     private void SaveHistory(){try{Directory.CreateDirectory(Path.GetDirectoryName(HistoryPath)!);var tmp=HistoryPath+".tmp";File.WriteAllText(tmp,updateState.ToStorage());File.Move(tmp,HistoryPath,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
     private string HistoryLabel()=>"最終確認成功："+(updateState.Success?.ToLocalTime().ToString("yyyy/MM/dd HH:mm")??"未確認")+"\n最終確認試行："+(updateState.Attempt?.ToLocalTime().ToString("yyyy/MM/dd HH:mm")??"未確認");
     private static string UpdateOptIn=>Path.Combine(ValidationProfile.AppRoot,"update-enabled");
-    private bool AutoUpdate=>!demo&&!ValidationProfile.Isolated&&File.Exists(UpdateOptIn);
+    private bool AutoUpdate=>!demo&&!ValidationProfile.Isolated&&!ValidationProfile.TestProfile&&File.Exists(UpdateOptIn);
     private void InitUpdates()
     {
-        if(demo||ValidationProfile.Isolated)return;
+        if(demo||ValidationProfile.Isolated||ValidationProfile.TestProfile)return;
         try{if(File.Exists(HistoryPath)&&new FileInfo(HistoryPath).Length<=512)updateState=UpdateCheckState.Read(File.ReadAllText(HistoryPath));}catch(IOException){}catch(UnauthorizedAccessException){}
         RefreshUpdateNotice();
         if(AutoUpdate&&updateState.IsDue(DateTimeOffset.UtcNow))Loaded+=async (_,_)=>await CheckUpdates();
     }
     private async Task CheckUpdates()
     {
-        if(demo||ValidationProfile.Isolated||updateBusy||localGoogleBusy||!AutoUpdate||privateRosterOpen)return;
+        if(demo||ValidationProfile.Isolated||ValidationProfile.TestProfile||updateBusy||localGoogleBusy||!AutoUpdate||privateRosterOpen)return;
         updateBusy=true;updateStatus="更新を確認しています…";NotifyUpdatePage();
         availableUpdate=null;
         var now=DateTimeOffset.UtcNow;
@@ -76,17 +76,17 @@ internal sealed partial class DeskWindow
     private void Updates()=>OpenManagement("updates");
     private async Task RunInlineUpdate(Func<CancellationToken,Task> operation)
     {
-        if(demo||ValidationProfile.Isolated||updateBusy||localGoogleBusy||privateRosterOpen)return;
+        if(demo||ValidationProfile.Isolated||ValidationProfile.TestProfile||updateBusy||localGoogleBusy||privateRosterOpen)return;
         using var ct=new CancellationTokenSource(TimeSpan.FromMinutes(10));
         updateOperation=ct;updateBusy=true;updateCancelRequested=false;updateGeneration++;updateStatus="";NotifyUpdatePage();
         try{await operation(ct.Token);}
-        catch(OperationCanceledException){updateStatus="更新を中止しました。現在の版は維持されています。";updatePhase="";}
-        catch(Exception e){updateStatus="更新できませんでした。現在の版はそのままです。";updatePhase=e is TimeoutException?"試験起動が時間内に完了しませんでした。":"再試行できます。";}
+        catch(OperationCanceledException){updateStatus=updateCancelRequested?"更新を中止しました。現在の版は維持されています。":"時間がかかりすぎたため、更新を中止しました。現在の版は維持されています。";updatePhase="";}
+        catch(Exception e){updateStatus="更新できませんでした。現在の版はそのままです。";updatePhase=e switch{TimeoutException=>"試験起動が時間内に完了しませんでした。",System.Net.Http.HttpRequestException=>"配布元につながりませんでした。インターネットの接続を確認して、もう一度お試しください。",IOException or UnauthorizedAccessException=>"ファイルを保存できませんでした。空き容量を確認して、もう一度お試しください。",_=>"もう一度お試しください。"};}
         finally{updateOperation=null;updateBusy=false;updateCancelRequested=false;updateIndeterminate=false;updateShowProgress=stagedUpdate!=null;NotifyUpdatePage();RefreshUpdateNotice();}
     }
     private void ApplyStagedUpdate()
     {
-        if(demo||ValidationProfile.Isolated||updateBusy||localGoogleBusy||privateRosterOpen||stagedUpdate==null||!UpdateInstall.IsManaged(stagedUpdate,out var version)||version<=UpdateInstall.Current)return;
+        if(demo||ValidationProfile.Isolated||ValidationProfile.TestProfile||updateBusy||localGoogleBusy||privateRosterOpen||stagedUpdate==null||!UpdateInstall.IsManaged(stagedUpdate,out var version)||version<=UpdateInstall.Current)return;
         PendingUpdate=stagedUpdate;
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
             // Keep management visible if saving fails. Owner closing closes owned windows only on success.
@@ -97,7 +97,7 @@ internal sealed partial class DeskWindow
     private FrameworkElement BuildUpdateContent(bool heading=true)
     {
         var panel=new StackPanel();
-        if(heading)Add(panel,Text("アップデート",24,true),Text("現在の版と更新状況を管理します。",12,false,Muted));
+        if(heading)Add(panel,Text("アップデート",24,true));
         var card=new StackPanel();
         var versionLabel=Text("v"+UpdateInstall.Current.ToString(3),23,true);var progressSteps=new ContentControl();int lastStep=-1;
         var status=Text("",14,true);status.TextWrapping=TextWrapping.Wrap;

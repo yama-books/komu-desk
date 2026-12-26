@@ -8,14 +8,14 @@ internal sealed partial class DeskWindow
 {
     private void ClassSetupWizard()
     {
-        var w=Dialog("クラス登録ウィザード",550,520);
+        var w=Dialog("クラス登録ウィザード",550,520,false);
         var root=new DockPanel{Margin=new Thickness(16)};
         var steps=new ContentControl();
         DockPanel.SetDock(steps,Dock.Top);root.Children.Add(steps);
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
         var back=Tool("chevron-left","戻る",()=>{});
         var next=ImportAction("次へ",()=>{});
-        Add(actions,Tool("close","取消",w.Close),back,next);DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);
+        Add(actions,Tool("close","キャンセル",w.Close),back,next);DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);
         var host=new ContentControl();root.Children.Add(host);
         var grade=new ComboBox{IsEditable=true,ItemsSource=data.Grades.Select(g=>g.Name).Distinct().ToArray()};
         var classes=new TextBox{AcceptsReturn=true,MinHeight=90,TextWrapping=TextWrapping.Wrap};
@@ -35,7 +35,7 @@ internal sealed partial class DeskWindow
             else if(step==1){Add(p,Text("クラスを登録",20,true),Text(grade.Text,13,true));Field(p,"クラス名",classes,"読点・カンマ・改行で区切ります。");var choices=new WrapPanel();foreach(var names in new[]{"A、B、C、D、E","E、W、C、S、N","1、2、3、4、5"})choices.Children.Add(WidgetButton(names,names,()=>classes.Text=names));p.Children.Add(choices);}
             else if(step==2){Add(p,Text("担当科目（任意）",20,true),registerSubject);Field(p,"科目",subject,"名列だけを登録する場合はチェックを外してください。");}
             else {Add(p,Text("登録内容の確認",20,true),Text(grade.Text+" · "+Names().Length+"クラス",14,true));foreach(var name in Names())p.Children.Add(CardBox(Text(name+(registerSubject.IsChecked==true?" · "+subject.Text:""),14)));p.Children.Add(Text("既存の同名クラス・担当授業は再利用します。",12,false,Muted));}
-            p.Children.Add(error);host.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+            p.Children.Add(error);if(!demo&&step<3){Control first=step==0?grade:step==1?classes:subject;Dispatcher.BeginInvoke(()=>first.Focus(),System.Windows.Threading.DispatcherPriority.Loaded);}host.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         }
         back.Click+=(_,_)=>{if(step>0){step--;Show();}};
         next.Click+=(_,_)=>{
@@ -45,6 +45,6 @@ internal sealed partial class DeskWindow
             if(step<3){step++;Show();return;}
             try{var draft=data.Clone();SchoolSetup.RegisterClasses(draft,grade.Text,Names());if(registerSubject.IsChecked==true)SchoolSetup.Register(draft,grade.Text,subject.Text,Names());if(Commit(draft))w.Close();}catch(Exception ex){Error(ex);}
         };
-        Show();w.Content=root;w.ShowDialog();
+        SubmitOnEnter(root,()=>next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));Show();w.Content=root;w.ShowDialog();
     }
 }

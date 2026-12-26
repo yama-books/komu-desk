@@ -35,7 +35,7 @@ internal sealed partial class DeskWindow
         searchEntries=entries;searchData=data;searchGoogle=googleState;searchDay=DateTime.Today;
         return searchEntries;
     }
-    private static string SearchKind(SearchEntry e)=>e.Kind switch{"date"=>"日付","day"=>"日別変更","lesson"=>"授業","task"=>"タスク","google"=>"Google予定",_=>"ローカル予定"};
+    private static string SearchKind(SearchEntry e)=>e.Kind switch{"date"=>"日付","day"=>"1日だけ変更","lesson"=>"授業","task"=>"タスク","google"=>"Google予定",_=>"予定"};
     private string SearchMeta(SearchEntry e)
     {
         var date=e.Date.HasValue?DayText(e.Date.Value):"期限なし";
@@ -84,7 +84,7 @@ internal sealed partial class DeskWindow
         AutomationProperties.SetName(query,"横断検索");
         var clear=Tool("close","検索をクリア",()=>query.Clear(),false);clear.IsEnabled=false;DockPanel.SetDock(clear,Dock.Right);bar.Children.Add(clear);
         var field=new Grid();field.Children.Add(query);
-        var hint=Text("予定・授業・タスク・日付を検索",12,false,Muted);hint.Margin=new Thickness(9,0,3,0);hint.IsHitTestVisible=false;field.Children.Add(hint);bar.Children.Add(field);root.Children.Add(bar);
+        var hint=Text("予定・授業・タスク・日付を検索",12,false,Muted);hint.Margin=new Thickness(9,0,3,0);hint.IsHitTestVisible=false;hint.TextWrapping=TextWrapping.NoWrap;hint.TextTrimming=TextTrimming.CharacterEllipsis;field.Children.Add(hint);bar.Children.Add(field);root.Children.Add(bar);
         var panel=new StackPanel();
         var filters=new WrapPanel();var scope=new ComboBox{ItemsSource=new[]{new Choice("all","すべて"),new Choice("calendar","カレンダー"),new Choice("events","予定"),new Choice("lesson","授業"),new Choice("task","タスク")},DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=0,Width=114,Margin=new Thickness(2)};
         AutomationProperties.SetName(scope,"検索対象");

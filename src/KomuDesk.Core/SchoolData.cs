@@ -17,10 +17,11 @@ public class Todo { public string Memo {get;set;}=""; public string Id { get; se
 public class DayChange { public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public bool Closed { get; set; } public bool ForceNormalLessons { get; set; } public bool UseNormalBells { get; set; } public string ProfileId { get; set; } = ""; public int? MaxPeriod { get; set; } public int? Weekday { get; set; } public string Reason { get; set; } = ""; }
 public class LessonChange { public string Date { get; set; } = DateTime.Today.ToString("yyyy-MM-dd"); public int Period { get; set; } = 1; public string Action { get; set; } = "cancel"; public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Reason { get; set; } = ""; }
 public class ActualLesson { public string Date { get; set; } = ""; public int Period { get; set; } public string GroupId { get; set; } = ""; public string Kind { get; set; } = "normal"; public string Start { get; set; } = ""; public string End { get; set; } = ""; public bool Held { get; set; } public bool Countable { get; set; } = true; public bool? EffectiveCount { get; set; } public string Note { get; set; } = ""; }
-public class Preferences { public int UpdateKeepPrevious { get; set; } = 1; public int TrayIcon { get; set; } = 2; public bool Topmost { get; set; } public bool Mini { get; set; } public bool ShowFree { get; set; } = true; public double Left { get; set; } = -1; public double Top { get; set; } = -1; public double Width { get; set; } = 370; public double Height { get; set; } = 740; }
+public class Preferences { public int UpdateKeepPrevious { get; set; } = 1; public int TrayIcon { get; set; } = 2; public bool Topmost { get; set; } public bool Mini { get; set; } public bool ShowFree { get; set; } = true; public bool Placed { get; set; } public double Left { get; set; } = -1; public double Top { get; set; } = -1; public double Width { get; set; } = 370; public double Height { get; set; } = 740; }
 public class SchoolTerm { public string Name { get; set; } = ""; public string From { get; set; } = ""; public string To { get; set; } = ""; }
 public class SchoolData
 {
+    public const int LatestSchema=5;
     public int Schema { get; set; } = 1;
     public string YearFrom { get; set; } = "";
     public string YearTo { get; set; } = "";
@@ -141,7 +142,7 @@ public class SchoolData
         }
         foreach (var e in Events) { ParseDate(e.Date); if (e.Time != "") ParseTime(e.Time); if(e.EndTime!=""){Require(e.Time!=""&&ParseTime(e.EndTime)>ParseTime(e.Time),"終了時刻は開始時刻より後にしてください。");} Require(Name(e.Title), "予定名が必要です。"); Require(e.Memo!=null&&e.Memo.Length<=4000,"予定メモは4000文字までです。"); Require(e.ScheduleChanges!=null&&e.ScheduleChanges.Count<=1000&&e.ScheduleChanges.All(x=>x!=null),"予定変更記録が不正です。"); Require(e.ActualCompletedAtUtc==null||e.ActualStartAtUtc.HasValue&&e.ActualCompletedAtUtc>=e.ActualStartAtUtc,"実完了時刻が実開始より前です。"); Require(e.PlannedStartWhenStartedUtc==null||e.ActualStartAtUtc.HasValue,"実開始時の予定記録が不正です。"); }
         foreach (var t in Tasks) { if (t.Due != "") ParseDate(t.Due); Require(Name(t.Title), "タスク名が必要です。"); Require(t.Memo!=null&&t.Memo.Length<=4000,"タスクメモは4000文字までです。"); }
-        Unique(Days.Select(x => x.Date), "日別変更");
+        Unique(Days.Select(x => x.Date), "1日の変更");
         foreach (var x in Days) { var d = ParseDate(x.Date); Require(d >= from && d <= to && (x.Weekday == null || x.Weekday is >= 0 and <= 6) && (x.MaxPeriod==null||x.MaxPeriod is >=1 and <=20) && (x.ProfileId==""||BellProfiles.Any(p=>p.Id==x.ProfileId))&&(!x.UseNormalBells||x.ProfileId==""), "日別変更の日付・曜日を確認してください。"); }
         Unique(Changes.Select(x => (x.Date, x.Period)), "個別変更");
         foreach (var x in Changes)
@@ -151,11 +152,11 @@ public class SchoolData
             if (x.Action == "replace") Require(Groups.Any(g => g.Id == x.GroupId) && x.Kind is "normal" or "exam", "置換授業を確認してください。");
         }
         AcademicSchedule.Validate(this);
-        Unique(Actuals.Select(x => (x.Date, x.Period)), "確定実績");
+        Unique(Actuals.Select(x => (x.Date, x.Period)), "授業の記録");
         foreach (var a in Actuals)
         {
             var d = ParseDate(a.Date); var start = ParseTime(a.Start); var end = ParseTime(a.End);
-            Require(d >= from && d <= to && a.Period >= 1 && Groups.Any(g => g.Id == a.GroupId) && start < end && a.Kind is "normal" or "exam", "確定実績が不正です。");
+            Require(d >= from && d <= to && a.Period >= 1 && Groups.Any(g => g.Id == a.GroupId) && start < end && a.Kind is "normal" or "exam", "授業の実施記録が不正です。");
         }
     }
 }

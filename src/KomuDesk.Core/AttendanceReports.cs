@@ -29,19 +29,19 @@ public static class AttendanceReports
             }
             rows.Add(row.ToArray());
         }
-        return new("出欠簿",headers.ToArray(),rows);
+        return new("出欠簿",headers.ToArray(),rows,2);
     }
     // Blank cells are deliberately no-ops. No formula evaluation, inferred attendance or partial save.
     public static AttendancePasteCell[] ParsePaste(string value,int maxRows,int maxColumns)
     {
         if(value.Length>20000||maxRows<1||maxColumns<1)throw new InvalidDataException("貼付範囲が不正です。");
-        var lines=value.Replace("\r\n","\n").TrimEnd('\r','\n').Split('\n');
+        var lines=PastedTable.Read(value);
         if(lines.Length>maxRows)throw new InvalidDataException("生徒行の範囲を超えています。");
         var result=new List<AttendancePasteCell>();
         int? width=null;
         for(int i=0;i<lines.Length;i++)
         {
-            var cells=lines[i].Split('\t');
+            var cells=lines[i];
             if(cells.Length>maxColumns||width.HasValue&&width.Value!=cells.Length)throw new InvalidDataException("矩形の貼付範囲を確認してください。");
             width=cells.Length;
             for(int j=0;j<cells.Length;j++)

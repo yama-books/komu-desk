@@ -24,7 +24,7 @@ internal sealed partial class DeskWindow
         if(ValidationProfile.PreviewSync||ValidationProfile.Isolated||localGoogleBusy||!GoogleEditBuildEnabled||demo||privateRosterOpen||updateBusy||googleVault==null||googleState?.Session.EditMode!=true)return;
         var initial=googleState;var session=initial.Session;
         if(!session.SelectedIds.Contains(cached.CalendarId))return;
-        var w=Dialog("Google予定の限定編集（検証用）",580,660);w.Owner=owner;
+        var w=Dialog("Google予定の限定編集（検証用）",580,660,false);w.Owner=owner;
         using var auth=new GoogleCalendarClient();
         using var client=new OwnedCalendarEditClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
         var p=new StackPanel{Margin=new Thickness(14)};
@@ -82,7 +82,7 @@ internal sealed partial class DeskWindow
                         var updated=result.Observed.Event;var events=old.Events.Where(x=>x.CalendarId!=updated.CalendarId||x.Id!=updated.Id).ToList();
                         var a=SchoolData.ParseDate(old.From);var z=SchoolData.ParseDate(old.To);if(Enumerable.Range(0,(z-a).Days+1).Any(n=>updated.OnDate(a.AddDays(n))))events.Add(updated);
                         var next=new GoogleState(session,old with{Events=events});googleVault.Save(next);googleState=next;RefreshAutomaticAcademicGoogle();googleStatus="限定編集の反映を確認・年間境界は未変更";Render();
-                    }catch{status.Text+=" ローカル予定の更新に失敗しました。手動同期してください。";}
+                    }catch{status.Text+=" このPCの予定の更新に失敗しました。手動同期してください。";}
                 }
             });
         };

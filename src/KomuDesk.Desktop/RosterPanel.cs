@@ -13,17 +13,17 @@ internal sealed partial class DeskWindow
     private void RosterSettings()=>RosterSettings(false);
     private void RosterSettings(bool wizard,string? initialClass=null)
     {
-        if(updateBusy||localGoogleBusy){MessageBox.Show(management??this,"通信処理中です。終了後に名列を開いてください。");return;}
+        if(updateBusy||localGoogleBusy){MessageBox.Show(Front(),"通信処理中です。終了後に名列を開いてください。");return;}
         bool previous=privateRosterOpen;privateRosterOpen=true;
         try{RosterSettingsCore(wizard,initialClass);}finally{privateRosterOpen=previous;}
     }
     private void RosterSettingsCore(bool wizard,string? initialClass)
     {
-        if(data.Classes.Count==0){MessageBox.Show(management??this,"先に学年とクラスを登録してください。");return;}
+        if(data.Classes.Count==0){MessageBox.Show(Front(),"先に学年とクラスを登録してください。");return;}
         try
         {
             var existing=ReadRoster();var w=Dialog("生徒名列",880,690);
-            var tabs=new TabControl{Margin=new Thickness(12)};var roster=new TabItem{Header="名列"};var paste=new TabItem{Header="従来の貼り付け"};tabs.Items.Add(roster);tabs.Items.Add(paste);
+            var tabs=new TabControl{Margin=new Thickness(12)};var roster=new TabItem{Header="名列"};var paste=new TabItem{Header="表を貼り付け"};tabs.Items.Add(roster);tabs.Items.Add(paste);
             var list=new DockPanel();var top=new StackPanel();
             var filter=new ComboBox{ItemsSource=new[]{new Choice("","全クラス")}.Concat(data.Classes.Select(c=>new Choice(c.Id,(data.Grades.Find(g=>g.Id==c.GradeId)?.Name??"")+" "+c.Name))).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedValue=data.Classes.Any(c=>c.Id==initialClass)?initialClass:"",MinWidth=160};
             var query=new TextBox{MinWidth=200,MinHeight=30};var currentOnly=new CheckBox{Content="本日在籍中のみ",Margin=new Thickness(4)};
@@ -55,18 +55,20 @@ internal sealed partial class DeskWindow
                 var extraEditors=new Dictionary<string,TextBox>();if(pupil.Extra is {Count:>0} extra){var fields=new StackPanel();foreach(var x in extra){var input=new TextBox{Text=x.Value,AcceptsReturn=true,MinHeight=28};extraEditors[x.Key]=input;Field(fields,x.Key,input);}form.Children.Add(new Expander{Header="取り込み済み備考",Content=fields});}
                 Field(form,"出席番号",number);Field(form,"氏名",name);Field(form,"姓カナ",surname);Field(form,"名カナ",given);Field(form,"在籍終了日（最終在籍日、空欄＝在籍中）",end);
                 if(pupil.IdentityHistory is {Length:>0} history)form.Children.Add(new Expander{Header="氏名・出席番号の変更履歴",Content=Text(string.Join("\n",history.Reverse().Select(h=>h.ChangedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")+"  "+h.Number+"番 "+h.Name)),12,false,Muted)});
-                form.Children.Add(Btn("保存",()=>{
+                var done=ProtectFields(editor);
+                void Save(){
                     try
                     {
-                        if(!int.TryParse(number.Text,out int n))throw new InvalidDataException();
+                        if(Agenda.ReadNumber(number.Text) is not int n)throw new InvalidDataException();
                         var until=end.SelectedDate is DateTime z?SchoolData.Iso(z):null;
                         if(until!=null&&string.CompareOrdinal(until,data.YearTo)>0)throw new InvalidDataException();
                         if(until!=null&&ReadAttendance().Any(s=>string.CompareOrdinal(s.Key.Date,until)>0&&Attendance.ReferencesStudent(new[]{s},pupil.Id)))throw new InvalidDataException();
                         var updated=RosterImport.ReviseIdentity(pupil,n,name.Text.Trim(),surname.Text.Trim(),given.Text.Trim(),DateTimeOffset.Now) with{EnrolledTo=until,FullReading=reading.Text.Trim()==""?null:reading.Text.Trim(),SourceCode=sourceCode.Text,Extra=extraEditors.Count==0?null:extraEditors.ToDictionary(x=>x.Key,x=>x.Value.Text)};
-                        var next=existing.Select(s=>s.Id==pupil.Id?updated:s).ToList();SaveRoster(next);existing=next;Refresh();editor.Close();
+                        var next=existing.Select(s=>s.Id==pupil.Id?updated:s).ToList();SaveRoster(next);existing=next;Refresh();done();
                     }
                     catch{MessageBox.Show(editor,"名列・在籍期間または既存出欠記録と競合しています。元データは変更していません。");}
-                }));editor.Content=PageScroll(form);editor.Owner=w;editor.ShowDialog();
+                }
+                var actions=new WrapPanel();Add(actions,Primary("save","保存",Save),Tool("close","キャンセル",editor.Close));form.Children.Add(actions);SubmitOnEnter(form,Save);editor.Content=PageScroll(form);editor.Owner=w;editor.ShowDialog();
             });var transfer=Tool("classes","転籍",()=>{
                 if(grid.SelectedItems.Count!=1||grid.SelectedItem is not RosterDisplay selected)return;
                 var pupil=existing.Single(s=>s.Id==selected.Id);var editor=Dialog("転籍・クラス変更",470,390);editor.Owner=w;var form=new StackPanel{Margin=new Thickness(12)};
@@ -74,13 +76,15 @@ internal sealed partial class DeskWindow
                 var number=new TextBox{Text=pupil.Number.ToString()};var start=new DatePicker{SelectedDate=DateTime.Today};
                 Field(form,"転籍先",cls);Field(form,"新しい出席番号",number);Field(form,"新しい在籍開始日",start);
                 form.Children.Add(Text("旧クラスの出欠記録はそのまま保持し、同一生徒として新しい所属を登録します。",12,false,Muted));
-                form.Children.Add(Btn("転籍を保存",()=>{
-                    try{if(cls.SelectedValue is not string target||!int.TryParse(number.Text,out var n)||start.SelectedDate is not DateTime d||d>SchoolData.ParseDate(data.YearTo))throw new InvalidDataException();
+                var done=ProtectFields(editor);
+                void Save(){
+                    try{if(cls.SelectedValue is not string target||Agenda.ReadNumber(number.Text) is not int n||start.SelectedDate is not DateTime d||d>SchoolData.ParseDate(data.YearTo))throw new InvalidDataException();
                         var next=RosterImport.Transfer(existing,pupil.Id,target,n,SchoolData.Iso(d),ReadAttendance());
                         if(MessageBox.Show(editor,"旧所属を前日で終了し、新所属を登録しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-                        SaveRoster(next);existing=next;Refresh();editor.Close();}
+                        SaveRoster(next);existing=next;Refresh();done();}
                     catch{MessageBox.Show(editor,"転籍先・番号・日付または既存出欠との競合を確認してください。変更していません。");}
-                }));editor.Content=PageScroll(form);editor.ShowDialog();
+                }
+                var actions=new WrapPanel();Add(actions,Primary("save","転籍を保存",Save),Tool("close","キャンセル",editor.Close));form.Children.Add(actions);SubmitOnEnter(form,Save);editor.Content=PageScroll(form);editor.ShowDialog();
             });
             var advanced=new WrapPanel();Add(advanced,transfer,delete);
             var footer=new StackPanel();Add(bar,Primary("spreadsheet","名列取り込み",()=>{GenericRosterPreview(w);existing=ReadRoster();Refresh();}),edit,Tool("close","閉じる",w.Close));
@@ -92,7 +96,7 @@ internal sealed partial class DeskWindow
             paste.Content=RosterPasteView(w,()=>existing,rows=>{SaveRoster(rows);existing=rows;Refresh();tabs.SelectedItem=roster;});
             Refresh();if(wizard)tabs.SelectedItem=paste;w.Content=tabs;w.ShowDialog();
         }
-        catch{MessageBox.Show(management??this,"名列を読み込めませんでした。既存ファイルは上書きしていません。");}
+        catch{MessageBox.Show(Front(),"名列を読み込めませんでした。既存ファイルは上書きしていません。");}
     }
     private void CheckRosterWorkspace(Button open,string classId)
     {
@@ -180,7 +184,7 @@ internal sealed partial class DeskWindow
         manualClass.ItemsSource=data.Classes.Where(c=>c.GradeId==(grade.SelectedValue as string)).Select(c=>new Choice(c.Id,c.Name)).ToArray();
         manual.Children.Add(Tool("add","追加する生徒を入力欄に入れる",()=>{
             var id=manualClass.SelectedValue as string;var cls=data.Classes.Find(c=>c.Id==id&&c.GradeId==(grade.SelectedValue as string));
-            if(cls==null||!int.TryParse(manualNumber.Text.Trim(),out var n)||n<1||n>9999||string.IsNullOrWhiteSpace(manualName.Text)){status.Text="クラス・出席番号・氏名を入力してください。";return;}
+            if(cls==null||Agenda.ReadNumber(manualNumber.Text) is not int n||n<1||n>9999||string.IsNullOrWhiteSpace(manualName.Text)){status.Text="クラス・出席番号・氏名を入力してください。";return;}
             if(new[]{manualName.Text,manualSurname.Text,manualGiven.Text}.Any(t=>t.Contains('\t')||t.Contains('\r')||t.Contains('\n'))){status.Text="氏名・カナには改行やタブを入れないでください。";return;}
             var code=RosterImport.NormalizeCode(cls.Name);
             if(string.IsNullOrWhiteSpace(code)||code.Contains('\t')||code.Contains('\r')||code.Contains('\n')){status.Text="クラス名を確認してください。";return;}

@@ -35,14 +35,14 @@ internal sealed partial class DeskWindow
     private static FrameworkElement FormLayout(string title,string hint,Panel fields,Panel actions)
     {
         var root=new DockPanel{Margin=new Thickness(16)};
-        var header=new StackPanel{Margin=new Thickness(0,0,0,10)};Add(header,Text(title,20,true),Text(hint,12,false,Muted));
+        var header=new StackPanel{Margin=new Thickness(0,0,0,10)};header.Children.Add(Text(title,20,true));if(hint!="")header.Children.Add(Text(hint,12,false,Muted));
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
         var footer=new StackPanel{Margin=new Thickness(0,6,0,0)};Add(footer,Rule(),actions);DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         root.Children.Add(PageScroll(CardBox(fields)));return root;
     }
     private static Action ProtectDraft(Window w,Func<bool> dirty)
     {
-        bool accepted=false;
+        bool accepted=false;TrackDraft(w,()=>!accepted&&dirty());
         w.Closing+=(_,e)=>{if(!accepted&&dirty()&&MessageBox.Show(w,"未保存の変更があります。保存せず閉じますか？","変更の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)e.Cancel=true;};
         return ()=>{accepted=true;w.Close();};
     }
@@ -78,18 +78,39 @@ internal sealed partial class DeskWindow
     {
         var original=id==null?new LocalEvent{Date=SchoolData.Iso(day)}:data.Events.Single(x=>x.Id==id);
         var title=new TextBox{Text=original.Title,FontSize=16,MinHeight=40};var date=new DatePicker{SelectedDate=SchoolData.ParseDate(original.Date)};
-        var time=TimeField(original.Time);var end=TimeField(original.EndTime);var allDay=new CheckBox{Content="終日",IsChecked=original.Time==""};AutomationProperties.SetName(allDay,"終日");
+        var time=TimeField(original.Time);var end=TimeField(original.EndTime,()=>ReadMinute(time.Text));var allDay=new CheckBox{Content="終日",IsChecked=original.Time==""};AutomationProperties.SetName(allDay,"終日");
         time.IsEnabled=end.IsEnabled=allDay.IsChecked!=true;allDay.Checked+=(_,_)=>{time.IsEnabled=end.IsEnabled=false;};allDay.Unchecked+=(_,_)=>{time.IsEnabled=end.IsEnabled=true;};
         var error=Text("",12,false,LateTone.Accent);var fields=new StackPanel();
         var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,LocalTone.Accent);fields.Children.Add(FormPreview("calendar-day",LocalTone,previewTitle,previewDetail));Field(fields,"予定名",title);Field(fields,"日付",date);fields.Children.Add(DateShortcuts(date));if(cancelInline!=null)fields.Children.Add(CalendarDraftContext(date));fields.Children.Add(allDay);var times=new Grid();times.ColumnDefinitions.Add(new ColumnDefinition());times.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(12)});times.ColumnDefinitions.Add(new ColumnDefinition());
         var fromTime=new StackPanel();Field(fromTime,"開始時刻",time);var toTime=new StackPanel();Field(toTime,"終了時刻（任意）",end);Grid.SetColumn(toTime,2);times.Children.Add(fromTime);times.Children.Add(toTime);fields.Children.Add(times);
-        fields.Children.Add(Text("直接入力・15分刻みの選択。終了空欄は従来の同期時間を使用。",11,false,Muted));var timeButtons=new WrapPanel();foreach(var value in new[]{"08:30","12:00","15:30","17:00"})timeButtons.Children.Add(WidgetButton(value,value,()=>{allDay.IsChecked=false;time.IsEnabled=true;time.Text=value;}));fields.Children.Add(timeButtons);
+        // Moving the start keeps the length, unless the end was changed as well.
+        int? began=ReadMinute(time.Text);string known=end.Text;
+        void Follow()
+        {
+            if(ReadMinute(time.Text) is not int start||start==began)return;
+            if(began is int old&&end.Text==known&&ReadMinute(end.Text) is int finish&&finish>old&&finish+start-old<1440)end.Text=FormattableString.Invariant($"{(finish+start-old)/60:00}:{(finish+start-old)%60:00}");
+            began=start;known=end.Text;
+        }
+        time.LostKeyboardFocus+=(_,_)=>{if(!time.IsKeyboardFocusWithin)Follow();};time.DropDownClosed+=(_,_)=>Follow();
+        end.LostKeyboardFocus+=(_,_)=>{if(!end.IsKeyboardFocusWithin)known=end.Text;};end.DropDownClosed+=(_,_)=>known=end.Text;
+        var timeButtons=new WrapPanel();fields.Children.Add(timeButtons);
+        // The periods of the chosen date fill both times at once.
+        void TimeButtons()
+        {
+            timeButtons.Children.Clear();void Quick(string label,string from,string to)=>timeButtons.Children.Add(WidgetButton(label,label,()=>{allDay.IsChecked=false;time.Text=from;end.Text=to;began=ReadMinute(from);known=to;}));
+            if(date.SelectedDate is DateTime chosen)foreach(var bell in SchoolSetup.BellsFor(data,data.Days.Find(x=>x.Date==SchoolData.Iso(chosen)),chosen).OrderBy(b=>b.Number))Quick(bell.Number+"限",bell.Start,bell.End);
+            Quick("15:30","15:30","");Quick("17:00","17:00","");
+        }
+        TimeButtons();date.SelectedDateChanged+=(_,_)=>TimeButtons();
+        var repeat=new ComboBox{ItemsSource=EventSeries.Rules.Select(r=>new Choice(r.Id,r.Label)).ToArray(),DisplayMemberPath="Label",SelectedValuePath="Id",SelectedIndex=0};var until=new DatePicker();
+        var untilPanel=new StackPanel{Visibility=Visibility.Collapsed};var repeatNote=Text("",12,false,Muted);string Rule()=>id==null?repeat.SelectedValue as string??"":"";
+        if(id==null){Field(fields,"くり返し",repeat);Field(untilPanel,"いつまで",until);untilPanel.Children.Add(repeatNote);fields.Children.Add(untilPanel);}
         var memo=new TextBox{Text=original.Memo,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=76,MaxLength=4000,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         var shareMemo=new CheckBox{Content="Google同期時にこのメモも共有",IsChecked=original.ShareMemo,FontSize=12};
-        var memoPanel=new StackPanel();Field(memoPanel,"メモ",memo);Add(memoPanel,shareMemo,Text("共有しないメモはローカルのみ。共有解除でGoogleのメモは消えません。",11,false,Muted));
+        var memoPanel=new StackPanel();Field(memoPanel,"メモ",memo);Add(memoPanel,shareMemo,Text("共有しないメモは、このPCだけに保存します。あとで共有をやめても、Googleに送ったメモは消えません。",11,false,Muted));
         var memoExpander=new Expander{Header=MemoHeader(original.Memo),Content=memoPanel,IsExpanded=false,Margin=new Thickness(0,5,0,3)};memo.TextChanged+=(_,_)=>memoExpander.Header=MemoHeader(memo.Text);fields.Children.Add(memoExpander);
         var syncPanel=new StackPanel();var syncFields=AddLocalSyncFields(syncPanel,id,allDay.IsChecked==true);
-        if(syncFields!=null){var options=new Expander{Header=syncFields.Enabled.IsChecked==true?"Google同期 · ON":"Google同期 · OFF",Content=syncPanel,IsExpanded=false};void SyncCaption()=>options.Header=syncFields.Enabled.IsChecked==true?"Google同期 · ON":"Google同期 · OFF";syncFields.Enabled.Checked+=(_,_)=>SyncCaption();syncFields.Enabled.Unchecked+=(_,_)=>SyncCaption();fields.Children.Add(options);}
+        Expander? syncOptions=null;if(syncFields!=null){var options=syncOptions=new Expander{Header=syncFields.Enabled.IsChecked==true?"Google同期 · ON":"Google同期 · OFF",Content=syncPanel,IsExpanded=false};void SyncCaption()=>options.Header=syncFields.Enabled.IsChecked==true?"Google同期 · ON":"Google同期 · OFF";syncFields.Enabled.Checked+=(_,_)=>SyncCaption();syncFields.Enabled.Unchecked+=(_,_)=>SyncCaption();fields.Children.Add(options);}
         if(id!=null)
         {
             var timing=new StackPanel();string LocalStamp(DateTimeOffset? value)=>value?.ToLocalTime().ToString("M/d HH:mm")??"未記録";
@@ -101,32 +122,67 @@ internal sealed partial class DeskWindow
             fields.Children.Add(new Expander{Header="時間の記録",Content=timing,IsExpanded=false});
         }
         fields.Children.Add(error);
-        string CurrentTime()=>allDay.IsChecked==true?"":Agenda.NormalizeTime(time.Text)??time.Text.Trim();
-        string CurrentEnd()=>allDay.IsChecked==true?"":Agenda.NormalizeTime(end.Text)??end.Text.Trim();
+        string CurrentTime()=>allDay.IsChecked==true?"":Agenda.ReadTime(time.Text)??time.Text.Trim();
+        string CurrentEnd()=>allDay.IsChecked==true?"":Agenda.ReadTime(end.Text)??end.Text.Trim();
         void Preview(){previewTitle.Text=string.IsNullOrWhiteSpace(title.Text)?"新しい予定":title.Text.Trim();previewDetail.Text=(date.SelectedDate is DateTime x?DayText(x):"日付未選択")+" · "+(allDay.IsChecked==true?"終日":time.Text==""?"時刻未入力":time.Text+(end.Text==""?"":"〜"+end.Text));error.Text="";}
+        void Repeat()
+        {
+            bool on=Rule()!="";untilPanel.Visibility=on?Visibility.Visible:Visibility.Collapsed;if(syncOptions!=null)syncOptions.Visibility=on?Visibility.Collapsed:Visibility.Visible;error.Text="";
+            if(!on||date.SelectedDate is not DateTime first)return;if(until.SelectedDate==null){until.SelectedDate=first.AddDays(Rule() is "day" or "weekday"?4:28);return;}
+            try{var dates=EventSeries.Dates(first,until.SelectedDate.Value,Rule());repeatNote.Text=dates.Count+"件を登録します（"+DayText(dates[0])+" ～ "+DayText(dates[^1])+"）"+(syncFields==null?"":"。くり返す予定はこのPCだけに保存します。");}
+            catch(ArgumentException ex){repeatNote.Text=ex.Message;}
+        }
+        repeat.SelectionChanged+=(_,_)=>Repeat();until.SelectedDateChanged+=(_,_)=>Repeat();date.SelectedDateChanged+=(_,_)=>Repeat();
         title.TextChanged+=(_,_)=>Preview();date.SelectedDateChanged+=(_,_)=>Preview();time.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>Preview()));time.SelectionChanged+=(_,_)=>Preview();end.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>Preview()));end.SelectionChanged+=(_,_)=>Preview();allDay.Checked+=(_,_)=>Preview();allDay.Unchecked+=(_,_)=>Preview();Preview();
-        title.Loaded+=(_,_)=>{if(!demo)title.Focus();};
-        guard?.Invoke(()=>title.Text.Trim()!=original.Title||date.SelectedDate!=SchoolData.ParseDate(original.Date)||CurrentTime()!=original.Time||CurrentEnd()!=original.EndTime||memo.Text!=original.Memo||shareMemo.IsChecked!=original.ShareMemo||syncFields!=null&&(syncFields.Enabled.IsChecked==true)!=(syncFields.Original?.Enabled??false));
+        SubmitOnEnter(fields,Save,title);
+        guard?.Invoke(()=>title.Text.Trim()!=original.Title||Rule()!=""||date.SelectedDate!=SchoolData.ParseDate(original.Date)||CurrentTime()!=original.Time||CurrentEnd()!=original.EndTime||memo.Text!=original.Memo||shareMemo.IsChecked!=original.ShareMemo||syncFields!=null&&(syncFields.Enabled.IsChecked==true)!=(syncFields.Original?.Enabled??false));
         // DatePicker commits native typed date on focus loss; do not silently accept invalid text.
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
         void Save()
         {
             if(string.IsNullOrWhiteSpace(title.Text)){error.Text="予定名を入力してください。";title.Focus();return;}
             if(date.SelectedDate is not DateTime d){error.Text="日付を選択してください。";date.Focus();return;}
-            string t=CurrentTime();if(allDay.IsChecked!=true&&Agenda.Minute(t)==null){error.Text="0:00〜23:59 の時刻を入力してください（例 9:30）。";time.Focus();return;}
+            Follow();string t=CurrentTime();if(allDay.IsChecked!=true&&Agenda.Minute(t)==null){error.Text="0:00〜23:59 の時刻を入力してください（例 9:30）。";time.Focus();return;}
             string finish=CurrentEnd();if(finish!=""&&(Agenda.Minute(finish) is not int m||Agenda.Minute(t) is not int start||m<=start)){error.Text="終了時刻は同日の開始時刻より後にしてください。";end.Focus();return;}
             var draft=data.Clone();var item=id==null?new LocalEvent():draft.Events.Single(x=>x.Id==id);item.Title=title.Text.Trim();item.Date=SchoolData.Iso(d);item.Time=t;item.EndTime=finish;item.Memo=memo.Text;item.ShareMemo=shareMemo.IsChecked==true;
+            if(Rule()!="")
+            {
+                if(until.SelectedDate is not DateTime last){error.Text="いつまでくり返すかを選んでください。";until.Focus();return;}
+                IReadOnlyList<DateTime> dates;try{dates=EventSeries.Dates(d,last,Rule());}catch(ArgumentException ex){error.Text=ex.Message;return;}
+                var now=DateTimeOffset.Now;
+                foreach(var each in dates){var copy=new LocalEvent{Title=item.Title,Date=SchoolData.Iso(each),Time=t,EndTime=finish,Memo=item.Memo,ShareMemo=item.ShareMemo};EventTiming.Register(copy,now,TimeZoneInfo.Local);draft.Events.Add(copy);}
+                ApplyAutomatic(draft);if(Commit(draft))close();return;
+            }
             if(!ValidateLocalSync(syncFields,item,out var syncError)){error.Text=syncError;return;}
             if(id==null){EventTiming.Register(item,DateTimeOffset.Now,TimeZoneInfo.Local);draft.Events.Add(item);}
             else try{EventTiming.RecordScheduleChange(original,item,DateTimeOffset.Now,TimeZoneInfo.Local);}catch(InvalidDataException ex){error.Text=ex.Message;return;}
             ApplyAutomatic(draft);
             if(Commit(draft)){AfterLocalSave(syncFields,item);close();}
         }
-        var save=Primary("save","保存",Save);save.IsDefault=true;actions.Children.Add(save);
+        var save=Primary("save","保存",Save);actions.Children.Add(save);
         if(syncFields!=null){save.ToolTip="保存（Google同期設定に従います）";}
-        if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(activeLocalSyncId==id){error.Text="この予定の同期中です。";return;}if(MessageBox.Show(management??this,"このローカル予定を削除しますか？"+(localGoogleSync?.Links.ContainsKey(id)==true?"\nGoogle側の予定は削除しません。":""),"確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var draft=data.Clone();draft.Events.RemoveAll(x=>x.Id==id);if(Commit(draft))close();}));
-        var cancel=Tool("close","取消",()=>{if(cancelInline!=null){cancelInline();return;}var owner=Window.GetWindow(fields);if(owner!=null&&owner!=this)owner.Close();});actions.Children.Add(cancel);
-        return FormLayout(id==null?"予定を追加":"予定を編集",syncFields==null?"このPCだけに保存する予定です。":"ローカル保存を優先し、選択時はGoogleにも同期します。",fields,actions);
+        if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(DeleteEvent(id,Window.GetWindow(fields)))close();}));
+        var cancel=Tool("close","キャンセル",()=>{if(cancelInline!=null){cancelInline();return;}var owner=Window.GetWindow(fields);if(owner!=null&&owner!=this)owner.Close();});actions.Children.Add(cancel);
+        return FormLayout(id==null?"予定を追加":"予定を編集",syncFields==null?"":"まずこのPCに保存し、選んだときだけGoogleにも送ります。",fields,actions);
+    }
+    private bool DeleteEvent(string id,Window? owner=null)
+    {
+        var item=data.Events.Find(x=>x.Id==id);if(item==null)return false;owner??=Front();bool linked=false;
+        var all=EventSeries.Members(data,item).ToArray();var later=all.Where(x=>string.CompareOrdinal(x.Date,item.Date)>=0).ToArray();
+        LocalEvent[]? chosen=null;string Google(IEnumerable<LocalEvent> list)=>(linked=list.Any(x=>localGoogleSync?.Links.ContainsKey(x.Id)==true))?"\nGoogle側の予定は削除しません。":"";
+        // An ordinary entry is removed at once and can be taken back; only a Google copy needs a word first.
+        if(all.Length<2){var note=Google(all);if(!linked||MessageBox.Show(owner,"「"+item.Title+"」を削除しますか？"+note,"予定の削除",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)chosen=all;}
+        else
+        {
+            var w=Dialog("予定の削除",430,330);w.Owner=owner;var p=new StackPanel{Margin=new Thickness(18)};
+            Add(p,Text(item.Title,17,true),Text(DayText(SchoolData.ParseDate(item.Date))+" · いっしょに登録した同じ名前の予定が、ほかに"+(all.Length-1)+"件あります。"+Google(all),12,false,Muted));var buttons=new StackPanel{Margin=new Thickness(0,12,0,0)};
+            void Pick(string label,LocalEvent[] list){var b=Tool("trash",label,()=>{chosen=list;w.Close();});b.HorizontalContentAlignment=HorizontalAlignment.Left;buttons.Children.Add(b);}
+            Pick("この日だけ削除",new[]{item});if(later.Length>1&&later.Length<all.Length)Pick($"この日以降の{later.Length}件を削除",later);Pick($"すべての{all.Length}件を削除",all);
+            var cancel=Tool("close","キャンセル",w.Close);cancel.HorizontalContentAlignment=HorizontalAlignment.Left;buttons.Children.Add(cancel);p.Children.Add(buttons);w.Content=PageScroll(p);w.ShowDialog();
+        }
+        if(chosen==null)return false;
+        if(chosen.Any(x=>x.Id==activeLocalSyncId)){MessageBox.Show(owner,"この予定の同期中です。少し待ってから削除してください。");return false;}
+        var ids=chosen.Select(x=>x.Id).ToHashSet();var draft=data.Clone();draft.Events.RemoveAll(x=>ids.Contains(x.Id));return CommitDelete(draft,"「"+item.Title+"」"+(ids.Count>1?ids.Count+"件":"")+"を削除しました");
     }
     private static FrameworkElement MemoHeader(string memo)
     {
@@ -148,7 +204,7 @@ internal sealed partial class DeskWindow
         string CurrentDue()=>noDue.IsChecked==true?"":date.SelectedDate.HasValue?SchoolData.Iso(date.SelectedDate.Value):"";
         void Preview(){previewTitle.Text=string.IsNullOrWhiteSpace(title.Text)?"新しいタスク":title.Text.Trim();previewDetail.Text=(noDue.IsChecked==true?"期限なし":date.SelectedDate is DateTime d?DayText(d):"期限未選択")+(done.IsChecked==true?" · 完了":" · 未完了");error.Text="";}
         title.TextChanged+=(_,_)=>Preview();date.SelectedDateChanged+=(_,_)=>Preview();noDue.Checked+=(_,_)=>Preview();noDue.Unchecked+=(_,_)=>Preview();done.Checked+=(_,_)=>Preview();done.Unchecked+=(_,_)=>Preview();Preview();
-        title.Loaded+=(_,_)=>{if(!demo)title.Focus();};
+        SubmitOnEnter(fields,Save,title);
         guard?.Invoke(()=>title.Text.Trim()!=original.Title||CurrentDue()!=original.Due||done.IsChecked!=original.Done||memo.Text!=original.Memo||(noDue.IsChecked!=true&&!date.SelectedDate.HasValue));
         var actions=new WrapPanel();
         void Save()
@@ -158,9 +214,9 @@ internal sealed partial class DeskWindow
             var draft=data.Clone();var item=id==null?new Todo():draft.Tasks.Single(x=>x.Id==id);item.Title=title.Text.Trim();item.Due=CurrentDue();item.Done=done.IsChecked==true;item.Memo=memo.Text;if(id==null)draft.Tasks.Add(item);
             if(Commit(draft,syncTasks:true))close();
         }
-        var save=Primary("save","保存",Save);save.IsDefault=true;actions.Children.Add(save);
-        if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(MessageBox.Show(management??this,"このタスクを削除しますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;var draft=data.Clone();draft.Tasks.RemoveAll(x=>x.Id==id);if(Commit(draft))close();}));
-        var cancel=Tool("close","取消",()=>{if(cancelInline!=null){cancelInline();return;}var owner=Window.GetWindow(fields);if(owner!=null&&owner!=this)owner.Close();});cancel.IsCancel=cancelInline==null;actions.Children.Add(cancel);
-        return FormLayout(id==null?"タスクを追加":"タスクを編集","期限と完了状態はカレンダーにも反映します。",fields,actions);
+        var save=Primary("save","保存",Save);actions.Children.Add(save);
+        if(id!=null)actions.Children.Add(Tool("trash","削除",()=>{if(DeleteTask(id))close();}));
+        var cancel=Tool("close","キャンセル",()=>{if(cancelInline!=null){cancelInline();return;}var owner=Window.GetWindow(fields);if(owner!=null&&owner!=this)owner.Close();});actions.Children.Add(cancel);
+        return FormLayout(id==null?"タスクを追加":"タスクを編集","",fields,actions);
     }
 }

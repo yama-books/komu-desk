@@ -59,7 +59,7 @@ internal sealed partial class DeskWindow
             enabled.IsEnabled=available||LocalGoogleReady&&old!=null;
             if(initial)enabled.IsChecked=old?.Enabled??(id==null&&settings.DefaultEnabled&&choices.Any(c=>c.Id==settings.DefaultCalendar)&&available);
             if(!available&&old==null)enabled.IsChecked=false;
-            reason.Text=!LocalGoogleReady?"Google連携で書き込み権限を有効にしてください。":choices.Length==0?"所有するカレンダーが取得できていません。Google連携でアカウント・カレンダー一覧を確認してください。":old!=null&&calendar.SelectedIndex<0?"以前の同期先にアクセスできません。チェックを外せばローカル保存できます。":old==null&&calendar.SelectedValue is string id2&&!googleState!.Session.SelectedIds.Contains(id2)?"同期先を選択して保存すると、そのカレンダーも同期対象になります。":"";
+            reason.Text=!LocalGoogleReady?"Google連携で書き込み権限を有効にしてください。":choices.Length==0?"所有するカレンダーが取得できていません。Google連携でアカウント・カレンダー一覧を確認してください。":old!=null&&calendar.SelectedIndex<0?"以前の同期先にアクセスできません。チェックを外せばこのPCだけに保存できます。":old==null&&calendar.SelectedValue is string id2&&!googleState!.Session.SelectedIds.Contains(id2)?"同期先を選択して保存すると、そのカレンダーも同期対象になります。":"";
             open.Visibility=reason.Text==""?Visibility.Collapsed:Visibility.Visible;
             Toggle();
         }
@@ -69,7 +69,7 @@ internal sealed partial class DeskWindow
         Refresh(true);
         return new(enabled,calendar,duration,remember,old);
     }
-    private static string LocalSyncStatus(string state)=>state switch{"synced"=>"同期済み","pending"=>"同期待ち","conflict"=>"同期要確認","disabled"=>"ローカルのみ",_=>"同期要確認"};
+    private static string LocalSyncStatus(string state)=>state switch{"synced"=>"同期済み","pending"=>"同期待ち","conflict"=>"同期要確認","disabled"=>"このPCのみ",_=>"同期要確認"};
     private GoogleEditDraft LocalDraft(LocalEvent e,int minutes)
     {
         var day=SchoolData.ParseDate(e.Date);
@@ -86,7 +86,7 @@ internal sealed partial class DeskWindow
         if(activeLocalSyncId==item.Id){error="この予定の同期中です。終了後に編集してください。";return false;}
         if(fields.Enabled.IsChecked!=true)return true;
         if(!ValidationProfile.AllowsTitle(item.Title)){error="検収版では「KOMU DESK 架空同期検査」「KOMU DESK 架空同期検査（更新）」「KOMU DESK 架空同期検査（時刻）」だけ送信できます。";return false;}
-        if(!LocalGoogleReady||privateRosterOpen||updateBusy||fields.Calendar.SelectedValue is not string cal||(!googleState!.Session.SelectedIds.Contains(cal)&&googleState.Session.SelectedIds.Count>=20)||!OwnedSyncChoices().Any(c=>c.Id==cal)||localGoogleSync!.Links.TryGetValue(item.Id,out var currentLink)&&currentLink.CalendarId!=cal){error="同期先・権限を確認するか、チェックを外してローカルに保存してください。";return false;}
+        if(!LocalGoogleReady||privateRosterOpen||updateBusy||fields.Calendar.SelectedValue is not string cal||(!googleState!.Session.SelectedIds.Contains(cal)&&googleState.Session.SelectedIds.Count>=20)||!OwnedSyncChoices().Any(c=>c.Id==cal)||localGoogleSync!.Links.TryGetValue(item.Id,out var currentLink)&&currentLink.CalendarId!=cal){error="同期先・権限を確認するか、チェックを外してこのPCだけに保存してください。";return false;}
         try{OwnedCalendarEditClient.ValidateDraft(LocalDraft(item,fields.Duration.SelectedItem is int n?n:60));return true;}
         catch{error="Googleへ同期する予定名・時刻を確認してください。";return false;}
     }
@@ -104,15 +104,15 @@ internal sealed partial class DeskWindow
                 if(!demo)LocalGoogleSyncVault.Save(state);localGoogleSync=state;return;
             }
             string cal=(string)fields.Calendar.SelectedValue;
-            if(!EnsureLocalCalendarSelected(cal)){googleStatus="ローカル保存済み・同期先を保存できません。";return;}
-            if(old!=null&&old.CalendarId!=cal){googleStatus="ローカル保存済み・以前の同期先と異なるため送信しません。";return;}
+            if(!EnsureLocalCalendarSelected(cal)){googleStatus="このPCに保存済み・同期先を保存できません。";return;}
+            if(old!=null&&old.CalendarId!=cal){googleStatus="このPCに保存済み・以前の同期先と異なるため送信しません。";return;}
             var link=old==null?new LocalGoogleLink(cal,Guid.NewGuid().ToString("N"),minutes,true,"pending",null):old with{Minutes=minutes,Enabled=true,Status="pending"};
             state.Links[item.Id]=link;
             if(!demo)LocalGoogleSyncVault.Save(state);localGoogleSync=state; // durable intent before any network
             var draft=LocalDraft(item,minutes);
             if(!demo){localSyncQueue.Enqueue(new(item.Id,link,draft));_=DrainLocalGoogleQueueAsync();}
         }
-        catch{googleStatus="ローカル保存済み・同期情報を保存できません。Googleには送信していません。";}
+        catch{googleStatus="このPCに保存済み・同期情報を保存できません。Googleには送信していません。";}
     }
     private async Task DrainLocalGoogleQueueAsync()
     {
@@ -145,12 +145,12 @@ internal sealed partial class DeskWindow
         var initial=googleState!;
         try
         {
-            googleStatus="ローカル予定を同期中";using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            googleStatus="予定を同期中";using var ct=new CancellationTokenSource(TimeSpan.FromSeconds(90));
             using var auth=new GoogleCalendarClient();using var client=new OwnedCalendarEditClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
             var access=await auth.EditAccessAsync(initial.Session,ct.Token);
             // Recheck immediately before write, after asynchronous credential refresh.
             var current=localGoogleSync?.Links.GetValueOrDefault(localId);
-            if(localSyncCancel||!LocalGoogleReady||!AutomaticTaskRequestAllowed(request)||privateRosterOpen||updateBusy||googleState!=initial||current==null||!current.Enabled||current.Status!="pending"||current.CalendarId!=link.CalendarId||current.EventId!=link.EventId||!OwnedSyncChoices().Any(c=>c.Id==link.CalendarId)||DraftForSyncKey(localId,current)!=draft){googleStatus="ローカル保存済み・送信条件が変わりました。同期待ちを確認してください。";return;}
+            if(localSyncCancel||!LocalGoogleReady||!AutomaticTaskRequestAllowed(request)||privateRosterOpen||updateBusy||googleState!=initial||current==null||!current.Enabled||current.Status!="pending"||current.CalendarId!=link.CalendarId||current.EventId!=link.EventId||!OwnedSyncChoices().Any(c=>c.Id==link.CalendarId)||DraftForSyncKey(localId,current)!=draft){googleStatus="このPCに保存済み・送信条件が変わりました。同期待ちを確認してください。";return;}
             if(request.LegacyTitleOnly&&(!LegacyTaskMigrationAvailable||current!=link||LegacyTaskTitleDraft(localId,current)!=draft)){googleStatus="旧表記の確認内容が変わりました。再確認してください。";return;}
             // The migration has a verified prior and exactly matching dates, so the existing
             // conditional PATCH path can only alter summary. A missing remote is not recreated.
@@ -161,7 +161,7 @@ internal sealed partial class DeskWindow
             bool changed=latest.Enabled&&DraftForSyncKey(localId,latest)!=draft;
             state.Links[localId]=latest with{Status=!latest.Enabled?"disabled":result.State=="conflict"?"conflict":ok&&!changed?"synced":"pending",Last=ok?result.Observed:link.Last};
             LocalGoogleSyncVault.Save(state);localGoogleSync=state;
-            googleStatus=ok?"ローカル予定をGoogleに同期しました":result.State=="conflict"?"Google側の変更と競合しました。上書きしていません。":"ローカル保存済み・同期待ち。一括同期の「同期待ちだけ」で確認・再送できます。";
+            googleStatus=ok?"予定をGoogleに同期しました":result.State=="conflict"?"Google側の変更と競合しました。上書きしていません。":"このPCに保存済み・同期待ち。一括同期の「同期待ちだけ」で確認・再送できます。";
             if(ok&&result.Observed is {} observed&&googleState==initial&&initial.Snapshot is {} cache)
             {
                 var events=cache.Events.Where(e=>e.CalendarId!=link.CalendarId||e.Id!=link.EventId).ToList();
@@ -169,7 +169,7 @@ internal sealed partial class DeskWindow
                 var next=initial with{Snapshot=cache with{Events=events}};googleVault!.Save(next);googleState=next;RefreshAutomaticAcademicGoogle();
             }
         }
-        catch{googleStatus="ローカル保存済み・同期結果未確認。同期待ちを確認・再送できます。";}
+        catch{googleStatus="このPCに保存済み・同期結果未確認。同期待ちを確認・再送できます。";}
         finally{try{Render();refreshManagement?.Invoke();}catch{}}
     }
     private IEnumerable<KeyValuePair<string,LocalGoogleLink>> ExistingWriteLinks()

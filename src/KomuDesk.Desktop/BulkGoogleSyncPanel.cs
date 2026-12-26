@@ -85,7 +85,7 @@ internal sealed partial class DeskWindow
         var preferred=legacyTitleOnly?calendars.FirstOrDefault(c=>BuildLegacyTaskRows(c.Id).Count>0)?.Id:retryOnly?calendars.FirstOrDefault(c=>localGoogleSync!.Links.Values.Any(l=>l.Enabled&&l.Status=="pending"&&l.CalendarId==c.Id))?.Id:localGoogleSync!.DefaultCalendar;
         var choose=new ComboBox{ItemsSource=calendars,DisplayMemberPath="Name",SelectedValuePath="Id",SelectedValue=preferred,MinHeight=34};
         if(choose.SelectedIndex<0&&choose.Items.Count==1)choose.SelectedIndex=0;
-        var events=new CheckBox{Content="既存のローカル予定",IsChecked=true};var tasks=new CheckBox{Content="既存のタスク（完了済み含む）",IsChecked=true};
+        var events=new CheckBox{Content="このPCにある予定",IsChecked=true};var tasks=new CheckBox{Content="既存のタスク（完了済み含む）",IsChecked=true};
         var pendingOnly=new CheckBox{Content="同期待ちだけ（再送の確認）",IsChecked=retryOnly,IsEnabled=!retryOnly};
         var date=new DatePicker{SelectedDate=DateTime.Today};var remember=new CheckBox{Content="このカレンダーを今後の予定同期先にする",IsChecked=!retryOnly,IsEnabled=!retryOnly};
         var note=Text("Googleカレンダーでは □ 未完了・✓ 完了の終日予定として表示します。期限なしは指定日に表示（元の期限は不変）。以前と異なる同期先には複製しません。",12,false,Muted);note.TextWrapping=TextWrapping.Wrap;

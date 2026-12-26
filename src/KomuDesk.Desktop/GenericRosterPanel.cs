@@ -17,24 +17,26 @@ internal sealed partial class DeskWindow
     private sealed class ImportStep
     {
         internal readonly Border Card, Number;
-        internal readonly TextBlock State, Digit;
+        internal readonly TextBlock State, Digit, Help;
+        private readonly string number;
         private readonly string accessibleTitle;
         internal readonly DockPanel Body=new();
         internal ImportStep(int number,string title,string help)
         {
-            accessibleTitle=number+" "+title;
-            Digit=Text(number.ToString(),20,true,White);Digit.TextAlignment=TextAlignment.Center;
-            Number=new Border{Width=38,Height=38,CornerRadius=new CornerRadius(19),Background=Ink,Child=Digit,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,0,12,0)};
+            accessibleTitle=number+" "+title;this.number=number.ToString();
+            Digit=Text(number.ToString(),15,true,White);Digit.TextAlignment=TextAlignment.Center;
+            Number=new Border{Width=28,Height=28,CornerRadius=new CornerRadius(14),Background=Ink,Child=Digit,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,0)};Digit.VerticalAlignment=VerticalAlignment.Center;
             State=Text("",12,true,Muted);State.Margin=new Thickness(12,0,0,0);State.VerticalAlignment=VerticalAlignment.Top;
             var header=new DockPanel{Margin=new Thickness(0,0,0,10)};
             DockPanel.SetDock(Number,Dock.Left);DockPanel.SetDock(State,Dock.Right);Add(header,Number,State);
-            var labels=new StackPanel();Add(labels,Text(title,19,true),Text(help,12,false,Muted));header.Children.Add(labels);
+            var labels=new StackPanel();labels.VerticalAlignment=VerticalAlignment.Center;Help=Text(help,12,false,Muted);State.Visibility=Visibility.Collapsed;Add(labels,Text(title,16,true),Help);labels.ToolTip=help;header.Children.Add(labels);
             var inner=new DockPanel();DockPanel.SetDock(header,Dock.Top);Add(inner,header,Body);
             Card=new Border{Background=White,BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=new Thickness(14,12,14,12),Margin=new Thickness(0,0,0,8),Child=inner};
         }
         internal void SetState(string state,bool active,bool done)
         {
-            State.Text=state;State.Foreground=active||done?Ink:Muted;
+            // The number, the check mark and the dark frame show where you are; words are for screen readers.
+            State.Text=state;Digit.Text=done?"✓":number;Help.Visibility=active?Visibility.Visible:Visibility.Collapsed;
             AutomationProperties.SetName(Card,accessibleTitle+" "+state);
             Number.Background=active?Ink:Soft;Digit.Foreground=active?White:Ink;
             Card.BorderBrush=active?Ink:Line;Card.BorderThickness=new Thickness(active?1.5:1);
@@ -65,13 +67,13 @@ internal sealed partial class DeskWindow
     private bool privateRosterOpen;
     private void GenericRosterPreview(Window? owner)
     {
-        if(updateBusy||localGoogleBusy){MessageBox.Show(owner??management??this,"通信処理中です。終了後に名列を開いてください。");return;}
+        if(updateBusy||localGoogleBusy){MessageBox.Show(owner??Front(),"通信処理中です。終了後に名列を開いてください。");return;}
         bool previous=privateRosterOpen;privateRosterOpen=true;
-        try{GenericRosterPreviewCore(owner);}catch{MessageBox.Show(owner??management??this,"名列を開けません。既存ファイルは上書きしていません。");}finally{privateRosterOpen=previous;}
+        try{GenericRosterPreviewCore(owner);}catch{MessageBox.Show(owner??Front(),"名列を開けません。既存ファイルは上書きしていません。");}finally{privateRosterOpen=previous;}
     }
     private void GenericRosterPreviewCore(Window? owner,bool smoke=false)
     {
-        var w=Dialog("名列取り込み",1240,840);if(owner!=null)w.Owner=owner;
+        var w=Dialog("名列取り込み",1240,840,false);if(owner!=null)w.Owner=owner;
         var source=data.Clone();var sourceGeneration=System.Text.Json.JsonSerializer.Serialize(source);
         var existing=ReadRoster();var rosterGeneration=System.Text.Json.JsonSerializer.Serialize(existing);
         var decisions=new Dictionary<(string,int,int,int),string>();var overrides=new Dictionary<(string,int,int,int),RosterRowCandidate>();RosterRowCandidate[] analyzed=Array.Empty<RosterRowCandidate>();
@@ -248,7 +250,7 @@ internal sealed partial class DeskWindow
                 int header=proposed.Count>0&&lastRow>firstRow?firstRow:0;
                 list.Add(new(header,header==0?firstRow:firstRow+1,lastRow,leftCol,rightCol,proposed));
             }
-            var editor=Dialog("② 列の対応を確認",900,740);editor.Owner=w;
+            var editor=Dialog("② 列の対応を確認",900,740,false);editor.Owner=w;
             var p=new StackPanel{Margin=new Thickness(12)};var regionSelect=new ComboBox{DisplayMemberPath="Label",SelectedValuePath="Index"};
             var h=new TextBox{Text="1"};var first=new TextBox{Text="2"};var last=new TextBox{Text=(current.Cells.Select(c=>c.Row).DefaultIfEmpty(2).Max()).ToString()};
             var left=new TextBox{Text="A"};var right=new TextBox{Text=LessonReports.ExcelColumn(current.Cells.Select(c=>c.Column).DefaultIfEmpty(1).Max())};
@@ -261,9 +263,9 @@ internal sealed partial class DeskWindow
             rg.SelectionChanged+=(_,_)=>RegionClasses();RegionClasses();
             Choice[] Columns()
             {
-                int header=int.TryParse(h.Text,out int n)?n:0;
+                int header=Agenda.ReadNumber(h.Text)??0;
                 var headers=current.Cells.Where(x=>x.Row==header).ToDictionary(x=>x.Column,x=>x.Value);
-                if(header==0){int firstData=int.TryParse(first.Text,out int startRow)?startRow:1;int sample=current.Cells.Where(x=>x.Row>=firstData&&!string.IsNullOrWhiteSpace(x.Value)).Select(x=>x.Row).DefaultIfEmpty(firstData).Min();headers=current.Cells.Where(x=>x.Row==sample).ToDictionary(x=>x.Column,x=>x.Value); }
+                if(header==0){int firstData=Agenda.ReadNumber(first.Text)??1;int sample=current.Cells.Where(x=>x.Row>=firstData&&!string.IsNullOrWhiteSpace(x.Value)).Select(x=>x.Row).DefaultIfEmpty(firstData).Min();headers=current.Cells.Where(x=>x.Row==sample).ToDictionary(x=>x.Column,x=>x.Value); }
                 return new[]{new Choice("","指定なし")}.Concat(current.Cells.Select(c=>c.Column).Distinct().Order().Select(c=>new Choice(c.ToString(),LessonReports.ExcelColumn(c)+(header==0?" 例: ":" ")+headers.GetValueOrDefault(c,"")))).ToArray();
             }
             void BuildRoles(Dictionary<string,int>? values=null)
@@ -295,7 +297,8 @@ internal sealed partial class DeskWindow
                 // Explicit selection of a column in a single ordinary sheet expands the proposal.
                 // A manually selected region or multiple regions retain strict bounds.
                 if(!fromSelection&&list.Count==1&&roles.Count>0){l=Math.Min(l,roles.Values.Min());r=Math.Max(r,roles.Values.Max());}
-                return new(int.Parse(h.Text),int.Parse(first.Text),int.Parse(last.Text),l,r,roles,rg.SelectedValue is string g&&g!=""?g:null,rc.SelectedValue is string c&&c!=""?c:null);
+                static int Line(TextBox box)=>Agenda.ReadNumber(box.Text)??throw new InvalidDataException("見出し行・開始行・終了行は数字で入力してください。");
+                return new(Line(h),Line(first),Line(last),l,r,roles,rg.SelectedValue is string g&&g!=""?g:null,rc.SelectedValue is string c&&c!=""?c:null);
             }
             void Validate(List<RosterRegion> candidate){var fallback=choices.GetValueOrDefault(i);GenericRoster.Analyze(source,current,candidate,fallback.Grade,fallback.Class);}
             void Change(bool add)
@@ -354,11 +357,13 @@ internal sealed partial class DeskWindow
             var number=new TextBox{Text=row.Number?.ToString()??""};var name=new TextBox{Text=row.Name};var reading=new TextBox{Text=row.Reading};var code=new TextBox{Text=row.StudentCode};
             Field(p,"学年",g);Field(p,"組",c);Field(p,"出席番号",number);Field(p,"氏名",name);Field(p,"フリガナ（任意）",reading);Field(p,"学籍番号（任意）",code);
             var confirm=new CheckBox{Content="元セル・所属・入力値を確認しました"};var note=Text("",12,false,Muted);p.Children.Add(confirm);
-            Add(p,Btn("採用候補にする",()=>{
+            var done=ProtectFields(editor);
+            void Accept(){
                 if(confirm.IsChecked!=true||g.SelectedValue is not string gid||c.SelectedValue is not string cid||!int.TryParse(RosterImport.NormalizeCode(number.Text),out int n)||n is <1 or >9999||string.IsNullOrWhiteSpace(name.Text)||name.Text.Length>100||reading.Text.Length>200||code.Text.Length>80){note.Text="所属・必須項目・確認チェックを確認してください。";return;}
                 var revised=row with{GradeId=gid,ClassId=cid,Number=n,Name=name.Text,Reading=reading.Text,StudentCode=code.Text,SurnameKana=reading.Text==row.Reading?row.SurnameKana:"",GivenKana=reading.Text==row.Reading?row.GivenKana:"",Status="candidate",Reason="手動確認済み"};
-                overrides[Key(row)]=revised;decisions.Remove(Key(row));editor.Close();Analyze(false);
-            }),Btn("取消",editor.Close),note);editor.Content=PageScroll(p);editor.ShowDialog();
+                overrides[Key(row)]=revised;decisions.Remove(Key(row));done();Analyze(false);
+            }
+            SubmitOnEnter(p,Accept);var actions=new WrapPanel();Add(actions,Primary("check","採用候補にする",Accept),Tool("close","キャンセル",editor.Close));Add(p,actions,note);editor.Content=PageScroll(p);editor.ShowDialog();
         }
         void Master()
         {
@@ -372,7 +377,7 @@ internal sealed partial class DeskWindow
         }
         var decisionBar=new WrapPanel();
         Add(decisionBar,Btn("選択行を手動修正",EditRow),Btn("学年・組を設定",Master),Btn("選択行を採用",()=>Decide("adopt")),Btn("選択行を保留",()=>Decide("hold")),Btn("選択行を除外",()=>Decide("exclude")),Btn("未決定行をすべて保留",()=>{foreach(var r in analyzed.Where(r=>Decision(r)=="unresolved"))decisions[Key(r)]="hold";Analyze(false);}));
-        grid.MouseDoubleClick+=(_,_)=>EditRow();
+        grid.MouseDoubleClick+=(_,_)=>EditRow();grid.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;EditRow();}};
         var reviewTools=new Expander{Header="個別修正・保留・学年組設定（任意）",Content=new ScrollViewer{Content=decisionBar,MaxHeight=70,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},FontSize=12};
         var rowDetails=new Expander{Header="選択行の元セル（任意）",Content=new ScrollViewer{Content=detail,MaxHeight=64,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},FontSize=12};
         bool savedImport=false;
@@ -394,7 +399,7 @@ internal sealed partial class DeskWindow
         }
         var saveBar=new WrapPanel{Margin=new Thickness(0,6,0,0)};registerAction=ImportAction("確認して登録",Apply);Add(saveBar,registerAction,Text("在籍開始日",12,false,Muted),dateStart);Add(resultFooter,reviewTools,rowDetails,saveBar);
         w.Content=root;RefreshRaw();RefreshStages();
-        w.Closing+=(_,args)=>{if(!smoke&&sheets.Length>0&&!savedImport&&MessageBox.Show(w,"この解析内容・保留行は保存されません。閉じますか？","未登録の名列",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)args.Cancel=true;};
+        TrackDraft(w,()=>!smoke&&sheets.Length>0&&!savedImport);w.Closing+=(_,args)=>{if(!smoke&&sheets.Length>0&&!savedImport&&MessageBox.Show(w,"この解析内容・保留行は保存されません。閉じますか？","未登録の名列",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)args.Cancel=true;};
         if(smoke)
         {
             Exception? failure=null;

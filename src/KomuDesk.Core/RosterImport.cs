@@ -16,12 +16,12 @@ public static class RosterImport
     public static RosterParse Parse(string text)
     {
         if(text.Length>2_000_000)throw new InvalidDataException("名列が大きすぎます。");
-        var lines=text.Replace("\r\n","\n").Split('\n');if(lines.Length>10001)throw new InvalidDataException("1万行まで取り込めます。");
+        var lines=PastedTable.Read(text);if(lines.Length>10001)throw new InvalidDataException("1万行まで取り込めます。");
         var rows=new List<RosterInput>();var invalid=new List<int>();int blank=0;
         for(int i=0;i<lines.Length;i++)
         {
-            if(string.IsNullOrWhiteSpace(lines[i]))continue;
-            var c=lines[i].TrimEnd('\r').Split('\t');int offset=c.Length==6?1:c.Length==5?0:-1;
+            if(lines[i].All(string.IsNullOrWhiteSpace))continue;
+            var c=lines[i].Select(PastedTable.OneLine).ToArray();int offset=c.Length==6?1:c.Length==5?0:-1;
             if(offset<0){invalid.Add(i+1);continue;}
             string code=offset==1?NormalizeCode(c[0]):"",cls=NormalizeCode(c[offset]),num=NormalizeCode(c[offset+1]),name=c[offset+2].Trim(),surname=c[offset+3].Trim(),given=c[offset+4].Trim();
             if(i==0&&(cls.Contains("組")||cls=="クラス")&&num.Contains("番")&&(name.Contains("氏名")||name.Contains("名前")))continue;

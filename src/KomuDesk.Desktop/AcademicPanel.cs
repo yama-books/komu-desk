@@ -155,11 +155,13 @@ internal sealed partial class DeskWindow
             g.MaxHeight=height;g.MinHeight=56;g.MinRowHeight=30;g.Margin=new Thickness(0,4,0,8);
             foreach(var col in cols)g.Columns.Add(col);return g;
         }
+        // A date is picked without opening a cell editor, so the review state follows the picker itself.
+        Action? datePicked=null;void DatePicked()=>w.Dispatcher.BeginInvoke(()=>datePicked?.Invoke());
         var number=Col("学期","Number");number.IsReadOnly=true;
-        var tg=Grid(terms,125,number,Col("授業開始 / 始業式","Start"));
-        var wg=Grid(windows,165,Col("学期番号","Term"),ComboCol("考査種類","Kind",new[]{new Choice("final","期末"),new Choice("mid","中間")},"Id","Label"),Col("開始日","Start"),Col("終了日","End"),ComboCol("考査時程","ProfileId",profiles,"Id","Label"));
+        var tg=Grid(terms,125,number,DateCol("授業開始 / 始業式","Start",DatePicked));
+        var wg=Grid(windows,165,Col("学期番号","Term"),ComboCol("考査種類","Kind",new[]{new Choice("final","期末"),new Choice("mid","中間")},"Id","Label"),DateCol("開始日","Start",DatePicked),DateCol("終了日","End",DatePicked),ComboCol("考査時程","ProfileId",profiles,"Id","Label"));
         var windowColumn=ComboCol("考査回","ExamId",Array.Empty<Choice>(),"Id","Label");
-        var eg=Grid(exams,210,windowColumn,ComboCol("担当授業","GroupId",GroupChoices(),"Id","Label"),ComboCol("実施","Status",new[]{new Choice("unset","未設定"),new Choice("none","なし"),new Choice("scheduled","あり")},"Id","Label"),Col("実施日","Date"),Col("時限","Period"),ComboCol("算入","CountMode",new[]{new Choice("default","学校既定"),new Choice("yes","する"),new Choice("no","しない")},"Id","Label"));
+        var eg=Grid(exams,210,windowColumn,ComboCol("担当授業","GroupId",GroupChoices(),"Id","Label"),ComboCol("実施","Status",new[]{new Choice("unset","未設定"),new Choice("none","なし"),new Choice("scheduled","あり")},"Id","Label"),DateCol("実施日","Date",DatePicked),Col("時限","Period"),ComboCol("授業数","CountMode",new[]{new Choice("default","学校既定"),new Choice("yes","入れる"),new Choice("no","入れない")},"Id","Label"));
         var output=Text("",12,false,Muted);output.TextWrapping=TextWrapping.Wrap;
         var titleRows=new ObservableCollection<AcademicTitleRow>((prior?.TitleRules??AcademicRules.DefaultTitles.ToArray()).Select(r=>new AcademicTitleRow{Title=r.Title,Kind=r.Kind}));
         var titleGrid=Grid(titleRows,220,Col("予定名","Title"),ComboCol("行事の種類","Kind",AcademicRules.DefaultTitles.Select(r=>new Choice(r.Kind,r.Title)).ToArray(),"Id","Label"));
@@ -230,7 +232,7 @@ internal sealed partial class DeskWindow
         var ruleActions=new WrapPanel();var removeRule=Btn("選択行を削除",()=>{if(End()&&titleGrid.SelectedItem is AcademicTitleRow row&&titleRows.Count>1)titleRows.Remove(row);});
         void RuleButtons()=>removeRule.IsEnabled=titleGrid.SelectedItem is AcademicTitleRow&&titleRows.Count>1;
         titleGrid.SelectionChanged+=(_,_)=>RuleButtons();titleRows.CollectionChanged+=(_,_)=>RuleButtons();RuleButtons();
-        Add(ruleActions,Btn("別名を追加",()=>{if(!End()||titleRows.Count>=100)return;var row=new AcademicTitleRow();titleRows.Add(row);titleGrid.SelectedItem=row;titleGrid.ScrollIntoView(row);}),removeRule,Btn("候補を再抽出",()=>{try{RefreshCandidates();}catch(Exception ex){output.Text=ex is InvalidDataException?ex.Message:"候補を抽出できません。";}}));
+        Add(ruleActions,Btn("別名を追加",()=>{if(!End()||titleRows.Count>=100)return;var row=new AcademicTitleRow();titleRows.Add(row);titleGrid.SelectedItem=row;titleGrid.ScrollIntoView(row);titleGrid.UpdateLayout();titleGrid.CurrentCell=new DataGridCellInfo(row,titleGrid.Columns[0]);titleGrid.Focus();titleGrid.BeginEdit();}),removeRule,Btn("候補を再抽出",()=>{try{RefreshCandidates();}catch(Exception ex){output.Text=ex is InvalidDataException?ex.Message:"候補を抽出できません。";}}));
         var rulePanel=new StackPanel();Add(rulePanel,Text("予定名と対応する行事を選択します。別名も登録できます。",12,false,Muted),titleGrid,ruleActions);
         var autoOptions=new StackPanel();Add(autoOptions,resume,useGoogle,rulePanel);
         var candidateDetails=new Expander{Header="認識した予定・出所",Content=new ScrollViewer{MaxHeight=230,Content=candidateText,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}};
@@ -341,7 +343,7 @@ internal sealed partial class DeskWindow
         var actions=new WrapPanel();var saveButton=ImportAction("確認して保存",Save);Add(actions,saveButton,ImportAction("閉じる",w.Close,false));saveStep.Body.Children.Add(actions);Add(root,reviewStep.Card,saveStep.Card);
         refreshReview=()=>{bool ready=reviewed!=""&&reviewed==Fingerprint();reviewStep.SetState(ready?"確認済み":"プレビューが必要",!ready,ready);saveStep.SetState(ready?"確認して保存":"プレビュー後",ready,false);saveButton.IsEnabled=ready;FlowActionEmphasis(saveButton,ready);FlowActionEmphasis(previewButton,!ready);};
         foreach(var g in new[]{tg,wg,eg,titleGrid})g.BeginningEdit+=(_,_)=>InvalidateReview();
-        terms.CollectionChanged+=(_,_)=>InvalidateReview();windows.CollectionChanged+=(_,_)=>InvalidateReview();exams.CollectionChanged+=(_,_)=>InvalidateReview();titleRows.CollectionChanged+=(_,_)=>InvalidateReview();resume.Click+=(_,_)=>InvalidateReview();useGoogle.Click+=(_,_)=>InvalidateReview();refreshReview();
+        terms.CollectionChanged+=(_,_)=>InvalidateReview();windows.CollectionChanged+=(_,_)=>InvalidateReview();exams.CollectionChanged+=(_,_)=>InvalidateReview();titleRows.CollectionChanged+=(_,_)=>InvalidateReview();resume.Click+=(_,_)=>InvalidateReview();useGoogle.Click+=(_,_)=>InvalidateReview();refreshReview();datePicked=()=>{RefreshWindows();refreshReview();};
         // Show validation messages even when the detailed result is folded.
         var validation=Text("",12,false,Muted);validation.TextWrapping=TextWrapping.Wrap;
         validation.MaxHeight=38;validation.TextTrimming=TextTrimming.CharacterEllipsis;

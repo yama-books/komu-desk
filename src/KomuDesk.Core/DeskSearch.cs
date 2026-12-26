@@ -31,7 +31,7 @@ public static class DeskSearch
         foreach(var e in data.Events)
         {
             var d=SchoolData.ParseDate(e.Date);
-            rows.Add(new("local",e.Title,d,new(d,"local",e.Id,e.Title,e.Time==""?"終日":e.Time,e.Time==""?0:2,StartMinute:Agenda.Minute(e.Time)),e.Time+" ローカル予定"));
+            rows.Add(new("local",e.Title,d,new(d,"local",e.Id,e.Title,e.Time==""?"終日":e.Time,e.Time==""?0:2,StartMinute:Agenda.Minute(e.Time)),e.Time+" 予定"));
         }
         foreach(var t in data.Tasks)
         {
@@ -39,13 +39,13 @@ public static class DeskSearch
             rows.Add(new("task",t.Title,due,new(due??now.Date,"task",t.Id,t.Title,"期限",4,t.Done?"done":"open"),
                 "タスク "+(t.Done?"完了済み":due.HasValue&&due.Value<now.Date?"期限超過 未完了":"未完了")+" "+(due.HasValue?"期限あり":"期限なし")));
         }
-        var from=SchoolData.ParseDate(data.YearFrom);var to=SchoolData.ParseDate(data.YearTo);
+        var from=SchoolData.ParseDate(data.YearFrom);var to=SchoolData.ParseDate(data.YearTo);var days=new LessonDays(data,now);
         for(var d=from;d<=to;d=d.AddDays(1))
         {
-            foreach(var l in LessonEngine.Day(data,d,now).Lessons)
+            foreach(var l in days.Day(d).Lessons)
             {
                 string title=data.GroupName(l.GroupId);
-                string state=l.State switch{"confirmed"=>"確定","estimated"=>"推定","cancelled"=>"休講","unresolved"=>"要確認",_=>"予定"};
+                string state=LessonReports.StateLabel(l.State);
                 rows.Add(new("lesson",title,d,new(d,"lesson",l.Date+":"+l.Period+":"+l.GroupId,title,l.Start==""?"時刻未設定":l.Start,2,l.State,l,Agenda.Minute(l.Start),Agenda.Minute(l.End)),
                     "授業 "+l.Period+"限 "+l.Start+" "+state+(l.Kind=="exam"?" 考査":"")));
             }
@@ -53,9 +53,9 @@ public static class DeskSearch
         foreach(var c in data.Days)
         {
             var d=SchoolData.ParseDate(c.Date);
-            var summary=string.Join(" ",new[]{c.Closed?"全休":"",c.Weekday.HasValue?new[]{"日","月","火","水","木","金","土"}[c.Weekday.Value]+"曜時間割":"",
+            var summary=string.Join(" ",new[]{c.Closed?"授業なし":"",c.Weekday.HasValue?new[]{"日","月","火","水","木","金","土"}[c.Weekday.Value]+"曜時間割":"",
                 data.BellProfiles.Find(p=>p.Id==c.ProfileId)?.Name??"",c.MaxPeriod.HasValue?c.MaxPeriod+"限まで":"",c.Reason}.Where(x=>x!=""));
-            rows.Add(new("day",summary==""?"日別変更":summary,d,Extra:"日別変更 時程 時間割"));
+            rows.Add(new("day",summary==""?"1日だけ変更":summary,d,Extra:"1日だけ変更 日別変更 全休 時程 時間割"));
         }
         return rows;
     }

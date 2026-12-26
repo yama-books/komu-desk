@@ -19,7 +19,7 @@ internal static class ReportCases
         d.Validate();
         var lines=LessonReports.Lines(d,date,date,now);
         Check(lines.Count==2&&lines[0].Number==1&&lines[1].Number==null,"report numbering skips cancelled");
-        Check(lines[0].State=="確定"&&lines[0].Note.StartsWith("="),"report actual note preserved");
+        Check(lines[0].State=="実施済み"&&lines[0].Note.StartsWith("="),"report actual note preserved");
         var path=Path.Combine(Path.GetTempPath(),"report-"+Guid.NewGuid().ToString("N")+".xlsx");
         try
         {

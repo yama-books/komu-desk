@@ -32,6 +32,7 @@ public sealed class LocalStore
                 JsonSerializer.Serialize(stream, data, Options);
                 stream.Flush(true);
             }
+            StoreRecovery.SnapshotDaily(path,DateTime.Now);
             if (File.Exists(path)) File.Replace(temp, path, path + ".previous", true);
             else File.Move(temp, path);
         }

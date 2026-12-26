@@ -203,6 +203,25 @@ public static class FocusStore
         var book=JsonSerializer.Deserialize<FocusBook>(File.ReadAllText(path),Options)??throw new InvalidDataException("タイマー記録を読み込めません。");
         book.Validate();return book;
     }
+    public static FocusBook? Previous(string path)
+    {
+        try{return File.Exists(path+".previous")?Load(path+".previous"):null;}catch(Exception){return null;}
+    }
+    // For a file that cannot be read. It is kept under another name; work timed since the start is added to the last good save.
+    public static FocusBook Recover(string path,FocusBook current,DateTimeOffset now)
+    {
+        FocusBook book;
+        try{book=Load(path);}
+        catch(Exception e) when(e is not IOException and not UnauthorizedAccessException)
+        {
+            book=Previous(path)??new();
+            if(File.Exists(path))File.Move(path,path+".unreadable-"+now.ToLocalTime().ToString("yyyyMMdd-HHmmss",System.Globalization.CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N")[..6]);
+        }
+        if(current.Active!=null){book.Archive(now);book.Active=current.Active;}
+        book.History.InsertRange(0,current.History);if(book.History.Count>100)book.History.RemoveRange(100,book.History.Count-100);
+        foreach(var made in current.Templates.Where(t=>book.Templates.All(x=>x.Name!=t.Name)))if(book.Templates.Count<50)book.Templates.Add(made);
+        Save(path,book);return book;
+    }
     public static void Save(string path,FocusBook book)
     {
         book.Validate();

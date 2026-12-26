@@ -57,6 +57,7 @@ internal sealed partial class DeskWindow
     {
         if(!IsVisible)Show();
         if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
+        KeepOnScreen();
         Activate();
     }
     private void InitTray()
@@ -73,11 +74,13 @@ internal sealed partial class DeskWindow
             {
                 var item=trayMenu.Items.Add(label);
                 item.Click+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{
-                    if(closing||!IsEnabled)return;BringDesk();action();
+                    if(closing)return;if(InDialogNow()){BringFront();return;}BringDesk();action();
                 }));
             }
             Item("表示する",()=>{});
-            Item("設定・管理",Menu);
+            Item("予定を追加",()=>EditAgendaEvent(DateTime.Today));
+            Item("タスクを追加",()=>EditAgendaTask(null));
+            Item("管理を開く",Menu);
             Item("タイマー",OpenFocus);
             Item("アイコンを選ぶ",TraySettings);
             Item("アップデート",Updates);
@@ -85,7 +88,7 @@ internal sealed partial class DeskWindow
             Item("終了",Close);
             tray=new Forms.NotifyIcon{Text="KOMU DESK",ContextMenuStrip=trayMenu};
             ApplyTrayIcon(data.Display.TrayIcon);
-            tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{if(!closing&&IsEnabled)BringDesk();}));
+            tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(BringFront);
             tray.Visible=true;
         }
         catch{DisposeTray();/* Widget remains usable even if the Windows shell is unavailable. */}
@@ -137,14 +140,14 @@ internal sealed partial class DeskWindow
             if(!Commit(d))return;
             try{ApplyTrayIcon(selected);close();}
             catch(Exception ex){Error(ex);}
-        }),Btn("取消",close));
+        }),Btn("キャンセル",close));
         Highlight();Add(p,title,detail,cards,footer);
         return new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
     }
     private void TraySettings()
     {
         var w=Dialog("アイコンを選ぶ",530,780);
-        w.Height=Math.Min(780,SystemParameters.WorkArea.Height-40);w.MinWidth=370;
+        w.MinWidth=Math.Min(370,w.Width);
         w.Content=BuildTraySettings(w.Close);w.ShowDialog();
     }
     internal void CheckTrayResources()
