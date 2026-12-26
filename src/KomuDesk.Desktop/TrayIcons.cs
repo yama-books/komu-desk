@@ -74,7 +74,7 @@ internal sealed partial class DeskWindow
             {
                 var item=trayMenu.Items.Add(label);
                 item.Click+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{
-                    if(closing||!IsEnabled)return;BringDesk();action();
+                    if(closing)return;if(InDialogNow()){BringFront();return;}BringDesk();action();
                 }));
             }
             Item("表示する",()=>{});
@@ -88,7 +88,7 @@ internal sealed partial class DeskWindow
             Item("終了",Close);
             tray=new Forms.NotifyIcon{Text="KOMU DESK",ContextMenuStrip=trayMenu};
             ApplyTrayIcon(data.Display.TrayIcon);
-            tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{if(!closing&&IsEnabled)BringDesk();}));
+            tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(BringFront);
             tray.Visible=true;
         }
         catch{DisposeTray();/* Widget remains usable even if the Windows shell is unavailable. */}

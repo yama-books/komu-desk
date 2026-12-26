@@ -156,8 +156,7 @@ internal sealed partial class DeskWindow
             ReportTable Output()=>ExamAttendance.BatchExport(options.Where(x=>x.Use.IsChecked==true).Select(x=>(x.Session,x.Grade.Text,x.Class.Text)).ToArray());
             var saveOutput=ImportAction("Excelに保存",()=>{
                 try{
-                    var table=Output();var dlg=new SaveFileDialog{Filter="Excel (*.xlsx)|*.xlsx",FileName="exam-roster-"+selected.Date+".xlsx",OverwritePrompt=false};
-                    if(dlg.ShowDialog(w)!=true)return;PrivateRecovery.CheckExternal(dlg.FileName,PrivateVaultLocation.AppRoot);LessonReports.WriteXlsx(dlg.FileName,new[]{table});note.Text="Excelを保存しました。";w.Close();
+                    var table=Output();if(NewFile(w,"Excel (*.xlsx)|*.xlsx","exam-roster-"+selected.Date+"-"+DateTime.Now.ToString("HHmmss")+".xlsx") is not string path)return;PrivateRecovery.CheckExternal(path,PrivateVaultLocation.AppRoot);LessonReports.WriteXlsx(path,new[]{table});note.Text="Excelを保存しました。";w.Close();
                 }catch{error.Text="対象・年組の重複・新規ローカルxlsx保存先を確認してください。";}
             });var copyOutput=ImportAction("貼り付け用にコピー",()=>{
                 try{

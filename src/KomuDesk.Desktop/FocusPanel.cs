@@ -72,9 +72,16 @@ internal sealed partial class DeskWindow
     private string FocusPath=>Path.Combine(Path.GetDirectoryName(store.PathOnDisk)!,"focus-timers.json");
     private void InitFocus()
     {
-        if(!demo)try{focusBook=FocusStore.Load(FocusPath);focusBook.Active?.FreezeDelayBasis();}catch{focusStorageBlocked=true;focusError="保存記録を読み込めません。元ファイルを保護するため保存を停止しました。";}
+        if(!demo)try{focusBook=FocusStore.Load(FocusPath);focusBook.Active?.FreezeDelayBasis();}catch{focusStorageBlocked=true;focusError="記録を読み込めません。管理画面の「タイマー」から戻せます。";}
         microDismiss.Tick+=(_,_)=>DismissMicroIfOutside();
         focusTicker.Tick+=(_,_)=>{SyncFocus();if(focusRunning&&Stopwatch.GetElapsedTime(focusCheckpoint).TotalSeconds>=15){SaveFocus();focusCheckpoint=Stopwatch.GetTimestamp();}RefreshFocus();};
+    }
+    private void RecoverFocus()
+    {
+        SyncFocus();
+        try{focusBook=FocusStore.Recover(FocusPath,focusBook,DateTimeOffset.Now);focusStorageBlocked=false;focusError="";}catch(Exception e){Error(e);return;}
+        if(focusBook.Active?.Current==null)focusRunning=false;
+        if(focusWindow!=null)RefreshFocus();refreshManagement?.Invoke();
     }
     private bool SaveFocus()
     {

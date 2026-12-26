@@ -7,11 +7,19 @@ using KomuDesk.Core;
 namespace KomuDesk.Desktop;
 internal sealed partial class DeskWindow
 {
-    private static ComboBox TimeField(string text)
+    private static int? ReadMinute(string text)=>Agenda.ReadTime(text) is string time?Agenda.Minute(time):null;
+    private static ComboBox TimeField(string text,Func<int?>? near=null)
     {
         var box=new ComboBox{IsEditable=true,IsTextSearchEnabled=false,StaysOpenOnEdit=true,MaxDropDownHeight=260,MinHeight=36,VerticalContentAlignment=VerticalAlignment.Center,ItemsSource=Enumerable.Range(0,96).Select(i=>FormattableString.Invariant($"{i/4:00}:{i%4*15:00}")).ToArray(),Text=text};
         box.Loaded+=(_,_)=>{box.ApplyTemplate();if(box.Template.FindName("PART_EditableTextBox",box) is TextBox edit){edit.MaxLength=8;edit.VerticalContentAlignment=VerticalAlignment.Center;}};
         box.LostKeyboardFocus+=(_,_)=>{if(!box.IsKeyboardFocusWithin&&Agenda.ReadTime(box.Text) is string normalized)box.Text=normalized;};
+        // The list opens at the chosen time, or where a choice is likely, instead of midnight.
+        box.DropDownOpened+=(_,_)=>box.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(()=>
+        {
+            if(!box.IsDropDownOpen||(box.Template.FindName("PART_Popup",box) as Popup)?.Child is not DependencyObject list)return;
+            ScrollViewer? Find(DependencyObject node){if(node is ScrollViewer s)return s;for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)if(Find(VisualTreeHelper.GetChild(node,i)) is {} found)return found;return null;}
+            Find(list)?.ScrollToVerticalOffset(Math.Max(0,(ReadMinute(box.Text)??near?.Invoke()??480)/15));
+        }));
         return box;
     }
     private static void InstallRoundedDatePicker(Application app)

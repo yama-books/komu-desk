@@ -32,7 +32,7 @@ internal sealed partial class DeskWindow
             var note=Text("",12,false,Muted);
             Add(p,Text("現在の年度 "+data.YearFrom+" ～ "+data.YearTo,14,true));
             Field(p,"新年度開始",from);Field(p,"新年度終了",to);flow.Put(flow.First,p);
-            var summary=Text("",14,true);flow.Put(flow.Second,summary,Text("維持：学年・組・科目・担当授業・時程・一般予定・タスク",13),Text("新規設定：時間割・学期・授業実績",13),Text("旧年度に保持：名列・出欠・考査記録。自動進級はしません。",13,false,Muted));
+            var summary=Text("",14,true);flow.Put(flow.Second,summary,Text("維持：学年・組・科目・担当授業・時程・一般予定・タスク",13),Text("新規設定：時間割・学期・授業の記録",13),Text("旧年度に保持：名列・出欠・考査記録。自動進級はしません。",13,false,Muted));
             var apply=ImportAction("旧年度を保全して開始",()=>{
                 try{
                     if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime b)throw new InvalidDataException();
@@ -58,7 +58,7 @@ internal sealed partial class DeskWindow
         try
         {
             var w=Dialog("過年度の記録",960,730);var p=new DockPanel{Margin=new Thickness(12)};var top=new StackPanel();
-            Add(top,Text("過年度の記録（閲覧専用）",20,true),Text("旧年度の実績・名列・記録済み出欠を確認します。修正や正式な欠席換算は行いません。考査は考査管理で確認できます。",12,false,Muted));
+            Add(top,Text("過年度の記録（閲覧専用）",20,true),Text("旧年度の授業の記録・名列・記録済み出欠を確認します。修正や正式な欠席換算は行いません。考査は考査管理で確認できます。",12,false,Muted));
             var files=demo?Array.Empty<string>():Directory.GetFiles(Path.GetDirectoryName(RosterVault.PathName)!,"year-*.bin").OrderByDescending(x=>x).ToArray();
             var picker=new ComboBox{ItemsSource=files.Select(Path.GetFileName).ToArray(),SelectedIndex=files.Length>0?0:-1};
             var summary=Text("",12,false,Muted);Add(top,picker,summary);DockPanel.SetDock(top,Dock.Top);p.Children.Add(top);
@@ -66,7 +66,7 @@ internal sealed partial class DeskWindow
             var actual=Make(("日付","Date"),("時限","Period"),("担当授業","Group"),("実施","Held"),("メモ","Note"));
             var rosterGrid=Make(("学年・組","Class"),("番号","Number"),("氏名","Name"),("在籍開始","From"),("在籍終了","To"));
             var attendance=Make(("日付","Date"),("時限","Period"),("担当授業","Group"),("番号","Number"),("氏名","Name"),("状態","Status"));
-            var tabs=new TabControl();tabs.Items.Add(new TabItem{Header="授業実績",Content=actual});tabs.Items.Add(new TabItem{Header="生徒名列",Content=rosterGrid});tabs.Items.Add(new TabItem{Header="出欠記録",Content=attendance});
+            var tabs=new TabControl();tabs.Items.Add(new TabItem{Header="授業の記録",Content=actual});tabs.Items.Add(new TabItem{Header="生徒名列",Content=rosterGrid});tabs.Items.Add(new TabItem{Header="出欠記録",Content=attendance});
             void Load()
             {
                 actual.ItemsSource=rosterGrid.ItemsSource=attendance.ItemsSource=null;
@@ -114,9 +114,8 @@ internal sealed partial class DeskWindow
             void BackupPrivate()
             {
                 try{var target=Target();if(!File.Exists(target)){note.Text="保存済みデータがありません。";return;}
-                    var dlg=new SaveFileDialog{Filter="暗号化保全ファイル (*.bin)|*.bin",FileName=Path.GetFileNameWithoutExtension(target)+"-backup-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".bin",OverwritePrompt=false};
-                    if(dlg.ShowDialog(w)!=true)return;PrivateRecovery.CheckExternal(dlg.FileName,PrivateVaultLocation.AppRoot);
-                    PrivateRecovery.Backup(target,dlg.FileName,path=>Validate(path,false));note.Text="暗号化したまま保全し、読み戻しを確認しました。";showResult?.Invoke();
+                    if(NewFile(w,"暗号化保全ファイル (*.bin)|*.bin",Path.GetFileNameWithoutExtension(target)+"-backup-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".bin") is not string copy)return;PrivateRecovery.CheckExternal(copy,PrivateVaultLocation.AppRoot);
+                    PrivateRecovery.Backup(target,copy,path=>Validate(path,false));note.Text="暗号化したまま保全し、読み戻しを確認しました。";showResult?.Invoke();
                 }catch{note.Text="保全に失敗しました。元ファイルは変更していません。";showResult?.Invoke();}
             }
             void RestorePrivate(bool previousFile)

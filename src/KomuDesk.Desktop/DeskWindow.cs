@@ -160,7 +160,20 @@ internal sealed partial class DeskWindow : Window
         var grid=Table();grid.ItemsSource=rows;grid.CanUserDeleteRows=false;grid.SelectionMode=DataGridSelectionMode.Extended;grid.Margin=new Thickness(0,0,0,8);
         foreach(var c in columns) grid.Columns.Add(c);
         var finish=ProtectDraft(w,()=>{grid.CommitEdit(DataGridEditingUnit.Cell,true);grid.CommitEdit(DataGridEditingUnit.Row,true);return initial!=System.Text.Json.JsonSerializer.Serialize(rows);});
-        var bar=new WrapPanel(); DockPanel.SetDock(bar,Dock.Bottom);
+        var bar=new WrapPanel(); DockPanel.SetDock(bar,Dock.Bottom);var problem=Text("",13,true,LateTone.Accent);problem.Visibility=Visibility.Collapsed;problem.Margin=new Thickness(3,0,0,8);AutomationProperties.SetName(problem,"確認が必要な行");DockPanel.SetDock(problem,Dock.Bottom);
+        // The row that stops the save: without it, the rest could be saved.
+        (T,string)? Problem()
+        {
+            string? Reason(IEnumerable<T> list){try{var trial=data.Clone();set(trial,System.Text.Json.JsonSerializer.Deserialize<List<T>>(System.Text.Json.JsonSerializer.Serialize(list))!);trial.Validate();return null;}catch(Exception e) when(e is InvalidDataException or ArgumentException or InvalidOperationException or FormatException){return e.Message;}}
+            var all=rows.ToList();if(Reason(all) is not string reason)return null;
+            if(Reason(Array.Empty<T>())!=null)
+            {
+                for(int i=all.Count-1;i>=0&&all.Count<=60;i--)if(Reason(all.Where((_,n)=>n!=i))==null)return (all[i],reason);
+                return null;
+            }
+            int good=0,bad=all.Count;while(bad-good>1){int middle=(good+bad)/2;if(Reason(all.Take(middle))==null)good=middle;else bad=middle;}
+            return (all[bad-1],Reason(all.Take(bad))??reason);
+        }
         // The new row is ready to type into.
         void AddRow()
         {
@@ -168,8 +181,8 @@ internal sealed partial class DeskWindow : Window
             grid.CurrentCell=new DataGridCellInfo(row,grid.Columns[0]);grid.Focus();grid.BeginEdit();
         }
         Add(bar,Btn("追加",()=>{AddRow();}),Btn("削除",()=>{ if(grid.SelectedItems.Count==0||MessageBox.Show(w,"選択行を削除しますか？（保存で確定）","確認",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;foreach(var row in grid.SelectedItems.Cast<T>().ToList()) rows.Remove(row); }),
-            Btn("保存",()=>{ if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true)) return; try{set(d,rows.ToList()); if(Commit(d,syncTasks:typeof(T)==typeof(Todo))) finish();}catch(Exception ex){Error(ex);} }),Btn("キャンセル",w.Close));
-        p.Children.Add(bar);p.Children.Add(grid);w.Content=p;w.ShowDialog();
+            Btn("保存",()=>{ if(!grid.CommitEdit(DataGridEditingUnit.Cell,true)||!grid.CommitEdit(DataGridEditingUnit.Row,true)) return; if(Problem() is (T wrong,string reason)){grid.SelectedItem=wrong;grid.ScrollIntoView(wrong);problem.Text=(grid.Items.IndexOf(wrong)+1)+"行目："+reason;problem.Visibility=Visibility.Visible;return;} problem.Visibility=Visibility.Collapsed;try{set(d,rows.ToList()); if(Commit(d,syncTasks:typeof(T)==typeof(Todo))) finish();}catch(Exception ex){Error(ex);} }),Btn("キャンセル",w.Close));
+        p.Children.Add(bar);p.Children.Add(problem);p.Children.Add(grid);w.Content=p;w.ShowDialog();
     }
     private record Choice(string Id,string Label){public override string ToString()=>Label;}
     private record WeekdayChoice(int? Id,string Label){public override string ToString()=>Label;}
@@ -224,11 +237,20 @@ internal sealed partial class DeskWindow : Window
             Btn("読み込み・プレビュー",()=>{try{plan=LegacyImport.Prepare(dlg.FileName,grade.Text,exam.IsChecked==true);var t=plan.Data.Timetables[0];var counts=LessonEngine.Count(plan.Data,SchoolData.ParseDate(t.From),SchoolData.ParseDate(t.To),SchoolData.ParseDate(t.To).AddDays(1));preview.Text=$"対象期間：{t.From} ～ {t.To}\n日別表 {plan.DailyRows}日 / 年間予定 {plan.EventRows}件 / 担当授業 {plan.GroupCount}件 / 考査 {plan.ExamDays}日\n元の保存値 {plan.TotalCached} / 自動判定前の再計算 {plan.TotalRecalculated}（一致） / 現在の判定込み {counts.Sum(c=>c.Forecast)}\n"+string.Join("\n",counts.Select(c=>plan.Data.GroupName(c.GroupId)+"  "+c.Forecast+"回"))+"\n\n"+string.Join("\n",plan.Warnings);apply.IsEnabled=true;}catch(Exception e){plan=null;apply.IsEnabled=false;Error(e);}}),preview,apply,Btn("キャンセル",w.Close));
         w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
     }
+    // Copies and exported sheets never replace a file, so a name that is taken is asked again.
+    private static string? NewFile(Window owner,string filter,string name)
+    {
+        while(true)
+        {
+            var dlg=new SaveFileDialog{Filter=filter,FileName=name,OverwritePrompt=false};if(dlg.ShowDialog(owner)!=true)return null;
+            if(!File.Exists(dlg.FileName))return dlg.FileName;
+            MessageBox.Show(owner,"同じ名前のファイルがあります。別の名前を付けてください。","KOMU DESK");name=Path.GetFileName(dlg.FileName);
+        }
+    }
     private void Backup()
     {
         if(demo){MessageBox.Show(Front(),"デモモードでは保存しません。");return;}
-        var dlg=new SaveFileDialog{Filter="KOMU DESK JSON (*.json)|*.json",FileName="komu-backup-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".json",OverwritePrompt=true};
-        if(dlg.ShowDialog(Front())!=true)return;
-        try{store.Backup(data,dlg.FileName);MessageBox.Show(Front(),"バックアップを作成しました。");}catch(Exception e){Error(e);}
+        if(NewFile(Front(),"KOMU DESK JSON (*.json)|*.json","komu-backup-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".json") is not string path)return;
+        try{store.Backup(data,path);MessageBox.Show(Front(),"バックアップを作成しました。");}catch(Exception e){Error(e);}
     }
 }

@@ -399,7 +399,7 @@ internal sealed partial class DeskWindow
         }
         var saveBar=new WrapPanel{Margin=new Thickness(0,6,0,0)};registerAction=ImportAction("確認して登録",Apply);Add(saveBar,registerAction,Text("在籍開始日",12,false,Muted),dateStart);Add(resultFooter,reviewTools,rowDetails,saveBar);
         w.Content=root;RefreshRaw();RefreshStages();
-        w.Closing+=(_,args)=>{if(!smoke&&sheets.Length>0&&!savedImport&&MessageBox.Show(w,"この解析内容・保留行は保存されません。閉じますか？","未登録の名列",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)args.Cancel=true;};
+        TrackDraft(w,()=>!smoke&&sheets.Length>0&&!savedImport);w.Closing+=(_,args)=>{if(!smoke&&sheets.Length>0&&!savedImport&&MessageBox.Show(w,"この解析内容・保留行は保存されません。閉じますか？","未登録の名列",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)args.Cancel=true;};
         if(smoke)
         {
             Exception? failure=null;

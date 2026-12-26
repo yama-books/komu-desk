@@ -72,11 +72,18 @@ internal static class Program
         bool ordinary=!ValidationProfile.Isolated&&!ValidationProfile.TestProfile;
         bool updating=args.Length>0&&args[0]=="--update-wait";
         try{if(ordinary){if(updating)UpdateInstall.WaitForOld(args);else if(UpdateInstall.Redirect(args))return 0;}}catch{MessageBox.Show("更新版の起動に失敗しました。旧版を起動してください。","KOMU DESK");return 1;}
-        using var mutex = new Mutex(true, smoke?@"Local\KomuDesk.Smoke":ValidationProfile.TestProfile?@"Local\KomuDesk.TestProfile":ValidationProfile.Isolated?@"Local\KomuDesk.M20Validation":@"Local\KomuDesk.Desktop", out bool first);
-        if (!first) { if(!smoke)MessageBox.Show("KOMU DESK は既に起動しています。", "KOMU DESK"); return 1; }
+        var instance=smoke?@"Local\KomuDesk.Smoke":ValidationProfile.TestProfile?@"Local\KomuDesk.TestProfile":ValidationProfile.Isolated?@"Local\KomuDesk.M20Validation":@"Local\KomuDesk.Desktop";
+        using var mutex = new Mutex(true, instance, out bool first);
+        if (!first) { if(!smoke&&SecondStart.Signal(instance))return 0; if(!smoke)MessageBox.Show("KOMU DESK は既に起動しています。", "KOMU DESK"); return 1; }
+        using var shown=smoke?null:SecondStart.Listen(instance);
         try
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            if(!smoke)
+            {
+                var guard=new FaultGuard(message=>MessageBox.Show(message,"KOMU DESK"),()=>app.Shutdown(1),()=>DateTime.UtcNow);
+                app.DispatcherUnhandledException+=(_,e)=>{e.Handled=true;guard.Handle(e.Exception);};
+            }
             DeskWindow.InstallFormStyles(app);
             bool demo = smoke || args.Contains("--demo");
             var location = Path.Combine(ValidationProfile.AppRoot,"data.json");
@@ -115,7 +122,7 @@ internal static class Program
                         if(args.Contains("--search-interaction"))window.CheckGlobalSearch();
                         if(args.Contains("--ledger-interaction"))window.CheckLedgerAndWidget();
                         if(args.Contains("--update-interaction"))window.CheckInlineUpdatePage();
-                        if(args.Contains("--desk-interaction")){window.CheckDeskReview();window.CheckDirectEditing(Array.IndexOf(args,"--smoke")+1<args.Length?args[Array.IndexOf(args,"--smoke")+1]:null);}
+                        if(args.Contains("--desk-interaction")){window.CheckDeskReview();window.CheckDirectEditing(Array.IndexOf(args,"--smoke")+1<args.Length?args[Array.IndexOf(args,"--smoke")+1]:null);window.CheckLifetime(Array.IndexOf(args,"--smoke")+1<args.Length?args[Array.IndexOf(args,"--smoke")+1]:null);}
                         if(args.Contains("--m9-interaction"))window.CheckM9Visuals();
                         if(args.Contains("--m10-interaction"))window.CheckM10PracticalUi();
                         if(args.Contains("--m13-interaction"))window.CheckFocusUi(Array.IndexOf(args,"--smoke")+1<args.Length?args[Array.IndexOf(args,"--smoke")+1]:null);
@@ -142,7 +149,9 @@ internal static class Program
                 }));
             }
             if(!demo&&ordinary)window.ContentRendered+=(_,_)=>{try{if(args.Contains("--no-update-redirect"))UpdateInstall.ClearPointer();else UpdateInstall.Activate();}catch{}};
-            int result=app.Run(window);
+            app.SessionEnding+=(_,e)=>{if(!window.EndSession())e.Cancel=true;};
+            var listener=shown==null?null:ThreadPool.RegisterWaitForSingleObject(shown,(_,_)=>window.Dispatcher.BeginInvoke(window.BringFront),null,Timeout.Infinite,false);
+            int result=app.Run(window);listener?.Unregister(null);
             if(!demo&&ordinary&&result==0&&window.SavedOnClose&&window.PendingUpdate==null&&!args.Contains("--no-update-redirect"))
             {
                 try{UpdateRetention.Clean(UpdateInstall.Root,AppContext.BaseDirectory,UpdateInstall.Current,window.KeepPrevious);}catch{}

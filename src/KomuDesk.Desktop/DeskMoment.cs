@@ -54,14 +54,14 @@ internal sealed partial class DeskWindow
     }
     private FrameworkElement MomentView(DateTime now,DayMoment moment)
     {
-        var lesson=moment.Focus;
+        var lesson=moment.Focus;bool yearOver=string.CompareOrdinal(SchoolData.Iso(now),data.YearTo)>0;
         DateTime Time(string value)=>now.Date.Add(SchoolData.ParseTime(value));
         var (caption,big)=moment.Phase switch
         {
             DayPhase.InLesson=>("授業中","あと "+Span(Time(lesson!.End)-now)),
             DayPhase.Free=>("空き時間","あと "+Span(Time(lesson!.Start)-now)),
             DayPhase.Before or DayPhase.Between=>("次の授業まで",Span(Time(lesson!.Start)-now)),
-            _=>moment.Following is {} next?("次の授業 · "+NearDay(next.Date,now),lesson!.Start):("","授業の予定なし")
+            _=>moment.Following is {} next?("次の授業 · "+NearDay(next.Date,now),lesson!.Start):("",yearOver?"年度が終わりました":"授業の予定なし")
         };
         var stack=new StackPanel();if(caption!="")stack.Children.Add(Text(caption,11,false,Muted));
         stack.Children.Add(Text(big,lesson==null?15:24,true,lesson==null?Muted:Ink));
@@ -89,6 +89,7 @@ internal sealed partial class DeskWindow
         {
             var record=Primary("check",$"今日の{moment.Unconfirmed}コマを実施済みにする",()=>RecordHeld(LessonRecords.Pending(data,now,now,now)));record.HorizontalAlignment=HorizontalAlignment.Stretch;record.Margin=new Thickness(2,6,2,0);content.Children.Add(record);
         }
+        if(yearOver){var next=Primary("calendar","新年度を開始",()=>{NextYear();refreshManagement?.Invoke();});next.HorizontalAlignment=HorizontalAlignment.Stretch;next.Margin=new Thickness(2,6,2,0);content.Children.Add(next);}
         if((DeleteUndoBar()??UndoBar()) is {} undo)content.Children.Add(undo);
         return new Border{Background=moment.Current!=null?tone!.Fill:White,BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=new Thickness(8,7,8,8),Child=content};
     }

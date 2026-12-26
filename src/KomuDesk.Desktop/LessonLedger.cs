@@ -10,9 +10,9 @@ internal sealed partial class DeskWindow
     private LedgerRow[] LedgerRows(DateTime from,DateTime to,int[] periods,DateTime now,string group="")
     {
         // Validate the same range and counting policy as the existing totals.
-        LessonEngine.Count(data,from,to,now);
+        LessonEngine.Count(data,from,to,now);var days=new LessonDays(data,now);
         return Enumerable.Range(0,(to-from).Days+1).Select(i=>{
-            var date=from.AddDays(i);var dayResult=LessonEngine.Day(data,date,now);
+            var date=from.AddDays(i);var dayResult=days.Day(date);
             var cells=new string[periods.Length];var fills=new Brush[periods.Length];
             for(int j=0;j<periods.Length;j++)
             {
@@ -23,7 +23,7 @@ internal sealed partial class DeskWindow
                 fills[j]=ToneFor(new AgendaRow(date,"lesson","",data.GroupName(l.GroupId),l.Start,2,l.State,l)).Fill;
             }
             var relevant=dayResult.Lessons.Where(l=>(group==""||l.GroupId==group)&&(l.State=="unresolved"||LessonEngine.CountsLesson(data,l))).ToArray();
-            var change=DayScheduleLabel(date);var events=string.Join(" / ",Rows(date,false).Where(r=>r.Source is "local" or "google").Select(r=>r.Title));
+            var change=DayScheduleLabel(date,days);var events=string.Join(" / ",Rows(date,false,days).Where(r=>r.Source is "local" or "google").Select(r=>r.Title));
             return new LedgerRow(date,date.ToString("yyyy/MM/dd",System.Globalization.CultureInfo.InvariantCulture),new[]{"日","月","火","水","木","金","土"}[(int)date.DayOfWeek],string.Join(" / ",new[]{change,events}.Where(x=>x!="")),cells,fills,relevant.Count(l=>l.State=="confirmed"),relevant.Count(l=>l.State=="estimated"),relevant.Count(l=>l.State=="remaining"));
         }).Where(row=>group==""||row.Cells.Any(cell=>cell!="")).ToArray();
     }

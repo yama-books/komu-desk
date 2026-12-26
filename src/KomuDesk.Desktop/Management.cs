@@ -220,6 +220,10 @@ internal sealed partial class DeskWindow
     private FrameworkElement BuildTimerPage()
     {
         var p=new StackPanel{MaxWidth=760,HorizontalAlignment=HorizontalAlignment.Left};Add(p,Text("タイマー",24,true));var actions=new WrapPanel();
+        if(focusStorageBlocked)
+        {
+            bool copy=FocusStore.Previous(FocusPath)!=null;var note=new StackPanel();Add(note,Text("タイマーの記録を読み込めませんでした",15,true,LateTone.Accent),Text((copy?"直前に保存した記録に戻せます。":"使える控えがないので、新しい記録で始めます。")+"読めなかったファイルは消さずに残します。",12,false,Muted),Primary(copy?"undo":"add",copy?"直前の記録に戻す":"新しい記録で始める",RecoverFocus));p.Children.Add(CardBox(note));
+        }
         if(focusBook.Active is FocusSession active){var now=new StackPanel();Add(now,Text(focusRunning?"計測中":"一時停止中",11,true,Muted),Text(active.Title,17,true),Text((active.Current?.Title is string stage&&stage!=active.Title?stage+" · ":"")+"作業時間 "+FocusSession.Clock(active.TotalSeconds),12,false,Muted));p.Children.Add(CardBox(now));Add(actions,Primary("clock","タイマーを開く",OpenFocus),Tool("add","新しいタイマー",()=>{OpenFocus();ShowFocusSetup();}));}
         else actions.Children.Add(Primary("add","新しいタイマー",()=>{OpenFocus();ShowFocusSetup();}));
         p.Children.Add(actions);
@@ -238,9 +242,9 @@ internal sealed partial class DeskWindow
         if(s==null)return "Google：未取得 / "+googleStatus;
         return "Google：最終取得 "+s.LastSuccessUtc.ToLocalTime().ToString("M/d HH:mm")+" / "+(string.CompareOrdinal(SchoolData.Iso(date),s.From)<0||string.CompareOrdinal(SchoolData.Iso(date),s.To)>0?"同期範囲外":googleStatus);
     }
-    private IReadOnlyList<AgendaRow> Rows(DateTime d,bool filtered=true)
+    private IReadOnlyList<AgendaRow> Rows(DateTime d,bool filtered=true,LessonDays? days=null)
     {
-        var rows=Agenda.Local(data,d,DateTime.Now,showCompleted).Select(r=>r.Source=="local"?r with{State=LocalRowSyncState(r.Key)}:r).ToList();
+        var rows=Agenda.Local(data,d,DateTime.Now,showCompleted,days).Select(r=>r.Source=="local"?r with{State=LocalRowSyncState(r.Key)}:r).ToList();
         var s=googleState?.Snapshot;
         if(s!=null&&googleState!=null&&string.CompareOrdinal(SchoolData.Iso(d),s.From)>=0&&string.CompareOrdinal(SchoolData.Iso(d),s.To)<=0)
             rows.AddRange(s.Events.Where(e=>googleState.Session.SelectedIds.Contains(e.CalendarId)&&e.OnDate(d)&&!IsMirroredGoogle(e,rows,filtered)).Select(e=>{
@@ -392,10 +396,10 @@ internal sealed partial class DeskWindow
             dayDetailHost.Content=DayDetail(selected,modal);
             foreach(var cell in cells){cell.Button.Background=cell.Date==selected?Soft:cell.Date.Month!=first.AddDays(15).Month?Paper:White;cell.Button.BorderBrush=cell.Date==selected?Ink:cell.Date==DateTime.Today?Muted:Line;cell.Button.BorderThickness=new Thickness(cell.Date==selected?2:1);}
         }
-        int length=agendaMode=="月"?42:7;
+        int length=agendaMode=="月"?42:7;var lessonDays=new LessonDays(data,DateTime.Now);
         for(int i=0;i<length;i++)
         {
-            var d=first.AddDays(i);var rows=Rows(d);var content=new StackPanel();
+            var d=first.AddDays(i);var rows=Rows(d,true,lessonDays);var content=new StackPanel();
             var dateNumber=Text(d.Day.ToString(),15,d==agendaDate||d==DateTime.Today,d.Month!=agendaDate.Month?Muted:d.DayOfWeek==DayOfWeek.Sunday?LateTone.Accent:d.DayOfWeek==DayOfWeek.Saturday?LocalTone.Accent:Ink);dateNumber.TextAlignment=TextAlignment.Center;if(d==DateTime.Today)dateNumber.Foreground=White;content.Children.Add(new Border{Background=d==DateTime.Today?Ink:Brushes.Transparent,CornerRadius=new CornerRadius(13),Width=28,Height=28,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,0,0,4),Child=dateNumber});
             var lessons=rows.Where(r=>r.Source=="lesson").ToArray();if(lessons.Length>0)content.Children.Add(LessonBadges(lessons,modal));
             var ordinary=rows.Where(r=>r.Source!="lesson").ToArray();foreach(var r in ordinary.Take(4))content.Children.Add(MonthEntry(r,modal));if(ordinary.Length>4)content.Children.Add(Text("ほか "+(ordinary.Length-4)+"件",11,false,Muted));
@@ -490,7 +494,7 @@ internal sealed partial class DeskWindow
         grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(64)});
         for(int i=0;i<7;i++)grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star),MinWidth=96});
         var dates=Enumerable.Range(0,7).Select(i=>start.AddDays(i)).ToArray();
-        var days=dates.Select(d=>LessonEngine.Day(data,d,DateTime.Now)).ToArray();
+        var lessonDays=new LessonDays(data,DateTime.Now);var days=dates.Select(lessonDays.Day).ToArray();
         var periods=data.Bells.Select(x=>x.Number).Concat(days.SelectMany(d=>d.Lessons.Select(l=>l.Period))).Distinct().Order().ToArray();
         for(int i=0;i<=periods.Length;i++)grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         void Put(UIElement element,int r,int c){Grid.SetRow(element,r);Grid.SetColumn(element,c);grid.Children.Add(element);}
@@ -539,7 +543,7 @@ internal sealed partial class DeskWindow
                 lessonGroupFilter=group;valid=true;
                 grid.ItemsSource=counts.Select(c=>new CountEntry(c.GroupId,data.GroupName(c.GroupId),c.Confirmed,c.Estimated,c.Remaining,c.Forecast,c.Cancelled,c.Unresolved)).ToArray();
                 countFrom=from;countTo=to;
-                var missing=Enumerable.Range(0,(to-from).Days+1).Count(n=>!LessonEngine.Day(data,from.AddDays(n),DateTime.Now).Configured);
+                var days=new LessonDays(data,DateTime.Now);var missing=Enumerable.Range(0,(to-from).Days+1).Count(n=>!days.Day(from.AddDays(n)).Configured);
                 summary.Text=$"実施済み {counts.Sum(c=>c.Confirmed)} / 未記録 {counts.Sum(c=>c.Estimated)} / 残り {counts.Sum(c=>c.Remaining)}"+(missing>0?$" / 時間割が未設定の日 {missing}日":"")+$" / 考査は{(data.CountExams?"含む":"除く")}";
             }
             catch(Exception){grid.ItemsSource=null;summary.Text="期間を確認してください。";valid=false;}

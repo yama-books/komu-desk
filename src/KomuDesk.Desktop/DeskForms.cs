@@ -42,7 +42,7 @@ internal sealed partial class DeskWindow
     }
     private static Action ProtectDraft(Window w,Func<bool> dirty)
     {
-        bool accepted=false;
+        bool accepted=false;TrackDraft(w,()=>!accepted&&dirty());
         w.Closing+=(_,e)=>{if(!accepted&&dirty()&&MessageBox.Show(w,"未保存の変更があります。保存せず閉じますか？","変更の確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)e.Cancel=true;};
         return ()=>{accepted=true;w.Close();};
     }
@@ -78,16 +78,26 @@ internal sealed partial class DeskWindow
     {
         var original=id==null?new LocalEvent{Date=SchoolData.Iso(day)}:data.Events.Single(x=>x.Id==id);
         var title=new TextBox{Text=original.Title,FontSize=16,MinHeight=40};var date=new DatePicker{SelectedDate=SchoolData.ParseDate(original.Date)};
-        var time=TimeField(original.Time);var end=TimeField(original.EndTime);var allDay=new CheckBox{Content="終日",IsChecked=original.Time==""};AutomationProperties.SetName(allDay,"終日");
+        var time=TimeField(original.Time);var end=TimeField(original.EndTime,()=>ReadMinute(time.Text));var allDay=new CheckBox{Content="終日",IsChecked=original.Time==""};AutomationProperties.SetName(allDay,"終日");
         time.IsEnabled=end.IsEnabled=allDay.IsChecked!=true;allDay.Checked+=(_,_)=>{time.IsEnabled=end.IsEnabled=false;};allDay.Unchecked+=(_,_)=>{time.IsEnabled=end.IsEnabled=true;};
         var error=Text("",12,false,LateTone.Accent);var fields=new StackPanel();
         var previewTitle=Text("",15,true);var previewDetail=Text("",12,false,LocalTone.Accent);fields.Children.Add(FormPreview("calendar-day",LocalTone,previewTitle,previewDetail));Field(fields,"予定名",title);Field(fields,"日付",date);fields.Children.Add(DateShortcuts(date));if(cancelInline!=null)fields.Children.Add(CalendarDraftContext(date));fields.Children.Add(allDay);var times=new Grid();times.ColumnDefinitions.Add(new ColumnDefinition());times.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(12)});times.ColumnDefinitions.Add(new ColumnDefinition());
         var fromTime=new StackPanel();Field(fromTime,"開始時刻",time);var toTime=new StackPanel();Field(toTime,"終了時刻（任意）",end);Grid.SetColumn(toTime,2);times.Children.Add(fromTime);times.Children.Add(toTime);fields.Children.Add(times);
+        // Moving the start keeps the length, unless the end was changed as well.
+        int? began=ReadMinute(time.Text);string known=end.Text;
+        void Follow()
+        {
+            if(ReadMinute(time.Text) is not int start||start==began)return;
+            if(began is int old&&end.Text==known&&ReadMinute(end.Text) is int finish&&finish>old&&finish+start-old<1440)end.Text=FormattableString.Invariant($"{(finish+start-old)/60:00}:{(finish+start-old)%60:00}");
+            began=start;known=end.Text;
+        }
+        time.LostKeyboardFocus+=(_,_)=>{if(!time.IsKeyboardFocusWithin)Follow();};time.DropDownClosed+=(_,_)=>Follow();
+        end.LostKeyboardFocus+=(_,_)=>{if(!end.IsKeyboardFocusWithin)known=end.Text;};end.DropDownClosed+=(_,_)=>known=end.Text;
         var timeButtons=new WrapPanel();fields.Children.Add(timeButtons);
         // The periods of the chosen date fill both times at once.
         void TimeButtons()
         {
-            timeButtons.Children.Clear();void Quick(string label,string from,string to)=>timeButtons.Children.Add(WidgetButton(label,label,()=>{allDay.IsChecked=false;time.Text=from;end.Text=to;}));
+            timeButtons.Children.Clear();void Quick(string label,string from,string to)=>timeButtons.Children.Add(WidgetButton(label,label,()=>{allDay.IsChecked=false;time.Text=from;end.Text=to;began=ReadMinute(from);known=to;}));
             if(date.SelectedDate is DateTime chosen)foreach(var bell in SchoolSetup.BellsFor(data,data.Days.Find(x=>x.Date==SchoolData.Iso(chosen)),chosen).OrderBy(b=>b.Number))Quick(bell.Number+"限",bell.Start,bell.End);
             Quick("15:30","15:30","");Quick("17:00","17:00","");
         }
@@ -132,7 +142,7 @@ internal sealed partial class DeskWindow
         {
             if(string.IsNullOrWhiteSpace(title.Text)){error.Text="予定名を入力してください。";title.Focus();return;}
             if(date.SelectedDate is not DateTime d){error.Text="日付を選択してください。";date.Focus();return;}
-            string t=CurrentTime();if(allDay.IsChecked!=true&&Agenda.Minute(t)==null){error.Text="0:00〜23:59 の時刻を入力してください（例 9:30）。";time.Focus();return;}
+            Follow();string t=CurrentTime();if(allDay.IsChecked!=true&&Agenda.Minute(t)==null){error.Text="0:00〜23:59 の時刻を入力してください（例 9:30）。";time.Focus();return;}
             string finish=CurrentEnd();if(finish!=""&&(Agenda.Minute(finish) is not int m||Agenda.Minute(t) is not int start||m<=start)){error.Text="終了時刻は同日の開始時刻より後にしてください。";end.Focus();return;}
             var draft=data.Clone();var item=id==null?new LocalEvent():draft.Events.Single(x=>x.Id==id);item.Title=title.Text.Trim();item.Date=SchoolData.Iso(d);item.Time=t;item.EndTime=finish;item.Memo=memo.Text;item.ShareMemo=shareMemo.IsChecked==true;
             if(Rule()!="")

@@ -73,12 +73,13 @@ internal sealed partial class DeskWindow
         {
             MessageBox.Show(Front(),"出欠履歴のある担当授業の削除・クラス変更はできません。");return false;
         }
+        LessonDays? before=null,after=null;
         string Signature(SchoolData school,AttendanceKey k)
         {
             if(k.Year!=school.YearFrom)return "outside";
             var d=SchoolData.ParseDate(k.Date);
             if(d<SchoolData.ParseDate(school.YearFrom)||d>SchoolData.ParseDate(school.YearTo))return "outside";
-            var l=LessonEngine.Day(school,d,now).Lessons.SingleOrDefault(x=>x.Period==k.Period&&x.GroupId==k.GroupId);
+            var days=ReferenceEquals(school,data)?before??=new(school,now):after??=new(school,now);var l=days.Day(d).Lessons.SingleOrDefault(x=>x.Period==k.Period&&x.GroupId==k.GroupId);
             return l==null?"missing":$"{l.Start}|{l.End}|{l.Kind}|{LessonEngine.CountsLesson(school,l)}|{l.State is "confirmed" or "estimated" or "remaining"}";
         }
         int affected=relevant.Count(s=>Signature(data,s.Key)!=Signature(candidate,s.Key));
@@ -298,9 +299,8 @@ internal sealed partial class DeskWindow
             if(MessageBox.Show(owner,"氏名・出欠を含む暗号化されていないExcelを作成します。学校で許可されたローカル保存先を選び、クラウド同期先には保存しないでください。","出欠簿出力",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             try
             {
-                var dlg=new SaveFileDialog{Filter="Excel (*.xlsx)|*.xlsx",FileName="attendance-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".xlsx",OverwritePrompt=false};
-                if(dlg.ShowDialog(owner)!=true)return;
-                LessonReports.WriteXlsx(dlg.FileName,new[]{AttendanceReports.Table(pupils,cols,saved)});
+                if(NewFile(owner,"Excel (*.xlsx)|*.xlsx","attendance-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".xlsx") is not string path)return;
+                LessonReports.WriteXlsx(path,new[]{AttendanceReports.Table(pupils,cols,saved)});
                 status.Text="Excel帳票を保存しました。";
             }
             catch{status.Text="Excel出力に失敗しました。既存ファイルは変更していません。";}
@@ -436,7 +436,7 @@ internal sealed partial class DeskWindow
             if(!NoPending()){refreshing=true;term.SelectedIndex=term.Items.Count-1;refreshing=false;return;}
             from.SelectedDate=SchoolData.ParseDate(selectedTerm.From);to.SelectedDate=SchoolData.ParseDate(selectedTerm.To);Reload(Current()?.Key);
         };
-        owner.Closing+=(_,e)=>{if(pendingKey!=null&&MessageBox.Show(owner,"未確定の入力を破棄して閉じますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)e.Cancel=true;};
+        TrackDraft(owner,()=>pendingKey!=null);owner.Closing+=(_,e)=>{if(pendingKey!=null&&MessageBox.Show(owner,"未確定の入力を破棄して閉じますか？","確認",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)e.Cancel=true;};
         var previousButton=Btn("前の授業",()=>Move(-1));var nextButton=Btn("次の授業",()=>Move(1));
         AutomationProperties.SetName(previousButton,"出欠前の授業");AutomationProperties.SetName(nextButton,"出欠次の授業");
         Add(bar,group,Tool("classes","名列取り込み",()=>{if(!NoPending())return;GenericRosterPreview(owner);try{roster=ReadRoster();Reload(Current()?.Key);}catch{status.Text="名列を再読込できませんでした。";}}),term,from,Text("～"),to,Btn("期間を適用",()=>{if(!NoPending())return;refreshing=true;term.SelectedIndex=term.Items.Count-1;refreshing=false;Reload(Current()?.Key);}),previousButton,nextButton);
