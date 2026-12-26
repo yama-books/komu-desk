@@ -87,6 +87,8 @@ internal static class Program
             if(data==null)return 1;
             app.ShutdownMode=ShutdownMode.OnMainWindowClose;
             var window=new DeskWindow(store,data,demo);
+            if(smoke&&args.FirstOrDefault(a=>a.StartsWith("--at=",StringComparison.Ordinal)) is string at){var time=DateTime.Today.Add(SchoolData.ParseTime(at[5..]));window.Clock=()=>time;window.RefreshClock();}
+            if(smoke&&args.Contains("--mini"))window.ToggleMini();
             if(smoke&&args.Contains("--menu-preview")){window.Width=600;window.Height=780;window.Content=window.BuildSettingsContent(_=>{},()=>{});}
             if(smoke&&args.Contains("--tray-preview")){window.CheckTrayResources();window.Width=530;window.Height=780;window.Content=window.BuildTraySettings(()=>{});}
             if(smoke&&args.Contains("--retention-test"))CheckRetention();
@@ -113,6 +115,7 @@ internal static class Program
                         if(args.Contains("--search-interaction"))window.CheckGlobalSearch();
                         if(args.Contains("--ledger-interaction"))window.CheckLedgerAndWidget();
                         if(args.Contains("--update-interaction"))window.CheckInlineUpdatePage();
+                        if(args.Contains("--desk-interaction"))window.CheckDeskReview();
                         if(args.Contains("--m9-interaction"))window.CheckM9Visuals();
                         if(args.Contains("--m10-interaction"))window.CheckM10PracticalUi();
                         if(args.Contains("--m13-interaction"))window.CheckFocusUi(Array.IndexOf(args,"--smoke")+1<args.Length?args[Array.IndexOf(args,"--smoke")+1]:null);

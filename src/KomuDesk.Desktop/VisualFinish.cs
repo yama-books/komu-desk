@@ -78,7 +78,10 @@ internal sealed partial class DeskWindow
     }
     private FrameworkElement WidgetWeekStrip()
     {
-        var grid=new Grid{Margin=new Thickness(0,0,0,10)};
+        var grid=new Grid();
+        var row=new DockPanel{Margin=new Thickness(0,2,0,8)};
+        foreach(var (icon,tip,offset,dock) in new[]{("chevron-left","前の週",-7,Dock.Left),("chevron-right","次の週",7,Dock.Right)}){var move=WidgetButton(Glyph(icon,14),tip,()=>{day=day.AddDays(offset);Render();},false);move.Padding=new Thickness(2);move.MinWidth=22;DockPanel.SetDock(move,dock);row.Children.Add(move);}
+        row.Children.Add(grid);
         var start=Agenda.WeekStart(day);
         for(int i=0;i<7;i++)
         {
@@ -88,7 +91,7 @@ internal sealed partial class DeskWindow
             var button=WidgetButton(stack,DayText(date),()=>{day=date;Render();});button.MinWidth=0;button.MinHeight=40;button.Margin=new Thickness(1);button.Padding=new Thickness(0,3,0,3);button.Background=selected?Ink:today?Soft:White;button.BorderBrush=selected||today?Ink:Line;
             Grid.SetColumn(button,i);grid.Children.Add(button);
         }
-        return grid;
+        return row;
     }
     private static Border TaskVisualCard(UIElement row,AgendaTone tone)=>new(){Background=tone==LateTone?LateTone.Fill:tone==QuietTone?Paper:White,BorderBrush=tone==LateTone?LateTone.Accent:Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Padding=new Thickness(6,4,6,4),Margin=new Thickness(0,2,0,2),Child=row};
     private void ChangeTaskDone(string id,CheckBox box,Border card,bool widget,Action refresh)

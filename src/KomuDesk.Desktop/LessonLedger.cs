@@ -31,10 +31,10 @@ internal sealed partial class DeskWindow
     {
         var w=Dialog("授業時数 · 実施授業一覧",1150,740);w.Content=BuildLedgerContent();w.ShowDialog();
     }
-    private FrameworkElement BuildLedgerContent()
+    private FrameworkElement BuildLedgerContent(bool title=true)
     {
         var root=new DockPanel{Margin=new Thickness(12)};
-        var top=new StackPanel();Add(top,Text("実施授業一覧",22,true),Text("日付×時限で確認。授業セルをダブルクリックして詳細、選択セルから時限変更。確定実績は保持します。",12,false,Muted));
+        var top=new StackPanel();if(title)top.Children.Add(Text("実施授業一覧",22,true));
         var from=new DatePicker{SelectedDate=countFrom??SchoolData.ParseDate(data.YearFrom)};
         var to=new DatePicker{SelectedDate=countTo??SchoolData.ParseDate(data.YearTo)};
         var groups=new ComboBox{ItemsSource=new[]{new Choice("","すべての授業")}.Concat(GroupChoices()).ToArray(),SelectedValuePath="Id",DisplayMemberPath="Label",SelectedValue=ValidLessonGroup(),MinWidth=160};
@@ -52,7 +52,7 @@ internal sealed partial class DeskWindow
                 grid.FrozenColumnCount=0;grid.Columns.Clear();
                 DataGridTextColumn Column(string label,string path,double width)
                 {
-                    var c=Col(label,path);c.Width=new DataGridLength(width);c.ElementStyle=new Style(typeof(TextBlock));c.ElementStyle.Setters.Add(new Setter(TextBlock.TextWrappingProperty,TextWrapping.Wrap));return c;
+                    var c=Col(label,path);c.Width=new DataGridLength(width);c.ElementStyle=CellText(true);return c;
                 }
                 grid.Columns.Add(Column("日付","DateLabel",98));grid.Columns.Add(Column("曜","Weekday",40));grid.Columns.Add(Column("予定・時程","Events",170));
                 for(int i=0;i<periods.Length;i++)
@@ -76,10 +76,13 @@ internal sealed partial class DeskWindow
             if(l!=null)LessonDetail(l);else EditLedgerSlot(row.Date,period);Refresh();
         }
         var bar=new WrapPanel();Add(bar,Text("期間"),from,Text("～"),to,groups,Primary("calendar","表示",Refresh));
-        var selection=Text("2  表の日付または授業を選択してください。",12,true);var actions=new WrapPanel();var dayButton=Tool("edit","日別変更",()=>{var(r,_)=Selected();if(r!=null){EditDay(r.Date);Refresh();}});var slotButton=Tool("edit","時限変更",()=>{var(r,n)=Selected();if(r!=null&&n>0){EditLedgerSlot(r.Date,n);Refresh();}});var detailButton=Tool("check","授業詳細",Detail);var attendanceButton=Tool("spreadsheet","出欠簿",()=>{var(row,n)=Selected();if(row==null||n<=0)return;var l=LessonEngine.Day(data,row.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);if(l!=null)OpenAttendance(l);});Add(actions,dayButton,slotButton,detailButton,attendanceButton);
-        void SelectionChanged(){var(r,n)=Selected();var lesson=r==null||n==0?null:LessonEngine.Day(data,r.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);selection.Text=r==null?"2  表の日付または授業を選択してください。":DayText(r.Date)+(n>0?" · "+n+"限"+(lesson!=null?" · "+data.GroupName(lesson.GroupId):" · 空き"):" · 日別");dayButton.IsEnabled=r!=null;slotButton.IsEnabled=r!=null&&n>0;detailButton.IsEnabled=lesson!=null;attendanceButton.IsEnabled=lesson!=null&&lesson.State is "confirmed" or "estimated" or "remaining";}grid.CurrentCellChanged+=(_,_)=>SelectionChanged();SelectionChanged();
+        var selection=Text("",12,true);var actions=new WrapPanel();var dayButton=Tool("edit","日別変更",()=>{var(r,_)=Selected();if(r!=null){EditDay(r.Date);Refresh();}});var slotButton=Tool("edit","時限変更",()=>{var(r,n)=Selected();if(r!=null&&n>0){EditLedgerSlot(r.Date,n);Refresh();}});var detailButton=Tool("check","授業詳細",Detail);var attendanceButton=Tool("spreadsheet","出欠簿",()=>{var(row,n)=Selected();if(row==null||n<=0)return;var l=LessonEngine.Day(data,row.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);if(l!=null)OpenAttendance(l);});Add(actions,dayButton,slotButton,detailButton,attendanceButton);
+        void SelectionChanged(){var(r,n)=Selected();var lesson=r==null||n==0?null:LessonEngine.Day(data,r.Date,DateTime.Now).Lessons.FirstOrDefault(x=>x.Period==n);selection.Text=r==null?"":DayText(r.Date)+(n>0?" · "+n+"限"+(lesson!=null?" · "+data.GroupName(lesson.GroupId):" · 空き"):" · 日別");dayButton.IsEnabled=r!=null;slotButton.IsEnabled=r!=null&&n>0;detailButton.IsEnabled=lesson!=null;attendanceButton.IsEnabled=lesson!=null&&lesson.State is "confirmed" or "estimated" or "remaining";}grid.CurrentCellChanged+=(_,_)=>SelectionChanged();SelectionChanged();
         Add(top,bar,summary,selection,actions);DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);root.Children.Add(grid);grid.MouseDoubleClick+=(_,_)=>Detail();
-        groups.SelectionChanged+=(_,_)=>Refresh();Refresh();return root;
+        groups.SelectionChanged+=(_,_)=>Refresh();Refresh();
+        // A school year is long. Start at today instead of April.
+        grid.Loaded+=(_,_)=>{if(grid.Items.OfType<LedgerRow>().FirstOrDefault(r=>r.Date>=DateTime.Today.AddDays(-2)) is {} near&&grid.Items.Count>0){grid.ScrollIntoView(grid.Items[grid.Items.Count-1]);grid.UpdateLayout();grid.ScrollIntoView(near);}};
+        return root;
     }
     private void EditLedgerSlot(DateTime date,int period)
     {
@@ -116,7 +119,7 @@ internal sealed partial class DeskWindow
         }
         RenderWidget();UpdateLayout();
         int FindHeading(string title)=>body.Children.Cast<UIElement>().ToList().FindIndex(x=>x is DockPanel p&&p.Children.OfType<TextBlock>().Any(t=>t.Text.StartsWith(title,StringComparison.Ordinal)));
-        if(!(FindHeading("予定 · ")>=0&&FindHeading("予定 · ")<FindHeading("タスク")&&FindHeading("タスク")<FindHeading("時間割")))throw new Exception("widget order");
+        if(!(FindHeading("予定")>=0&&FindHeading("予定")<FindHeading("タスク")&&FindHeading("タスク")<FindHeading("時間割")))throw new Exception("widget order");
         var card=AgendaLine(new AgendaRow(DateTime.Today,"google","fictional","架空の予定名称を横書き表示","終日",0),_=>{});
         card.Measure(new Size(220,double.PositiveInfinity));card.Arrange(new Rect(0,0,220,card.DesiredSize.Height));card.UpdateLayout();
         if(card.DesiredSize.Height>130)throw new Exception("narrow agenda row too tall");

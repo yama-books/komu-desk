@@ -24,7 +24,7 @@ internal sealed partial class DeskWindow
         var root=new DockPanel();
         var top=new WrapPanel();var query=new TextBox{Text=agendaSearch,Width=220,MinHeight=32,Margin=new Thickness(3)};
         System.Windows.Automation.AutomationProperties.SetName(query,"予定検索");
-        var count=Text("",12,false,Muted);var clear=Tool("close","検索クリア",()=>query.Clear(),false);clear.IsEnabled=query.Text.Length>0;Add(top,Text("一覧内の絞り込み",11,false,Muted),Glyph("search"),query,clear,count);
+        var count=Text("",12,false,Muted);var clear=Tool("close","検索クリア",()=>query.Clear(),false);clear.IsEnabled=query.Text.Length>0;Add(top,Glyph("filter",16),query,clear,count);
         DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var grid=Table();grid.IsReadOnly=true;grid.SelectionMode=DataGridSelectionMode.Single;
         grid.LoadingRow+=(_,e)=>{if(e.Row.Item is ListEntry item)e.Row.ContextMenu=AgendaContextMenu(item.Row,modal);};grid.UnloadingRow+=(_,e)=>e.Row.ContextMenu=null;
@@ -34,7 +34,7 @@ internal sealed partial class DeskWindow
         VirtualizingPanel.SetIsVirtualizingWhenGrouping(grid,true);VirtualizingPanel.SetVirtualizationMode(grid,VirtualizationMode.Recycling);
         var header=new FrameworkElementFactory(typeof(TextBlock));header.SetBinding(TextBlock.TextProperty,new Binding("Name"){StringFormat="{0:yyyy年M月d日 (ddd)}",ConverterCulture=System.Globalization.CultureInfo.GetCultureInfo("ja-JP")});header.SetValue(TextBlock.FontWeightProperty,FontWeights.SemiBold);header.SetValue(TextBlock.PaddingProperty,new Thickness(9,9,9,5));header.SetValue(TextBlock.BackgroundProperty,Soft);
         var template=new DataTemplate();template.VisualTree=header;grid.GroupStyle.Add(new GroupStyle{HeaderTemplate=template});
-        var all=Agenda.Range(agendaFrom,agendaTo).SelectMany(d=>Rows(d)).Select(r=>new ListEntry(r,r.Day,r.Time,SourceNames[Array.IndexOf(SourceIds,r.Source)],r.Title,StateText(r)+(r.Lesson is Lesson lesson?" "+AttendanceStatus(lesson):""),ToneFor(r).Fill,ToneFor(r).Accent)).ToArray();
+        var all=Agenda.Range(agendaFrom,agendaTo).SelectMany(d=>Rows(d)).Select(r=>new ListEntry(r,r.Day,r.Time,SourceNames[Array.IndexOf(SourceIds,r.Source)],r.Title,(LineState(r)+(r.Lesson is Lesson lesson&&AttendanceStatus(lesson)=="出欠確認済み"?" · 出欠済み":"")).Trim(' ','·'),ToneFor(r).Fill,ToneFor(r).Accent)).ToArray();
         void Fill()
         {
             agendaSearch=query.Text;
@@ -43,16 +43,15 @@ internal sealed partial class DeskWindow
         }
         void Detail(){if(grid.SelectedItem is ListEntry item)modal(()=>OpenAgendaRow(item.Row));}
         var footer=new WrapPanel();var detail=Tool("edit","詳細を開く",Detail);var attendance=Tool("spreadsheet","選択授業の出欠簿",()=>{if(grid.SelectedItem is ListEntry item&&item.Row.Lesson is Lesson lesson)modal(()=>OpenAttendance(lesson));});
-        var hint=Text("",12,false,Muted);
         void SelectionState()
         {
             bool selected=grid.SelectedItem is ListEntry;
             detail.IsEnabled=selected;attendance.IsEnabled=grid.SelectedItem is ListEntry entry&&entry.Row.Lesson!=null&&entry.Row.Lesson.State is "confirmed" or "estimated" or "remaining";
-            hint.Text=!selected?"行を選択すると操作できます。":attendance.IsEnabled?"ダブルクリック・Enterで詳細。":"ダブルクリック・Enterで詳細。出欠簿は対象授業のみ。";
+            
             clear.IsEnabled=query.Text.Length>0;
         }
         grid.SelectionChanged+=(_,_)=>SelectionState();
-        Add(footer,detail,attendance,hint);DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
+        Add(footer,detail,attendance);DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         grid.MouseDoubleClick+=(_,_)=>Detail();grid.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;Detail();}};
         query.TextChanged+=(_,_)=>{Fill();SelectionState();};Fill();SelectionState();root.Children.Add(grid);return root;
     }
@@ -65,7 +64,7 @@ internal sealed partial class DeskWindow
         int lo=Math.Min(8,all.Select(r=>r.StartMinute!.Value/60).DefaultIfEmpty(8).Min());
         int hi=Math.Max(18,all.Select(r=>(Math.Max(r.EndMinute??r.StartMinute!.Value,r.StartMinute!.Value+45)+59)/60).DefaultIfEmpty(18).Max());hi=Math.Min(24,hi);
         const double hour=56;const double dayWidth=128;const double rulerWidth=52;
-        var root=new StackPanel();Add(root,Text(DayText(start)+" ～ "+DayText(start.AddDays(6)),17,true),Text("時刻のある予定を時間軸に表示します。終了時刻のない予定は開始マークです。",11,false,Muted));
+        var root=new StackPanel();
         var g=new Grid();g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(rulerWidth)});
         for(int i=0;i<7;i++)g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(dayWidth)});
         for(int i=0;i<3;i++)g.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});

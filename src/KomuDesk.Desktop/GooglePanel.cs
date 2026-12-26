@@ -46,8 +46,8 @@ internal sealed partial class DeskWindow
         var p=new StackPanel();Add(p,Text("Google連携",24,true),Text(GoogleEditBuildEnabled&&googleState?.Session.EditMode==true?"所有カレンダーへの予定同期 · 読み取りは手動同期":"予定の読み取り専用 · 手動同期",12,false,Muted));
         var state=new StackPanel();Add(state,Text(googleState==null?"未連携":"認証済み",20,true),Text(demo?"デモ · 通信なし":googleStatus,13,false,Muted),Text("同期対象期間  "+data.YearFrom+" ～ "+data.YearTo,12));
         var snapshot=googleState?.Snapshot;state.Children.Add(Text(snapshot==null?"保存済み予定：未取得":"保存済み予定："+snapshot.Events.Count+"件 / 最終取得 "+snapshot.LastSuccessUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm"),12,false,Muted));p.Children.Add(CardBox(state));
-        var steps=new StackPanel();Add(steps,Text("連携の手順",16,true),Text("1  Googleアカウントで認証"),Text("2  表示するカレンダーを選ぶ"),Text("3  同期して予定を確認"),Primary("connection","連携・同期設定を開く",()=>modal(GoogleSettings)));p.Children.Add(CardBox(steps));
-        var privacy=new StackPanel();Add(privacy,Text("データの取り扱い",16,true),Text("認証情報と取得済み予定はこのPCに保存します。"+(ValidationProfile.PreviewSync?"予定同期は試用機能です。個別チェックまたは一括確認した通常予定・タスクだけ送信します。実際の名列・出欠等を扱う端末での通信検収は未完了です。":GoogleEditBuildEnabled?"所有予定の限定編集は検証モードでのみ利用可能です。":"Googleへの書き込みは無効です。")+" Google Tasks連携は行いません。",13,false,Muted));p.Children.Add(CardBox(privacy));return PageScroll(p);
+        var steps=new StackPanel();Add(steps,Primary("connection",googleState==null?"Googleカレンダーとつなぐ":"連携・同期設定を開く",()=>modal(GoogleSettings)));((FrameworkElement)steps.Children[0]).HorizontalAlignment=HorizontalAlignment.Left;state.Children.Add(steps);
+        var privacy=new StackPanel();Add(privacy,Text("認証情報と取得済み予定はこのPCに保存します。"+(ValidationProfile.PreviewSync?"予定同期は試用機能です。個別チェックまたは一括確認した通常予定・タスクだけ送信します。実際の名列・出欠等を扱う端末での通信検収は未完了です。":GoogleEditBuildEnabled?"所有予定の限定編集は検証モードでのみ利用可能です。":"Googleへの書き込みは無効です。")+" Google Tasks連携は行いません。",13,false,Muted));p.Children.Add(new Expander{Header="データの取り扱い",Content=privacy,Margin=new Thickness(3,8,3,0)});return PageScroll(p);
     }
     private void GoogleSettings()=>GoogleSettings(null);
     private void GoogleSettings(Window? owner)

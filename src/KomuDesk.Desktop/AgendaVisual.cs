@@ -8,7 +8,7 @@ namespace KomuDesk.Desktop;
 internal sealed partial class DeskWindow
 {
     private sealed record AgendaTone(Brush Fill,Brush Accent,string Label);
-    private static readonly AgendaTone LocalTone=new(BrushOf("#E8EFF8"),BrushOf("#365B89"),"ローカル予定");
+    private static readonly AgendaTone LocalTone=new(BrushOf("#E8EFF8"),BrushOf("#365B89"),"予定");
     private static readonly AgendaTone GoogleTone=new(BrushOf("#EAE5F5"),BrushOf("#66518C"),"Google予定");
     private static readonly AgendaTone LessonTone=new(BrushOf("#E0EFE6"),BrushOf("#356B50"),"授業");
     private static readonly AgendaTone TaskTone=new(BrushOf("#F7EBCF"),BrushOf("#805A19"),"タスク");
@@ -55,15 +55,6 @@ internal sealed partial class DeskWindow
     private static void PaintAgenda(Button button,AgendaTone tone)
     {
         button.Background=tone.Fill;button.BorderBrush=tone.Accent;button.Foreground=Ink;
-    }
-    private static FrameworkElement ColorLegend()
-    {
-        var p=new WrapPanel{Margin=new Thickness(0,3,0,3)};
-        foreach(var tone in new[]{LocalTone,GoogleTone,LessonTone,TaskTone,LateTone,QuietTone})
-        {
-            var item=Horizontal();item.Margin=new Thickness(0,0,9,3);Add(item,ToneMark(tone),Text(tone.Label,11,false,Muted));p.Children.Add(item);
-        }
-        return p;
     }
     // Preserve the entire native date picker and calendar popup, including IME and accessibility.
     private static void StyleCalendarButton(DatePicker picker)

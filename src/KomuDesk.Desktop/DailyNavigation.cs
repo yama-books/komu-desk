@@ -13,7 +13,7 @@ internal sealed partial class DeskWindow
     {
         var root=new DockPanel();var header=new StackPanel();var bar=new WrapPanel();
         Add(bar,Tool("calendar","授業なし日を一括設定",()=>modal(BulkClosedDays)),Tool("edit","日別時間割を変更",()=>modal(()=>EditDay(agendaDate))),Tool("printer","帳票へ",()=>{managementPage="reports";refreshManagement?.Invoke();}));
-        Add(header,Text("授業日",24,true),bar);DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);root.Children.Add(BuildLedgerContent());return root;
+        Add(header,Text("授業日",24,true),bar);DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);root.Children.Add(BuildLedgerContent(false));return root;
     }
     private sealed class ClosedDayRow
     {

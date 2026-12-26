@@ -163,6 +163,12 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/m10-calendar.png","--m10-interaction") -PassThru
           if (!$p.WaitForExit(30000)) { $p.Kill(); throw "M10 smoke timed out" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/m10-calendar.png")) { throw "M10 smoke failed" }
+      - name: Verify lesson moment, record, undo, task folding and mini widget
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/KOMU-DESK.exe) -ArgumentList @("--smoke","ui3-preview/desk-widget.png","--desk-interaction") -PassThru
+          if (!$p.WaitForExit(30000)) { $p.Kill(); throw "Desk smoke timed out" }
+          if ($p.ExitCode -ne 0 -or !(Test-Path "ui3-preview/desk-widget.png")) { if (Test-Path "ui3-preview/desk-widget.png.error.txt") { Get-Content "ui3-preview/desk-widget.png.error.txt" }; throw "Desk smoke failed" }
       - name: Verify floating timer, overrun, deferred stage, hide and archive
         shell: pwsh
         run: |

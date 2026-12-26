@@ -21,7 +21,6 @@ internal sealed partial class DeskWindow : Window
     private DateTime lastToday = DateTime.Today;
     private readonly StackPanel body = new();
     private readonly TextBlock clock = new();
-    private readonly TextBlock next = new();
     private readonly DispatcherTimer timer = new() { Interval=TimeSpan.FromSeconds(5) };
     private bool closing;
     internal bool SavedOnClose=>closing;
@@ -59,7 +58,6 @@ internal sealed partial class DeskWindow : Window
         if(data.Display.Mini)Height=MiniHeight;
         RestorePlacement();
         BuildWidget();
-        if(data.Display.Mini)Height=260;
         timer.Tick+=(_,_)=>Tick(); timer.Start();
         Closing+=OnClosing; Closed+=(_,_)=>{WatchDisplays(false);DisposeTray();}; InitFocus(); InitGoogle(); RefreshAutomaticAcademicContext(); InitUpdates(); Render(); Tick(); InitTray(); WatchDisplays(true);
     }
@@ -89,10 +87,10 @@ internal sealed partial class DeskWindow : Window
     internal void ToggleMini() { var d=data.Clone(); if(!d.Display.Mini)d.Display.Height=Height; d.Display.Mini=!d.Display.Mini; if(Commit(d)){if(!d.Display.Mini)Height=Math.Min(SystemParameters.WorkArea.Height,Math.Max(540,d.Display.Height));UpdateLayout();KeepOnScreen();} }
     private void Tick()
     {
-        var now=DateTime.Now;
+        var now=Clock();
         if(lastToday!=now.Date){if(day.Date==lastToday)day=now.Date;lastToday=now.Date;Render();}
         var minute=new DateTime(now.Year,now.Month,now.Day,now.Hour,now.Minute,0);
-        if(renderedMinute!=minute){UpdateWidgetClock(now);var signature=WidgetLessonSignature(now);if(signature!=widgetLessonSignature){if(widgetDatePicker?.IsKeyboardFocusWithin==true||widgetDatePicker?.IsDropDownOpen==true||System.Windows.Input.Mouse.Captured!=null)return;Render();}renderedMinute=minute;}
+        if(renderedMinute!=minute){UpdateWidgetClock(now);var signature=WidgetLessonSignature(now);if(signature!=widgetLessonSignature){if(System.Windows.Input.Mouse.Captured!=null)return;Render();}renderedMinute=minute;}
     }
     private void Render()=>RenderWidget();
     private void Menu()=>OpenManagement();
@@ -105,7 +103,9 @@ internal sealed partial class DeskWindow : Window
         ApplyDeskChrome(w);return w;
     }
     private static DataGridTextColumn Col(string title,string property)=>new()
-    { Header=title, Binding=new Binding(property){UpdateSourceTrigger=UpdateSourceTrigger.LostFocus}, Width=new DataGridLength(1,DataGridLengthUnitType.Star) };
+    { Header=title, Binding=new Binding(property){UpdateSourceTrigger=UpdateSourceTrigger.LostFocus}, Width=new DataGridLength(1,DataGridLengthUnitType.Star), ElementStyle=CellText(false) };
+    // Same inset as the column header, so values sit under their titles.
+    private static Style CellText(bool wrap){var s=new Style(typeof(TextBlock));s.Setters.Add(new Setter(FrameworkElement.MarginProperty,new Thickness(9,4,9,4)));s.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center));if(wrap)s.Setters.Add(new Setter(TextBlock.TextWrappingProperty,TextWrapping.Wrap));return s;}
     private static DataGridCheckBoxColumn CheckCol(string title,string property)=>new(){Header=title,Binding=new Binding(property),Width=100};
     private static DataGridComboBoxColumn ComboCol(string title,string property,System.Collections.IEnumerable values,string value,string display)=>new()
     { Header=title, ItemsSource=values, SelectedValuePath=value, DisplayMemberPath=display, SelectedValueBinding=new Binding(property), Width=new DataGridLength(1,DataGridLengthUnitType.Star) };
@@ -203,24 +203,6 @@ internal sealed partial class DeskWindow : Window
         Add(p,Text("年度開始 (yyyy-MM-dd)"),from,Text("年度終了"),to,exam,free,Text("時間割の有効期間も年度内に設定してください。",12,false,Muted),
             Btn("保存",()=>{var d=data.Clone();if(from.SelectedDate is not DateTime a||to.SelectedDate is not DateTime z)return;d.YearFrom=SchoolData.Iso(a);d.YearTo=SchoolData.Iso(z);d.CountExams=exam.IsChecked==true;d.Display.ShowFree=free.IsChecked==true;if(Commit(d))w.Close();}));
         w.Content=PageScroll(p);w.ShowDialog();
-    }
-    private void LessonDetail(Lesson l)
-    {
-        var w=Dialog("授業詳細",420,380);var p=new StackPanel{Margin=new Thickness(14)};
-        Add(p,Text($"{l.Date}  {l.Period}限  {data.GroupName(l.GroupId)}",18,true),Text($"{l.Start}–{l.End}  {l.State}",13,false,Muted),Text("実施記録・メモ"));
-        var previous=data.Actuals.Where(x=>x.GroupId==l.GroupId&&x.Held&&(string.CompareOrdinal(x.Date,l.Date)<0||(x.Date==l.Date&&x.Period<l.Period))&&!string.IsNullOrWhiteSpace(x.Note)).OrderByDescending(x=>x.Date).ThenByDescending(x=>x.Period).FirstOrDefault();
-        if(previous!=null)p.Children.Add(Text("前回 "+previous.Date+"："+previous.Note,12,false,Muted));
-        var note=new TextBox{Text=l.Note,AcceptsReturn=true,Height=70,TextWrapping=TextWrapping.Wrap};p.Children.Add(note);
-        var a=data.Actuals.Find(x=>x.Date==l.Date&&x.Period==l.Period);
-        if(a!=null) Add(p,Btn("メモを保存",()=>{var d=data.Clone();d.Actuals.Single(x=>x.Date==l.Date&&x.Period==l.Period).Note=note.Text;if(Commit(d))w.Close();}));
-        else if(l.State=="estimated")
-        {
-            void Confirm(bool held){var d=data.Clone();try{LessonEngine.Confirm(d,l,held,note.Text);if(Commit(d))w.Close();}catch(Exception e){Error(e);}}
-            Add(p,Btn("実施済みとして確定",()=>Confirm(true)),Btn("実施しなかったとして確定",()=>Confirm(false)));
-        }
-        else p.Children.Add(Text("終了時刻を過ぎた授業を確定できます。",12,false,Muted));
-        if(l.State is "confirmed" or "estimated" or "remaining")p.Children.Add(Btn("出欠簿を開く",()=>{w.Close();OpenAttendance(l);}));
-        w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};w.ShowDialog();
     }
     private void Counts()
     {
